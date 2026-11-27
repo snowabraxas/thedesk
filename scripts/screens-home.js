@@ -1,30 +1,58 @@
 #!/usr/bin/env node
-// npm run screens-home -- <dir>
+// npm run screens-home -- <dir> [--state=<state>] [--day=YYYY-MM-DD] [--no-breaking]
 //
-// Makes a test DESK_HOME for screenshots (scripts/screens.js) and design checks:
+// Makes a test DESK_HOME for screenshots (scripts/screens.js) and design checks. By default:
 //   - no News edition, so the server shows its sample (data/samples/news.sample.json)
-//   - desks/news/breaking.json: data/samples/breaking.sample.json with `at` set to 08:30 today,
+//   - desks/news/breaking.json: data/samples/breaking.sample.json with `at` set to 08:30 on the day,
 //     Toronto time, so the server serves it as today's breaking story and the banner shows
 //   - no Product Feed edition, so the server shows its sample too
 //
-// Run it again on the same folder to move the breaking story to the new day. It only writes into a
-// folder that is new, empty, or one it made before (it leaves a .screens-home marker), and never
-// anywhere in ~/agent-house, Snow's real Desk data.
+// --state=<state> seeds one of the News desk's friendly states (N7) on purpose, with the edition
+// dated from --day (default: today in Toronto). Every seeded edition passes the News contract.
+//   sample       no news.json: the server shows its sample (the default)
+//   fresh        news.json dated the day
+//   late         news.json dated the day before: from 6:00 the late panel shows ("Yesterday's top 3");
+//                shot before 6:00 (--now=<day>T05:00) it's the early state: Wila's quiet line instead
+//   stale        news.json from 3 days before ("Tuesday's top 3" for a Friday)
+//   stale-week   news.json from 8 days before ("The 19 November edition")
+//   thin-2       the day's news.json with 2 top stories and the desk's note, 3 on the shelf
+//   thin-0       the day's news.json with no top stories and the desk's note, 4 on the shelf
+//   unreachable  the day's news.json; shoot it with screens.js --news=drops (it loads, then
+//                GET /api/news fails) or --news=down (it fails from the start)
+// --no-breaking leaves the breaking story out (and removes one an earlier run wrote).
+//
+// Run it again on the same folder to move the dates to the new day or switch state, then restart the
+// server (it keeps the last good edition in memory). It only writes into a folder that is new, empty,
+// or one it made before (it leaves a .screens-home marker), and never anywhere in ~/agent-house,
+// Snow's real Desk data.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { SAMPLE_BREAKING_PATH, breakingPath, newsPath } from '../server/config.js';
+import { SAMPLE_BREAKING_PATH, SAMPLE_NEWS_PATH, breakingPath, lastGoodPath, newsPath } from '../server/config.js';
+import { validateNews } from '../server/news-schema.js';
 
-const USAGE = 'Usage: node scripts/screens-home.js <dir>';
+const USAGE = 'Usage: node scripts/screens-home.js <dir> [--state=<sample|fresh|late|stale|stale-week|thin-2|thin-0|unreachable>] [--day=YYYY-MM-DD] [--no-breaking]';
 const MARKER = '.screens-home';
+const STATES = ['sample', 'fresh', 'late', 'stale', 'stale-week', 'thin-2', 'thin-0', 'unreachable'];
 
 const args = process.argv.slice(2);
 if (args.includes('-h') || args.includes('--help')) { console.log(USAGE); process.exit(0); }
-if (args.length !== 1 || args[0].startsWith('-')) { console.error(USAGE); process.exit(2); }
+const flags = args.filter((a) => a.startsWith('-'));
+const positional = args.filter((a) => !a.startsWith('-'));
+const flag = (name) => flags.find((f) => f.startsWith(`--${name}=`))?.slice(name.length + 3);
+const unknown = flags.filter((f) => !/^--(state|day)=/.test(f) && f !== '--no-breaking');
+if (positional.length !== 1 || unknown.length) {
+  console.error(USAGE);
+  if (unknown.length) console.error(`Unknown option: ${unknown.join(' ')}`);
+  process.exit(2);
+}
+const state = flag('state') ?? 'sample';
+if (!STATES.includes(state)) { console.error(`screens-home: --state must be one of ${STATES.join(', ')}.`); process.exit(2); }
+const withBreaking = !flags.includes('--no-breaking');
 
 // `npm run` moves to the repo root; INIT_CWD is where the command was typed.
 const viaNpm = process.env.npm_lifecycle_event === 'screens-home' && process.env.INIT_CWD;
-const home = path.resolve(viaNpm ? process.env.INIT_CWD : process.cwd(), args[0]);
+const home = path.resolve(viaNpm ? process.env.INIT_CWD : process.cwd(), positional[0]);
 
 const realHome = path.join(os.homedir(), 'agent-house');
 const inside = (child, parent) => { const r = path.relative(parent, child); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
@@ -40,22 +68,67 @@ if (fs.existsSync(home)) {
   }
 }
 
-// Today's date and UTC offset in Toronto, e.g. 2026-11-27 and -05:00.
-const now = new Date();
-const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-const morning = new Date(`${day}T08:30:00Z`);
+// The day (YYYY-MM-DD), today in Toronto unless --day says otherwise, and Toronto's UTC offset that morning.
+const torontoDay = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+const day = flag('day') ?? torontoDay(new Date());
+const [y, m, d] = day.split('-').map(Number);
+if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || torontoDay(new Date(Date.UTC(y, m - 1, d, 12))) !== day) {
+  console.error(`screens-home: --day="${day}" is not a real day (use YYYY-MM-DD).`);
+  process.exit(2);
+}
+const daysBefore = (n) => new Date(Date.UTC(y, m - 1, d - n, 12)).toISOString().slice(0, 10);
 const zone = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Toronto', timeZoneName: 'longOffset' })
-  .formatToParts(morning).find((p) => p.type === 'timeZoneName').value; // "GMT-05:00"
+  .formatToParts(new Date(Date.UTC(y, m - 1, d, 13, 30))).find((p) => p.type === 'timeZoneName').value; // "GMT-05:00"
 const offset = zone.replace('GMT', '') || '+00:00';
 
-const breaking = JSON.parse(fs.readFileSync(SAMPLE_BREAKING_PATH, 'utf8'));
-breaking.at = `${day}T08:30:00${offset}`;
+// The edition each state needs, made from the sample (its stories pass the contract), or null for none.
+function editionFor(name) {
+  const sample = JSON.parse(fs.readFileSync(SAMPLE_NEWS_PATH, 'utf8'));
+  const dated = (date, over = {}) => ({ ...sample, edition: date, ...over });
+  switch (name) {
+    case 'sample': return null;
+    case 'fresh': case 'unreachable': return dated(day);
+    case 'late': return dated(daysBefore(1));
+    case 'stale': return dated(daysBefore(3));
+    case 'stale-week': return dated(daysBefore(8));
+    case 'thin-2': return dated(day, {
+      note: 'Only two stories had two independent sources by press time. Three smaller ones are on the shelf.',
+      stories: sample.stories.slice(0, 2), more: sample.more.slice(0, 3),
+    });
+    case 'thin-0': return dated(day, {
+      note: 'A quiet night: nothing cleared the bar for a top story. Four smaller ones are on the shelf.',
+      stories: [], more: sample.more.slice(0, 4),
+    });
+    default: throw new Error(`no edition for ${name}`);
+  }
+}
+
+const news = editionFor(state);
+if (news) {
+  const check = validateNews(news);
+  if (!check.ok) { console.error(`screens-home: the ${state} edition doesn't pass the contract:\n  ${check.errors.join('\n  ')}`); process.exit(1); }
+}
 
 fs.mkdirSync(path.dirname(breakingPath(home)), { recursive: true });
 fs.writeFileSync(path.join(home, MARKER), 'Made by scripts/screens-home.js for screenshots. Safe to delete.\n');
-fs.writeFileSync(breakingPath(home), `${JSON.stringify(breaking, null, 2)}\n`);
-if (fs.existsSync(newsPath(home))) console.warn(`  (warning) ${newsPath(home)} exists, so the server shows it instead of the sample edition.`);
+// A state from an earlier run must not shadow this one: the server would show its last good copy.
+for (const old of [newsPath(home), lastGoodPath(home, 'news')]) fs.rmSync(old, { force: true });
+if (news) fs.writeFileSync(newsPath(home), `${JSON.stringify(news, null, 2)}\n`);
 
+let breakingAt = '';
+if (withBreaking) {
+  const breaking = JSON.parse(fs.readFileSync(SAMPLE_BREAKING_PATH, 'utf8'));
+  breaking.at = `${day}T08:30:00${offset}`;
+  breakingAt = breaking.at;
+  fs.writeFileSync(breakingPath(home), `${JSON.stringify(breaking, null, 2)}\n`);
+} else {
+  fs.rmSync(breakingPath(home), { force: true });
+}
+
+const nowFlag = `--now=${day}T10:00:00${offset}`;
+const shootFlags = state === 'unreachable' ? ' --news=drops' : '';
 console.log(`Test Desk ready in ${home}`);
-console.log(`  breaking story at ${breaking.at} (today in Toronto)`);
+console.log(`  News: ${news ? `${state}, edition ${news.edition}, ${news.stories.length} top stories, ${news.more.length} on the shelf` : 'the sample edition'}`);
+console.log(`  breaking story: ${breakingAt ? `${breakingAt} (shows on ${day} in Toronto)` : 'none'}`);
 console.log(`  start it with: DESK_HOME="${home}" PORT=4423 node server/index.js`);
+console.log(`  shoot it with: node scripts/screens.js http://127.0.0.1:4423 docs/screens/n7 ${state} --news-only ${nowFlag}${shootFlags}`);
