@@ -236,6 +236,7 @@ const sum = (xs) => xs.reduce((a, b) => a + b, 0);
  * - sample: The Desk's own sample edition (story keys are "<edition>/sample-<id>", and reading pays no XP)
  * - top: the top stories in rank order (at most 3), each with `position` (1, 2, 3: the number on its card)
  * - more: the shelf, in rank order (at most 7)
+ * - thin: fewer than 3 top stories (the contract then needs a note, which the page shows above them)
  * - readCount / total: top stories read, for "N of 3 read"; minutes / minutesLeft: reading time of the top stories
  * - glance: stories (top and shelf), sources (different source names), regions and kinds with counts
  * Every text field is plain text to escape; every source url is safe or null.
@@ -261,6 +262,7 @@ export function buildNewsView(news, state) {
     note: text(n.note),
     top,
     more,
+    thin: top.length < MAX_STORIES,
     total: top.length,
     readCount: top.filter((s) => s.read).length,
     minutes: sum(top.map((s) => s.minutes)),
@@ -283,13 +285,16 @@ const minutesText = (m) => `about ${m} minute${m === 1 ? '' : 's'}`;
 /**
  * Wila's one line, from the top stories and what Snow has read:
  * "Three stories today, about 4 minutes." / "Two left, about 3 minutes." / "All three read. You're up to date."
+ * today: false when the edition isn't today's (editionState), so the line doesn't say "today":
+ * "Three stories, about 4 minutes." / "The top story is read. You're up to date."
  */
-export function newsLine(view) {
+export function newsLine(view, { today = true } = {}) {
   const { total = 0, readCount = 0, minutes = 0, minutesLeft = 0 } = isPlainObject(view) ? view : {};
   if (!total) return 'No top stories in this edition.';
-  if (!readCount) return `${numberWord(total)} ${total === 1 ? 'story' : 'stories'} today, ${minutesText(minutes)}.`;
+  if (!readCount) return `${numberWord(total)} ${total === 1 ? 'story' : 'stories'}${today ? ' today' : ''}, ${minutesText(minutes)}.`;
   if (readCount < total) return `${numberWord(total - readCount)} left, ${minutesText(minutesLeft)}.`;
-  return total === 1 ? "Today's story is read. You're up to date." : `All ${numberWord(total).toLowerCase()} read. You're up to date.`;
+  if (total === 1) return `${today ? "Today's" : 'The top'} story is read. You're up to date.`;
+  return `All ${numberWord(total).toLowerCase()} read. You're up to date.`;
 }
 
 const hourFormat = new Intl.DateTimeFormat('en-CA', { timeZone: NEWS_TIME_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -314,6 +319,122 @@ export function editionLine(edition) {
   const [y, m, d] = edition.split('-').map(Number);
   const p = Object.fromEntries(dayFormat.formatToParts(new Date(Date.UTC(y, m - 1, d, 12))).map(({ type, value }) => [type, value]));
   return `${p.weekday} ${p.day} ${p.month} · Morning edition`;
+}
+
+/* ================= friendly states: late, early, stale, sample, can't reach (N7) ================= */
+
+/** The agent's morning edition lands around 5:30 Toronto time (agents/news/AGENTS.md). */
+export const EDITION_LANDS_AT = '5:30';
+const LANDS_MINUTE = 5 * 60 + 30;
+/** From 6:00 Toronto time, an edition older than today means today's is late. Before that, yesterday's is normal. */
+const LATE_FROM_MINUTE = 6 * 60;
+/** From 7 days old, an edition is named by its date ("The 20 November edition"), not its weekday ("Friday's"), which would be ambiguous. */
+const NAME_BY_DATE_FROM_DAYS = 7;
+
+const torontoDayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: NEWS_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
+/** The calendar day in Toronto at a moment (a Date or milliseconds), as YYYY-MM-DD, whatever the machine's timezone. */
+export function torontoDate(now) {
+  const p = Object.fromEntries(torontoDayFormat.formatToParts(new Date(now.valueOf())).map(({ type, value }) => [type, value]));
+  return `${p.year}-${p.month}-${p.day}`;
+}
+
+const utcNoon = (date) => {
+  const [y, m, d] = date.split('-').map(Number);
+  return Date.UTC(y, m - 1, d, 12);
+};
+/** Whole days from one YYYY-MM-DD to a later one (negative when `from` is later). Calendar days, so DST never shifts it. */
+export function daysBetween(from, to) {
+  return Math.round((utcNoon(to) - utcNoon(from)) / 86_400_000);
+}
+
+const dateNameFormat = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+function dateParts(date) {
+  return Object.fromEntries(dateNameFormat.formatToParts(new Date(utcNoon(date))).map(({ type, value }) => [type, value]));
+}
+
+/** The values the server sends in X-Desk-News-Source. Anything else (a proxy, a missing header) is ''. */
+const NEWS_SOURCE = /^(live|last-good|sample|edition:\d{4}-\d{2}-\d{2}\.json)$/;
+/** Which file the edition came from, from the X-Desk-News-Source header: "live", "last-good", "edition:<YYYY-MM-DD.json>", "sample", or ''. */
+export function newsSource(header) {
+  return typeof header === 'string' && NEWS_SOURCE.test(header) ? header : '';
+}
+
+/** True when what GET /api/news answered can be an edition (an object with a list of stories). Anything else is junk: treated as a failed fetch. */
+export function looksLikeEdition(d) {
+  return isPlainObject(d) && Array.isArray(d.stories);
+}
+
+/**
+ * What to call the edition on the page, from its date and how many top stories it has.
+ * whose: "Today’s", "Yesterday’s", "Thursday’s" (2 to 6 days old), or '' from 7 days old, when it is
+ * named by its date instead: "The 20 November edition" ("The 20 November 2025 edition" in another year).
+ */
+function editionLabel(date, today, count) {
+  const age = date ? daysBetween(date, today) : 0;
+  let whose = 'Today’s';
+  if (age === 1) whose = 'Yesterday’s';
+  else if (age > 1 && age < NAME_BY_DATE_FROM_DAYS) whose = `${dateParts(date).weekday}’s`;
+  else if (age >= NAME_BY_DATE_FROM_DAYS) {
+    const p = dateParts(date);
+    return { label: `The ${p.day} ${p.month}${p.year === today.slice(0, 4) ? '' : ` ${p.year}`} edition`, plural: false };
+  }
+  if (count >= 2) return { label: `${whose} top ${count}`, plural: true };
+  return { label: count === 1 ? `${whose} top story` : `${whose} edition`, plural: false };
+}
+
+const STATUS = Object.freeze({
+  unreachable: { lead: 'I can’t reach the News desk right now.', text: 'I’ll try again when you come back.' },
+  sample: { lead: 'These are sample stories, so you can see how the desk works.', text: 'Your News agent’s first edition will replace them.' },
+  late: { lead: 'Today’s edition is still being written.', text: 'Wila will let you know when it lands.' },
+});
+
+/**
+ * Which friendly state the News page is in. All dates and hours are Toronto time.
+ *   fresh        today's edition (a later date counts as today too)
+ *   early        yesterday's edition before 6:00: normal, today's lands around 5:30
+ *   late         yesterday's edition from 6:00 on: today's hasn't landed
+ *   stale        an edition older than yesterday, at any hour
+ *   sample       The Desk's own sample edition: the agent hasn't sent one yet
+ *   unreachable  the last GET /api/news failed (network, an error status or junk), or there is no
+ *                edition at all; whatever edition was showing stays on the page
+ *
+ * @param {{ news?: object | null, source?: string, fetchFailed?: boolean, now?: Date | number }} input
+ *   news: the edition the page has (kept from before when the last fetch failed); source: its
+ *   X-Desk-News-Source; now: the moment to judge by (tests inject it).
+ * @returns {{
+ *   state: 'fresh' | 'early' | 'late' | 'stale' | 'sample' | 'unreachable',
+ *   today: boolean,   the edition shown is today's (or the sample), so "today" wording fits
+ *   label: string,    the heading over the top stories: "Today’s top 3", "Yesterday’s top story", "Thursday’s edition", "The 20 November edition"
+ *   status: { lead: string, text: string } | null,   the status panel (late, stale, sample, can't reach), else null
+ *   quiet: string,    a quiet line for Wila before 6:00 ("This morning’s edition lands around 5:30."), else ''
+ * }}
+ * Every string is our own copy, never agent text.
+ */
+export function editionState({ news = null, source = '', fetchFailed = false, now = Date.now() } = {}) {
+  const n = looksLikeEdition(news) ? news : null;
+  const sample = !!n && (n.sample === true || source === 'sample');
+  const today = torontoDate(now);
+  const date = n && isCalendarDate(n.edition) && !sample ? n.edition : '';
+  const age = date ? daysBetween(date, today) : 0;
+  const { hour, mm } = torontoClock(now.valueOf());
+  const minute = hour * 60 + Number(mm);
+  const count = n ? Math.min(MAX_STORIES, n.stories.length) : 0;
+  const { label, plural } = editionLabel(date, today, count);
+
+  let state = 'fresh';
+  if (fetchFailed || !n) state = 'unreachable';
+  else if (sample) state = 'sample';
+  else if (age === 1) state = minute < LATE_FROM_MINUTE ? 'early' : 'late';
+  else if (age > 1) state = 'stale';
+
+  let status = null;
+  if (state === 'unreachable' || state === 'sample') status = { ...STATUS[state] };
+  else if (state === 'late' || state === 'stale') status = { lead: STATUS.late.lead, text: `${STATUS.late.text} ${label} ${plural ? 'are' : 'is'} below in the meantime.` };
+
+  let quiet = '';
+  if (state === 'early') quiet = minute < LANDS_MINUTE ? `This morning’s edition lands around ${EDITION_LANDS_AT}.` : 'This morning’s edition is on its way.';
+
+  return { state, today: age <= 0, label, status, quiet };
 }
 
 /* ================= breaking ================= */

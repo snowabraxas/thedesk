@@ -140,11 +140,15 @@
 
       <p class="nnote glass" id="newsNote" hidden></p>
 
+      <!-- Late, sample or can't reach: one calm line. Always in the page (empty when there's nothing
+           to say), so a screen reader hears it when it changes. -->
+      <div class="nstatus" id="newsStatus" role="status" tabindex="-1"></div>
+
       <section class="nbreaking" id="newsBreaking" aria-labelledby="newsBreakingLabel" hidden></section>
 
       <div class="ncols">
         <div class="nmain">
-          <section class="ntop" aria-labelledby="newsTopTitle">
+          <section class="ntop" id="newsTop" aria-labelledby="newsTopTitle">
             <h2 class="nh2" id="newsTopTitle" tabindex="-1">Today’s top 3</h2>
             <div class="nstories" id="newsStories"></div>
           </section>

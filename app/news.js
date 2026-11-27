@@ -11,12 +11,16 @@
 // back into view or focus (sync, from app.js), reload both states when nothing is waiting to be
 // saved; and before paying for a read, the server's `awarded` is checked, so another tab's payment
 // for the same story counts. Mark read clicks made while a check is out wait their turn.
+//
+// Friendly states (N7): editionState in news-lib.js says whether the edition is today's, late, the
+// sample, or couldn't be fetched, from the edition, its X-Desk-News-Source and the Toronto clock.
+// The page then shows one calm line in the status panel; never a blank page or error text.
 import { createStateClient } from './lib.js';
 import {
-  READ_XP, blankNewsState, breakingView, buildNewsView, dismissBreaking, editionLine, greeting, isBreakingVisible, newsLine,
-  normalizeNewsState, readStory, tvSignals,
+  READ_XP, blankNewsState, breakingView, buildNewsView, dismissBreaking, editionLine, editionState, greeting, isBreakingVisible,
+  looksLikeEdition, newsLine, newsSource, normalizeNewsState, readStory, tvSignals,
 } from './news-lib.js';
-import { breakingHtml, glanceHtml, noStoriesHtml, shelfItemHtml, storyCardHtml } from './news-html.js';
+import { breakingHtml, glanceHtml, shelfItemHtml, statusHtml, topStoriesHtml } from './news-html.js';
 
 const NEWS_URL = '/api/news';
 const BREAKING_URL = '/api/breaking';
@@ -42,6 +46,9 @@ async function getJson(url) {
  */
 export function createNewsPage({ award, toast, isReady, canAward, reloadXpState = async () => {} }) {
   let news = null; // the edition, or null when it couldn't be loaded
+  let source = ''; // where the server took it from (X-Desk-News-Source): live, last-good, edition:<file> or sample
+  let fetchFailed = false; // the last GET /api/news failed: network, an error status or junk
+  let shownState = ''; // the friendly state last drawn (sync redraws when the clock moves it on)
   let breaking = null; // today's breaking story, or null
   let N = blankNewsState();
   let view = buildNewsView(null, N);
@@ -64,13 +71,19 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
     N = r.state;
     if (!r.ok) toast("I couldn't open your saved News reads, so changes won't be saved for now. Try reloading in a bit.", 'Reload', () => location.reload());
   }
-  // A failed fetch keeps what was already there (nothing, on the first load).
+  // A failed fetch keeps what was already there (nothing, on the first load) and says so on the page;
+  // the next time #news opens tries again. The error itself is never shown.
   async function loadEdition() {
     try {
-      const d = await getJson(NEWS_URL);
-      news = d && typeof d === 'object' && !Array.isArray(d) ? d : null;
+      const r = await fetch(NEWS_URL, { cache: 'no-store' });
+      if (!r.ok) throw new Error(`GET ${NEWS_URL} answered ${r.status}`);
+      const d = await r.json();
+      if (!looksLikeEdition(d)) throw new Error(`GET ${NEWS_URL} answered something that isn't an edition`);
+      news = d;
+      source = newsSource(r.headers.get('X-Desk-News-Source'));
+      fetchFailed = false;
     } catch {
-      /* keep the edition we had */
+      fetchFailed = true; // keep the edition (and its source) we had
     }
   }
   async function loadBreaking() {
@@ -107,7 +120,9 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
     const before = JSON.stringify(N);
     await store.reload(applyState);
     const changed = JSON.stringify(N) !== before;
-    if (changed && !$('#news').hidden) render();
+    // Coming back at 6:00 or after midnight can move the friendly state on (early to late) with nothing else changed.
+    const moved = currentState().state !== shownState;
+    if ((changed || moved) && !$('#news').hidden) render();
     return changed;
   }
 
@@ -119,15 +134,27 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
     return m ? (m[1] === 't' ? view.top : view.more)[Number(m[2])] || null : null;
   }
 
-  function renderCapsule() {
+  // The friendly state right now (fresh, early, late, stale, sample, unreachable), with its words.
+  const currentState = () => editionState({ news, source, fetchFailed, now: new Date() });
+
+  function renderCapsule(es) {
     $('#newsDate').textContent = editionLine(view.edition);
     $('#newsSample').hidden = !view.sample;
-    $('#newsLine').textContent = news ? newsLine(view) : 'Today’s edition hasn’t landed yet. I’ll tell you when it does.';
-    $('#newsNote').hidden = !view.note;
-    $('#newsNote').textContent = view.note ? `From the News desk: ${view.note}` : '';
+    const line = news ? newsLine(view, { today: es.today }) : 'No stories to show just now.';
+    $('#newsLine').textContent = es.quiet ? `${line} ${es.quiet}` : line;
+    // A full edition's note is a line under the capsule; with fewer than 3 stories it heads the stories instead (topStoriesHtml).
+    const noteLine = view.note && !view.thin;
+    $('#newsNote').hidden = !noteLine;
+    $('#newsNote').textContent = noteLine ? `From the News desk: ${view.note}` : '';
     $('#newsProgress').hidden = !view.total;
     $('#newsProgressText').textContent = `${view.readCount} of ${view.total} read`;
     $('#newsProgressFill').style.width = view.total ? `${Math.round((view.readCount / view.total) * 100)}%` : '0';
+  }
+
+  // The status panel: late, stale, sample or can't reach. Empty (and out of the layout) otherwise.
+  function renderStatus(es) {
+    $('#news').dataset.state = es.state;
+    $('#newsStatus').innerHTML = statusHtml(es);
   }
 
   function renderBreaking() {
@@ -137,23 +164,25 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
     box.hidden = !show;
   }
 
-  function renderStories() {
-    const n = view.total;
-    $('#newsTopTitle').textContent = n === 1 ? 'Today’s top story' : n ? `Today’s top ${n}` : 'Today’s top stories';
-    $('#newsStories').innerHTML = n ? view.top.map(storyCardHtml).join('') : noStoriesHtml(!!news);
+  // No edition at all (the first fetch failed): the status panel says so, and no empty heading shows.
+  function renderStories(es) {
+    $('#newsTop').hidden = !news;
+    $('#newsTopTitle').textContent = es.label;
+    $('#newsStories').innerHTML = news ? topStoriesHtml(view, { shelfOpen: N.shelfOpen }) : '';
   }
 
-  function renderShelf() {
+  function renderShelf(es) {
     const more = view.more;
     $('#newsShelf').hidden = !more.length;
-    $('#newsMoreCount').textContent = `· ${more.length} more today`;
+    $('#newsMoreCount').textContent = `· ${more.length} more${es.today ? ' today' : ''}`;
     $('#newsMoreBtn').setAttribute('aria-expanded', String(N.shelfOpen));
     $('#newsMoreLabel').textContent = N.shelfOpen ? 'Close' : 'Open';
     $('#newsMoreList').hidden = !N.shelfOpen;
     $('#newsMoreList').innerHTML = more.map((s, i) => shelfItemHtml(s, i, openItems.has(`m${i}`))).join('');
   }
 
-  function renderGlance() {
+  function renderGlance(es) {
+    $('#newsGlanceTitle').textContent = es.today ? 'Today at a glance' : 'At a glance';
     const g = glanceHtml(view.glance);
     $('#newsGlance').innerHTML = g.numbers;
     $('#newsRegions').innerHTML = g.regions;
@@ -170,13 +199,20 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
     const ref = active && $('#news').contains(active) ? active.dataset.read || active.dataset.item : '';
     const again = ref && /^[tm]\d$/.test(ref) ? `[data-${active.dataset.read ? 'read' : 'item'}="${ref}"]` : '';
     view = buildNewsView(news, N);
-    renderCapsule();
+    const es = currentState();
+    shownState = es.state;
+    renderCapsule(es);
+    renderStatus(es);
     renderBreaking();
-    renderStories();
-    renderShelf();
-    renderGlance();
-    if (again && !$('#news').contains(document.activeElement)) ($(again) || $('#newsTopTitle')).focus({ preventScroll: true });
+    renderStories(es);
+    renderShelf(es);
+    renderGlance(es);
+    if (again && !$('#news').contains(document.activeElement)) ($(again) || topTarget()).focus({ preventScroll: true });
   }
+
+  // Where "Today's edition" and dismissing the banner take the focus: the top stories heading, or the
+  // status panel when there is no edition to show.
+  const topTarget = () => ($('#newsTop').hidden ? $('#newsStatus') : $('#newsTopTitle'));
 
   /* ---------- actions ---------- */
 
@@ -218,7 +254,14 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
   function dismiss() {
     if (breaking && dismissBreaking(N, breaking.at)) store.save();
     render();
-    $('#newsTopTitle').focus({ preventScroll: true });
+    topTarget().focus({ preventScroll: true });
+  }
+
+  // An edition with no top stories invites Snow to the shelf: open it if it's closed, then go there.
+  function goToShelf() {
+    if (!N.shelfOpen) toggleShelf();
+    $('#newsMoreBtn').scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' });
+    $('#newsMoreBtn').focus({ preventScroll: true });
   }
 
   $('#news').addEventListener('click', (e) => {
@@ -228,9 +271,10 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
     else if (b.dataset.item) toggleItem(b.dataset.item);
     else if (b.id === 'newsMoreBtn') toggleShelf();
     else if (b.id === 'newsDismiss') dismiss();
+    else if (b.dataset.newsGo === 'shelf') goToShelf();
     else if (b.dataset.newsGo === 'top') {
-      $('#newsTopTitle').scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
-      $('#newsTopTitle').focus({ preventScroll: true });
+      topTarget().scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+      topTarget().focus({ preventScroll: true });
     }
   });
 

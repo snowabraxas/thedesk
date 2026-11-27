@@ -339,9 +339,61 @@ describe('app/app.js', () => {
   test('news.js puts agent text in the page only through textContent or news-html.js', () => {
     const nj = read('news.js');
     for (const [, value] of nj.matchAll(/\.innerHTML = ([^;]+);/g)) {
-      assert.match(value, /^(show \? breakingHtml\(breakingView\(breaking\)\) : ''|n \? view\.top\.map\(storyCardHtml\)\.join\(''\) : noStoriesHtml\(!!news\)|more\.map\(\(s, i\) => shelfItemHtml\(s, i, openItems\.has\(`m\$\{i\}`\)\)\)\.join\(''\)|g\.(numbers|regions|kinds))$/, value);
+      assert.match(value, /^(show \? breakingHtml\(breakingView\(breaking\)\) : ''|news \? topStoriesHtml\(view, \{ shelfOpen: N\.shelfOpen \}\) : ''|statusHtml\(es\)|more\.map\(\(s, i\) => shelfItemHtml\(s, i, openItems\.has\(`m\$\{i\}`\)\)\)\.join\(''\)|g\.(numbers|regions|kinds))$/, value);
     }
     assert.doesNotMatch(nj, /insertAdjacentHTML|outerHTML|document\.write/);
+  });
+
+  test('friendly states: news.js reads X-Desk-News-Source, and a failed or junk fetch keeps the edition and never shows the error', () => {
+    const nj = read('news.js');
+    const load = nj.match(/async function loadEdition\(\) \{([\s\S]*?)\n {2}\}/)[1];
+    assert.match(load, /if \(!r\.ok\) throw/, 'an error status counts as failed');
+    assert.match(load, /if \(!looksLikeEdition\(d\)\) throw/, 'junk counts as failed');
+    assert.match(load, /source = newsSource\(r\.headers\.get\('X-Desk-News-Source'\)\);/);
+    assert.match(load, /news = d;[\s\S]*fetchFailed = false;/);
+    const caught = load.match(/catch \{([\s\S]*?)\}/)[1];
+    assert.match(caught, /fetchFailed = true;/);
+    assert.doesNotMatch(caught, /news =|source =/, 'the edition that was showing stays');
+    assert.doesNotMatch(nj, /\.message|String\(e\)|textContent = e\b/, 'no error text reaches the page');
+    assert.match(nj, /const currentState = \(\) => editionState\(\{ news, source, fetchFailed, now: new Date\(\) \}\);/);
+    assert.match(nj, /\$\('#newsTopTitle'\)\.textContent = es\.label;/, 'the heading names the edition (Yesterday’s top 3, ...)');
+    assert.match(nj, /\$\('#newsTop'\)\.hidden = !news;/, 'no empty heading when there is no edition at all');
+    assert.match(nj, /\$\('#news'\)\.dataset\.state = es\.state;/);
+  });
+
+  test('friendly states: the status panel is a polite live region that is always in the page, after the capsule and before the banner', () => {
+    const news = read('index.html').match(/<section id="news"[\s\S]*?\n<\/section>/)[0];
+    assert.match(news, /<\/header>\s*<p class="nnote glass" id="newsNote" hidden><\/p>\s*<!--[\s\S]*?-->\s*<div class="nstatus" id="newsStatus" role="status" tabindex="-1"><\/div>\s*<section class="nbreaking"/);
+    assert.doesNotMatch(news, /role="alert"|aria-live="assertive"/, 'calm, not an alert');
+    assert.doesNotMatch(news, /<div class="nstatus"[^>]*hidden/, 'never hidden, so a change is heard');
+    const css = read('style.css');
+    assert.deepEqual(rulesFor(css, '.nstatus:empty'), ['position:absolute'], 'empty: out of the layout, still in the page');
+    for (const s of selectorsWith(css, /display\s*:\s*none|visibility\s*:\s*hidden/)) assert.ok(!s.includes('nstatus'), `${s} hides the live region`);
+    assert.ok(rulesFor(css, '.ab').some((b) => /min-height:44px/.test(b)), 'the shelf invitation is an .ab button, 44px');
+    assert.equal(rulesFor(css, '.ab.nshelfgo').some((b) => /height/.test(b)), false, 'and keeps that height');
+  });
+
+  test('friendly states: frost panel text keeps 4.5:1 even over the darkest plate', () => {
+    const css = stripCssComments(read('style.css'));
+    const token = (name) => css.match(new RegExp(`--${name}:([^;]+);`))[1].trim();
+    const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const [r, g, b, a] = token('frost-tint').match(/[\d.]+/g).map(Number);
+    const lum = (rgb) => {
+      const [R, G, B] = rgb.map((c) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+      return 0.2126 * R + 0.7152 * G + 0.0722 * B;
+    };
+    const ratio = (x, y) => { const [hi, lo] = [lum(x), lum(y)].sort((p, q) => q - p); return (hi + 0.05) / (lo + 0.05); };
+    const frostOnBlack = [r, g, b].map((c) => c * a); // the worst case: frost over pure black
+    for (const ink of ['dark-green', 'ink-muted', 'midnight-green']) {
+      const c = ratio(hex(token(ink)), frostOnBlack);
+      assert.ok(c >= 4.5, `--${ink} on frost: ${c.toFixed(2)}`);
+    }
+    for (const s of ['.nstate p', '.ndesknote', '.nemptymore p', '.ab.nshelfgo']) {
+      for (const body of rulesFor(css, s)) {
+        const m = body.match(/(?:^|;)color:var\(--([\w-]+)\)/);
+        if (m) assert.ok(['dark-green', 'ink-muted', 'midnight-green'].includes(m[1]), `${s} uses --${m[1]}`);
+      }
+    }
   });
 
   test('the "Sample picks" label shows only when the server marks the feed as a sample', () => {
