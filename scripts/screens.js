@@ -243,6 +243,8 @@ async function openDeskPage(context, { hash, ready, fonts, phase, step }) {
   await page.evaluate(h => { location.hash = h; }, hash);
   try {
     await page.locator(ready).first().waitFor({ state: 'visible' });
+    // The News status panel waits a moment the first time it shows (so a screen reader reads it): shoot it shown.
+    if (hash === '#news') await page.waitForFunction(() => !document.querySelector('#newsStatus.nhold'));
   } catch {
     throw new ShotError(`${step}: ${hash} never rendered (${ready}).`);
   }

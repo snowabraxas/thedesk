@@ -9,9 +9,10 @@ import { torontoDate as serverTorontoDate } from '../server/news.js';
 import { DATE_TIME_PARTS as SERVER_DATE_TIME_PARTS, isCalendarDate as serverIsCalendarDate, isDateTime as serverIsDateTime } from '../server/schema-common.js';
 import { checkState } from '../server/state-store.js';
 import {
-  DATE_TIME_PARTS, KIND_LABEL, MAX_MORE, READ_XP, REGION_LABEL, blankNewsState, breakingTime, breakingView, buildNewsView, daysBetween, dismissBreaking,
-  editionLine, editionState, greeting, isBreakingVisible, isCalendarDate, isDateTime, isStoryKey, kindLabel, looksLikeEdition, mergeNewsState, newsLine,
-  newsSource, normalizeNewsState, readingMinutes, readStory, regionOf, sourcesOf, storyKey, text, toggleRead, torontoDate, tvSignals,
+  CHECK_TIMES, DATE_TIME_PARTS, KIND_LABEL, MAX_MORE, READ_XP, REGION_LABEL, answerOrder, blankNewsState, breakingTime, breakingView, buildNewsView,
+  daysBetween, dismissBreaking, editionLine, editionState, greeting, isBreakingToday, isBreakingVisible, isCalendarDate, isDateTime, isStoryKey,
+  keepEdition, kindLabel, looksLikeEdition, mergeNewsState, newsLine, newsSource, nextCheckAt, normalizeNewsState, readingMinutes, readStory, regionOf,
+  shouldAskServer, singleFlight, sourcesOf, storyKey, text, toggleRead, torontoDate, tvSignals,
 } from '../app/news-lib.js';
 import {
   breakingHtml, deskNoteHtml, glanceHtml, noStoriesHtml, shelfItemHtml, sourceLinksHtml, statusHtml, storyCardHtml, topStoriesHtml,
@@ -669,7 +670,7 @@ describe('markup (news-html.js)', () => {
     };
     assert.equal(statusHtml(cases.late), '<div class="nstate frost"><svg class="nstateic" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M6 26h20M9 26V12h14v14M12 12V7h8v5"/></svg>'
       + '<p><strong>Today’s edition is still being written.</strong> Wila will let you know when it lands. Yesterday’s top 3 are below in the meantime.</p></div>');
-    assert.match(statusHtml(cases.stale), /<strong>Today’s edition is still being written\.<\/strong> Wila will let you know when it lands\. Tuesday’s top 3 are below in the meantime\./);
+    assert.match(statusHtml(cases.stale), /<strong>No new edition since Tuesday\.<\/strong> Wila will let you know when one lands\./);
     assert.match(statusHtml(cases.sample), /<strong>These are sample stories, so you can see how the desk works\.<\/strong> Your News agent’s first edition will replace them\./);
     assert.match(statusHtml(cases.unreachable), /<strong>I can’t reach the News desk right now\.<\/strong> I’ll try again when you come back\./);
     for (const es of Object.values(cases)) {
@@ -698,7 +699,20 @@ describe('editionState: fresh, early, late, stale, sample or unreachable (Toront
   test("today's edition is fresh: no panel, no quiet line, \"Today’s top 3\"", () => {
     assert.deepEqual(es('2026-11-27', '2026-11-27T10:00:00-05:00'), { state: 'fresh', today: true, label: 'Today’s top 3', status: null, quiet: '' });
     assert.equal(es('2026-11-27', '2026-11-27T05:31:00-05:00').state, 'fresh', 'it landed on time');
-    assert.equal(es('2026-11-28', '2026-11-27T10:00:00-05:00').state, 'fresh', "a later date (the agent's clock ahead) counts as today");
+    assert.equal(es('2026-11-28', '2026-11-27T10:00:00-05:00').state, 'fresh', "one day ahead (the agent's clock a little ahead) counts as today");
+    assert.equal(es('2026-11-28', '2026-11-27T10:00:00-05:00').label, 'Today’s top 3');
+  });
+
+  test('more than a day ahead is a mistake: named by its date, stale, never "today"', () => {
+    const r = es('2026-11-29', '2026-11-27T10:00:00-05:00');
+    assert.deepEqual(r, {
+      state: 'stale', today: false, label: 'The 29 November edition', quiet: '',
+      status: { lead: 'Today’s edition is still being written.', text: 'Wila will let you know when it lands. The 29 November edition is below in the meantime.' },
+    });
+    assert.equal(es('2027-11-27', '2026-11-27T10:00:00-05:00').label, 'The 27 November 2027 edition', 'a typo in the year');
+    assert.equal(es('2026-12-07', '2026-11-27T03:00:00-05:00').state, 'stale', 'before 6:00 too');
+    assert.equal(es('2026-11-28', '2026-11-27T23:59:59-05:00').state, 'fresh');
+    assert.equal(es('2026-11-29', '2026-11-28T00:00:00-05:00').state, 'fresh', 'the next day it is a day ahead: today');
   });
 
   test("before 6:00, yesterday's edition is normal: early, with Wila's quiet line and no panel", () => {
@@ -739,10 +753,12 @@ describe('editionState: fresh, early, late, stale, sample or unreachable (Toront
     assert.equal(late('2026-11-25').state, 'stale');
     assert.equal(late('2026-11-25', '2026-11-27T03:00:00-05:00').state, 'stale', "before 6:00 too: yesterday's never came");
     assert.equal(late('2026-11-25').label, 'Wednesday’s top 3');
-    assert.equal(late('2026-11-25').status.text, 'Wila will let you know when it lands. Wednesday’s top 3 are below in the meantime.');
+    assert.deepEqual(late('2026-11-25').status, { lead: 'No new edition since Wednesday.', text: 'Wila will let you know when one lands.' });
+    assert.deepEqual(late('2026-11-25', '2026-11-27T03:00:00-05:00').status, { lead: 'No new edition since Wednesday.', text: 'Wila will let you know when one lands.' }, 'the same before 6:00');
     assert.equal(late('2026-11-21').label, 'Saturday’s top 3', '6 days old: still a weekday');
     assert.equal(late('2026-11-20').label, 'The 20 November edition', '7 days old: "Friday’s" would mean today');
-    assert.equal(late('2026-11-20').status.text, 'Wila will let you know when it lands. The 20 November edition is below in the meantime.');
+    assert.equal(late('2026-11-20').status.lead, 'No new edition since 20 November.');
+    assert.equal(late('2025-11-24').status.lead, 'No new edition since 24 November 2025.');
     assert.equal(late('2026-10-02').label, 'The 2 October edition');
     assert.equal(late('2025-11-24').label, 'The 24 November 2025 edition', 'another year says the year');
     assert.equal(late('2025-11-24').today, false);
@@ -761,12 +777,11 @@ describe('editionState: fresh, early, late, stale, sample or unreachable (Toront
     assert.equal(es('2026-11-27', now, { n: 5 }).label, 'Today’s top 3', 'counts at most 3, as the page shows');
   });
 
-  test("The Desk's sample: its own panel and \"Today’s top 3\", whatever its date", () => {
+  test("The Desk's sample: its own panel and \"Today’s top 3\", whatever its date; only the body's sample: true decides", () => {
     const sample = { lead: 'These are sample stories, so you can see how the desk works.', text: 'Your News agent’s first edition will replace them.' };
-    assert.deepEqual(editionState({ news: SAMPLE_SERVED, source: 'sample', now: at('2026-11-27T10:00:00-05:00') }), { state: 'sample', today: true, label: 'Today’s top 3', status: sample, quiet: '' });
+    assert.deepEqual(editionState({ news: SAMPLE_SERVED, now: at('2026-11-27T10:00:00-05:00') }), { state: 'sample', today: true, label: 'Today’s top 3', status: sample, quiet: '' });
     assert.equal(editionState({ news: SAMPLE_SERVED, now: at('2027-03-01T04:00:00-05:00') }).label, 'Today’s top 3', 'months after its date, before 6:00');
-    assert.equal(editionState({ news: SAMPLE, source: 'sample', now: at('2026-11-27T10:00:00-05:00') }).state, 'sample', 'the header alone says so too');
-    assert.equal(editionState({ news: SAMPLE, source: 'live', now: at('2026-12-07T10:00:00-05:00') }).state, 'fresh', 'without either, it is an edition like any other');
+    assert.equal(editionState({ news: SAMPLE, source: 'sample', now: at('2026-12-07T10:00:00-05:00') }).state, 'fresh', 'the header decides nothing (and is not an input)');
     assert.equal(editionState({ news: { ...SAMPLE, sample: 'yes' }, now: at('2026-12-07T10:00:00-05:00') }).state, 'fresh', 'only sample: true');
   });
 
@@ -774,7 +789,7 @@ describe('editionState: fresh, early, late, stale, sample or unreachable (Toront
     const unreachable = { lead: 'I can’t reach the News desk right now.', text: 'I’ll try again when you come back.' };
     const now = at('2026-11-27T10:00:00-05:00');
     assert.deepEqual(editionState({ news: null, fetchFailed: true, now }), { state: 'unreachable', today: true, label: 'Today’s edition', status: unreachable, quiet: '' });
-    const kept = editionState({ news: edition('2026-11-27'), source: 'live', fetchFailed: true, now });
+    const kept = editionState({ news: edition('2026-11-27'), fetchFailed: true, now });
     assert.deepEqual(kept, { state: 'unreachable', today: true, label: 'Today’s top 3', status: unreachable, quiet: '' });
     const keptLate = editionState({ news: edition('2026-11-26'), fetchFailed: true, now });
     assert.equal(keptLate.state, 'unreachable');
@@ -887,5 +902,113 @@ describe('what the page gets from the server', () => {
     assert.equal(buildNewsView(SAMPLE, {}).thin, false);
     assert.equal(buildNewsView({ edition: '2026-12-07', note: 'x', stories: [story()] }, {}).thin, true);
     assert.equal(buildNewsView({ edition: '2026-12-07', note: 'x', stories: [] }, {}).thin, true);
+  });
+});
+
+describe('asking the server again (a tab left open, a desk left on screen)', () => {
+  const at = (iso) => new Date(iso);
+  const ed = (date, extra = {}) => ({ desk: 'news', edition: date, note: '', stories: [story(), story({ id: 's2' }), story({ id: 's3' })], ...extra });
+
+  test("coming back asks first unless today's edition is showing and nothing would change", () => {
+    const now = at('2026-11-27T10:00:00-05:00');
+    assert.equal(shouldAskServer({ news: ed('2026-11-27'), shownState: 'fresh', now }), false, 'today’s, as shown');
+    assert.equal(shouldAskServer({ news: ed('2026-11-27'), shownState: 'late', now }), true, 'the state would change');
+    assert.equal(shouldAskServer({ news: ed('2026-11-26'), shownState: 'late', now }), true, 'older than today: maybe it landed');
+    assert.equal(shouldAskServer({ news: ed('2026-11-26'), shownState: 'early', now: at('2026-11-27T05:40:00-05:00') }), true, 'early: due any minute');
+    assert.equal(shouldAskServer({ news: ed('2026-11-27'), fetchFailed: true, shownState: 'unreachable', now }), true, 'the last fetch failed: retry');
+    assert.equal(shouldAskServer({ news: null, shownState: 'unreachable', now }), true, 'nothing at all');
+    assert.equal(shouldAskServer({ news: { ...SAMPLE, sample: true }, shownState: 'sample', now }), true, 'the sample: the first edition may have landed');
+    // A tab left open overnight: today's edition at 23:00 is yesterday's at 7:00.
+    assert.equal(shouldAskServer({ news: ed('2026-11-26'), shownState: 'fresh', now: at('2026-11-27T07:00:00-05:00') }), true);
+    assert.equal(shouldAskServer({ news: ed('2026-11-28'), shownState: 'fresh', now }), false, 'a day ahead counts as today');
+  });
+
+  test('the check times: midnight, and every 5 minutes from 5:30 to 6:30', () => {
+    assert.deepEqual(CHECK_TIMES, ['00:00', '05:30', '05:35', '05:40', '05:45', '05:50', '05:55', '06:00', '06:05', '06:10', '06:15', '06:20', '06:25', '06:30']);
+  });
+
+  test('the next check, on Toronto clocks', () => {
+    const next = (iso) => new Date(nextCheckAt(Date.parse(iso))).toISOString();
+    assert.equal(next('2026-11-27T03:00:00-05:00'), '2026-11-27T10:30:00.000Z', '5:30');
+    assert.equal(next('2026-11-27T05:29:59-05:00'), '2026-11-27T10:30:00.000Z');
+    assert.equal(next('2026-11-27T05:30:00-05:00'), '2026-11-27T10:35:00.000Z', 'strictly after now');
+    assert.equal(next('2026-11-27T05:58:00-05:00'), '2026-11-27T11:00:00.000Z', '6:00');
+    assert.equal(next('2026-11-27T06:29:59-05:00'), '2026-11-27T11:30:00.000Z', '6:30');
+    assert.equal(next('2026-11-27T06:30:00-05:00'), '2026-11-28T05:00:00.000Z', 'then midnight');
+    assert.equal(next('2026-11-27T23:59:59-05:00'), '2026-11-28T05:00:00.000Z');
+    assert.equal(next('2026-11-28T00:00:00-05:00'), '2026-11-28T10:30:00.000Z', 'then 5:30');
+    assert.equal(next(new Date(Date.parse('2026-11-27T05:30:00-05:00')).toISOString()), '2026-11-27T10:35:00.000Z', 'a Date or ms');
+    assert.equal(new Date(nextCheckAt(new Date('2026-11-27T05:31:00-05:00'))).toISOString(), '2026-11-27T10:35:00.000Z');
+  });
+
+  test('the next check across both DST changes in 2026', () => {
+    const next = (iso) => new Date(nextCheckAt(Date.parse(iso))).toISOString();
+    // 8 March: 2:00 EST jumps to 3:00 EDT.
+    assert.equal(next('2026-03-07T23:30:00-05:00'), '2026-03-08T05:00:00.000Z', 'midnight is still EST');
+    assert.equal(next('2026-03-08T01:00:00-05:00'), '2026-03-08T09:30:00.000Z', '5:30 EDT');
+    assert.equal(next('2026-03-08T06:30:00-04:00'), '2026-03-09T04:00:00.000Z', 'midnight EDT');
+    // 1 November: 2:00 EDT goes back to 1:00 EST.
+    assert.equal(next('2026-10-31T23:30:00-04:00'), '2026-11-01T04:00:00.000Z', 'midnight is still EDT');
+    assert.equal(next('2026-11-01T01:30:00-04:00'), '2026-11-01T10:30:00.000Z', '5:30 EST, from the first 1:30');
+    assert.equal(next('2026-11-01T01:30:00-05:00'), '2026-11-01T10:30:00.000Z', 'and from the second');
+    assert.equal(next('2026-11-01T23:30:00-05:00'), '2026-11-02T05:00:00.000Z', 'midnight EST');
+  });
+
+  test("a breaking story counts only on its own Toronto day", () => {
+    const b = { at: '2026-11-27T12:04:00-05:00', headline: 'x' };
+    assert.equal(isBreakingToday(b, at('2026-11-27T23:59:59-05:00')), true);
+    assert.equal(isBreakingToday(b, at('2026-11-28T00:00:00-05:00')), false);
+    assert.equal(isBreakingToday({ at: '2026-11-28T01:30:00+09:00' }, at('2026-11-27T12:00:00-05:00')), true, 'written in another zone');
+    for (const junk of [null, {}, { at: 'noon' }, { at: '2026-02-30T12:00:00Z' }]) assert.equal(isBreakingToday(junk, at('2026-11-27T12:00:00-05:00')), false);
+  });
+
+  test('the sample never replaces a real edition the page has shown', () => {
+    const real = ed('2026-11-26');
+    const sample = { ...SAMPLE, sample: true };
+    const next = ed('2026-11-27');
+    assert.equal(keepEdition(real, sample), real);
+    assert.equal(keepEdition(real, next), next);
+    assert.equal(keepEdition(null, sample), sample, 'nothing yet: the sample');
+    assert.equal(keepEdition(sample, sample), sample);
+    assert.equal(keepEdition(sample, next), next, 'the first edition replaces the sample');
+    assert.equal(keepEdition(real, { ...SAMPLE, sample: 'yes' }).edition, SAMPLE.edition, 'only sample: true is the sample');
+  });
+
+  test('singleFlight: one run at a time; the next call after it ends starts a new one', async () => {
+    let runs = 0;
+    let release;
+    const run = singleFlight(() => { runs += 1; return new Promise((r) => { release = r; }); });
+    const a = run();
+    const b = run();
+    assert.equal(a, b);
+    await Promise.resolve();
+    assert.equal(runs, 1);
+    release('done');
+    assert.equal(await a, 'done');
+    const c = run();
+    assert.notEqual(c, a);
+    await Promise.resolve();
+    assert.equal(runs, 2);
+    release();
+    await c;
+    const failing = singleFlight(async () => { throw new Error('no'); });
+    await assert.rejects(failing());
+    await assert.rejects(failing(), 'a failed run does not stick');
+  });
+
+  test('answerOrder: an answer older than one already used is dropped', () => {
+    const o = answerOrder();
+    const first = o.ask();
+    const second = o.ask();
+    assert.equal(o.isNewest(second), true);
+    assert.equal(o.isNewest(first), false, 'arrived late');
+    const third = o.ask();
+    assert.equal(o.isNewest(third), true);
+    assert.equal(o.isNewest(third), false, 'used once');
+    const p = answerOrder();
+    const x = p.ask();
+    const y = p.ask();
+    assert.equal(p.isNewest(x), true, 'in order: both used');
+    assert.equal(p.isNewest(y), true);
   });
 });

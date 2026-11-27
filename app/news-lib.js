@@ -364,20 +364,27 @@ export function looksLikeEdition(d) {
   return isPlainObject(d) && Array.isArray(d.stories);
 }
 
+// How old an edition is: 1 yesterday, 0 today, -1 one day ahead (a clock a little ahead counts as
+// today); further ahead is a mistake, named by its date like a week-old edition.
+const isToday = (age) => age === 0 || age === -1;
+const namedByDate = (age) => age >= NAME_BY_DATE_FROM_DAYS || age < -1;
+function longDate(date, today) {
+  const p = dateParts(date);
+  return `${p.day} ${p.month}${p.year === today.slice(0, 4) ? '' : ` ${p.year}`}`;
+}
+
 /**
  * What to call the edition on the page, from its date and how many top stories it has.
- * whose: "Today’s", "Yesterday’s", "Thursday’s" (2 to 6 days old), or '' from 7 days old, when it is
- * named by its date instead: "The 20 November edition" ("The 20 November 2025 edition" in another year).
+ * whose: "Today’s", "Yesterday’s", "Thursday’s" (2 to 6 days old); from 7 days old, or more than a
+ * day ahead, it is named by its date instead: "The 20 November edition" ("The 20 November 2025
+ * edition" in another year).
  */
 function editionLabel(date, today, count) {
   const age = date ? daysBetween(date, today) : 0;
+  if (namedByDate(age)) return { label: `The ${longDate(date, today)} edition`, plural: false };
   let whose = 'Today’s';
   if (age === 1) whose = 'Yesterday’s';
-  else if (age > 1 && age < NAME_BY_DATE_FROM_DAYS) whose = `${dateParts(date).weekday}’s`;
-  else if (age >= NAME_BY_DATE_FROM_DAYS) {
-    const p = dateParts(date);
-    return { label: `The ${p.day} ${p.month}${p.year === today.slice(0, 4) ? '' : ` ${p.year}`} edition`, plural: false };
-  }
+  else if (age > 1) whose = `${dateParts(date).weekday}’s`;
   if (count >= 2) return { label: `${whose} top ${count}`, plural: true };
   return { label: count === 1 ? `${whose} top story` : `${whose} edition`, plural: false };
 }
@@ -386,21 +393,23 @@ const STATUS = Object.freeze({
   unreachable: { lead: 'I can’t reach the News desk right now.', text: 'I’ll try again when you come back.' },
   sample: { lead: 'These are sample stories, so you can see how the desk works.', text: 'Your News agent’s first edition will replace them.' },
   late: { lead: 'Today’s edition is still being written.', text: 'Wila will let you know when it lands.' },
+  stale: { text: 'Wila will let you know when one lands.' },
 });
 
 /**
  * Which friendly state the News page is in. All dates and hours are Toronto time.
- *   fresh        today's edition (a later date counts as today too)
+ *   fresh        today's edition (one dated a day ahead counts as today: a clock a little ahead)
  *   early        yesterday's edition before 6:00: normal, today's lands around 5:30
  *   late         yesterday's edition from 6:00 on: today's hasn't landed
- *   stale        an edition older than yesterday, at any hour
- *   sample       The Desk's own sample edition: the agent hasn't sent one yet
+ *   stale        an edition older than yesterday, at any hour ("No new edition since Thursday."),
+ *                or one dated more than a day ahead (a mistake: named by its date)
+ *   sample       The Desk's own sample edition (the body says "sample": true; nothing else decides it)
  *   unreachable  the last GET /api/news failed (network, an error status or junk), or there is no
  *                edition at all; whatever edition was showing stays on the page
  *
- * @param {{ news?: object | null, source?: string, fetchFailed?: boolean, now?: Date | number }} input
- *   news: the edition the page has (kept from before when the last fetch failed); source: its
- *   X-Desk-News-Source; now: the moment to judge by (tests inject it).
+ * @param {{ news?: object | null, fetchFailed?: boolean, now?: Date | number }} input
+ *   news: the edition the page has (kept from before when the last fetch failed); now: the moment to
+ *   judge by (tests inject it).
  * @returns {{
  *   state: 'fresh' | 'early' | 'late' | 'stale' | 'sample' | 'unreachable',
  *   today: boolean,   the edition shown is today's (or the sample), so "today" wording fits
@@ -410,9 +419,9 @@ const STATUS = Object.freeze({
  * }}
  * Every string is our own copy, never agent text.
  */
-export function editionState({ news = null, source = '', fetchFailed = false, now = Date.now() } = {}) {
+export function editionState({ news = null, fetchFailed = false, now = Date.now() } = {}) {
   const n = looksLikeEdition(news) ? news : null;
-  const sample = !!n && (n.sample === true || source === 'sample');
+  const sample = !!n && n.sample === true;
   const today = torontoDate(now);
   const date = n && isCalendarDate(n.edition) && !sample ? n.edition : '';
   const age = date ? daysBetween(date, today) : 0;
@@ -425,19 +434,116 @@ export function editionState({ news = null, source = '', fetchFailed = false, no
   if (fetchFailed || !n) state = 'unreachable';
   else if (sample) state = 'sample';
   else if (age === 1) state = minute < LATE_FROM_MINUTE ? 'early' : 'late';
-  else if (age > 1) state = 'stale';
+  else if (!isToday(age)) state = 'stale';
 
   let status = null;
+  const below = `${label} ${plural ? 'are' : 'is'} below in the meantime.`;
   if (state === 'unreachable' || state === 'sample') status = { ...STATUS[state] };
-  else if (state === 'late' || state === 'stale') status = { lead: STATUS.late.lead, text: `${STATUS.late.text} ${label} ${plural ? 'are' : 'is'} below in the meantime.` };
+  else if (state === 'late' || (state === 'stale' && age < 0)) status = { lead: STATUS.late.lead, text: `${STATUS.late.text} ${below}` };
+  else if (state === 'stale') status = { lead: `No new edition since ${namedByDate(age) ? longDate(date, today) : dateParts(date).weekday}.`, text: STATUS.stale.text };
 
   let quiet = '';
   if (state === 'early') quiet = minute < LANDS_MINUTE ? `This morning’s edition lands around ${EDITION_LANDS_AT}.` : 'This morning’s edition is on its way.';
 
-  return { state, today: age <= 0, label, status, quiet };
+  return { state, today: isToday(age), label, status, quiet };
+}
+
+/**
+ * The edition to keep when GET /api/news answers: the answer, except that The Desk's sample never
+ * replaces a real edition this page has already shown (the server falls back to it only when it has
+ * nothing valid; the real one, now late or stale, says more).
+ */
+export function keepEdition(current, incoming) {
+  if (looksLikeEdition(incoming) && incoming.sample === true && looksLikeEdition(current) && current.sample !== true) return current;
+  return incoming;
+}
+
+/* ================= when to ask the server again (a tab left open, a desk left on screen) ================= */
+
+/**
+ * Coming back to the tab: ask the server for the edition before saying anything, unless today's
+ * edition is showing and nothing would change. So "late" or "can't reach" is only claimed after
+ * asking, and the sample gives way to the agent's first edition. shownState: the state on the page.
+ */
+export function shouldAskServer({ news = null, fetchFailed = false, shownState = '', now = Date.now() } = {}) {
+  const es = editionState({ news, fetchFailed, now });
+  return fetchFailed || !es.today || ['sample', 'unreachable'].includes(es.state) || es.state !== shownState;
+}
+
+/** The Toronto times at which a desk left on screen asks again: midnight, then every 5 minutes from 5:30 to 6:30 (the edition lands around 5:30). */
+export const CHECK_TIMES = Object.freeze(['00:00', ...Array.from({ length: 13 }, (_, i) => {
+  const m = 5 * 60 + 30 + i * 5;
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+})]);
+
+const wallFormat = new Intl.DateTimeFormat('en-CA', {
+  timeZone: NEWS_TIME_ZONE, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+});
+// Toronto's wall clock at a moment, written as if it were UTC (so the difference is the offset).
+function torontoWall(ms) {
+  const p = Object.fromEntries(wallFormat.formatToParts(new Date(ms)).map(({ type, value }) => [type, Number(value)]));
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute, p.second) + (ms % 1000 + 1000) % 1000;
+}
+/** The moment Toronto's clock reads hh:mm on a day (for times DST never skips: midnight and 5:30 to 6:30). */
+function torontoMoment(date, hhmm) {
+  const [y, m, d] = date.split('-').map(Number);
+  const [hh, mm] = hhmm.split(':').map(Number);
+  const wall = Date.UTC(y, m - 1, d, hh, mm);
+  let t = wall + 5 * 3_600_000;
+  for (let i = 0; i < 3; i++) t = wall - (torontoWall(t) - t);
+  return t;
+}
+
+/** The next moment after `now` (ms) when a desk left on screen should ask again (CHECK_TIMES, Toronto time). */
+export function nextCheckAt(now) {
+  const ms = now.valueOf();
+  const today = torontoDate(ms);
+  const tomorrow = new Date(utcNoon(today) + 86_400_000).toISOString().slice(0, 10);
+  for (const date of [today, tomorrow]) {
+    for (const t of CHECK_TIMES) {
+      const at = torontoMoment(date, t);
+      if (at > ms) return at;
+    }
+  }
+  return torontoMoment(tomorrow, CHECK_TIMES[0]) + 86_400_000; // not reached
+}
+
+/** One run at a time: calling it while a run is out returns that run's promise instead of starting another. */
+export function singleFlight(fn) {
+  let running = null;
+  return () => {
+    if (!running) running = Promise.resolve().then(fn).finally(() => { running = null; });
+    return running;
+  };
+}
+
+/**
+ * Answers that can come back out of order: ask() numbers a request; isNewest(n) is true when its
+ * answer is newer than every answer used so far (and marks it used), so an older answer that
+ * arrives late is dropped.
+ */
+export function answerOrder() {
+  let asked = 0;
+  let used = 0;
+  return {
+    ask: () => ++asked,
+    isNewest(n) {
+      if (n <= used) return false;
+      used = n;
+      return true;
+    },
+  };
 }
 
 /* ================= breaking ================= */
+
+/**
+ * True when the breaking story's `at` falls on today in Toronto. The server only sends today's, but a
+ * page left open past midnight still holds yesterday's: it hides it until the server is asked again.
+ */
+export function isBreakingToday(breaking, now = Date.now()) {
+  return isPlainObject(breaking) && isDateTime(breaking.at) && torontoDate(Date.parse(breaking.at)) === torontoDate(now);
+}
 
 /** True when there is a breaking story to show: it has a real `at` and a headline, and Snow hasn't dismissed that `at`. */
 export function isBreakingVisible(breaking, state) {

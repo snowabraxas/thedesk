@@ -212,11 +212,15 @@ describe('app/style.css', () => {
     assert.match(glow, /rgba\(var\(--tv-glow\),\.3\),rgba\(var\(--tv-glow\),\.06\) 45%,rgba\(var\(--tv-glow\),0\) 80%/);
   });
 
-  test("the section heading's shade is deep enough for strict 4.5:1 while the glow peaks behind it", () => {
-    // Measured on real pixels at 1440x900 and 1280x800, night and golden, glow frozen at 250, 300 and 360 ms.
+  test("the section heading's shade is deep and wide enough for strict 4.5:1 while the glow peaks behind it", () => {
+    // Measured on real pixels at 1440x900 and 1280x800, night and golden, glow frozen at 250, 300 and 360 ms (N4),
+    // and again for the longer N7 headings ("Yesterday's top 3" over the banner at night: 4.77 at worst).
     const shade = rulesFor(read('style.css'), '.nh2::before').join(';');
-    const [, a, b] = shade.match(/radial-gradient\(closest-side,rgba\(10,51,35,(\.\d+)\),rgba\(10,51,35,(\.\d+)\) 62%,rgba\(10,51,35,0\)\)/) || [];
-    assert.ok(Number(a) >= 0.46 && Number(b) >= 0.37, `shade stops ${a} and ${b}`);
+    const [, a, b, hold] = shade.match(/radial-gradient\(closest-side,rgba\(10,51,35,(\.\d+)\),rgba\(10,51,35,(\.\d+)\) (\d+)%,rgba\(10,51,35,0\)\)/) || [];
+    assert.ok(Number(a) >= 0.5 && Number(b) >= 0.42, `shade stops ${a} and ${b}`);
+    assert.ok(Number(hold) >= 78, `the deep part reaches ${hold}% (the last letters of a long heading sit inside it)`);
+    const [, , side] = shade.match(/inset\s*:\s*(-?\d+)px\s+(-?\d+)px/) || [];
+    assert.ok(Number(side) <= -56, `it reaches ${-side}px past the words`);
   });
 
   test('buttons are at least 44px tall', () => {
@@ -303,7 +307,8 @@ describe('app/app.js', () => {
 
   test('two tabs: opening #news reloads both states, applied only if nothing changed while the reload was out', () => {
     const nj = read('news.js');
-    assert.match(nj, /await Promise\.all\(\[store\.reload\(applyState\), reloadXpState\(\), loadEdition\(\), loadBreaking\(\)\]\);/);
+    assert.match(nj, /await Promise\.all\(\[store\.reload\(applyState\), reloadXpState\(\), askServer\(\)\]\);/);
+    assert.match(nj, /const askServer = singleFlight\(\(\) => Promise\.all\(\[loadEdition\(\), loadBreaking\(\)\]\)\);/);
     assert.match(nj, /function applyState\(fresh\) \{\s*N = fresh;\s*\}/);
     assert.doesNotMatch(nj, /N = state\.state/, 'never replaced after the await, only inside reload');
     assert.match(read('app.js'), /async function reloadState\(\) \{\s*if \(!ready\) return false;\s*const before = JSON\.stringify\(S\);\s*await store\.reload\(\(fresh\) => \{ S = fresh; \}\);/);
@@ -339,9 +344,11 @@ describe('app/app.js', () => {
   test('news.js puts agent text in the page only through textContent or news-html.js', () => {
     const nj = read('news.js');
     for (const [, value] of nj.matchAll(/\.innerHTML = ([^;]+);/g)) {
-      assert.match(value, /^(show \? breakingHtml\(breakingView\(breaking\)\) : ''|news \? topStoriesHtml\(view, \{ shelfOpen: N\.shelfOpen \}\) : ''|statusHtml\(es\)|more\.map\(\(s, i\) => shelfItemHtml\(s, i, openItems\.has\(`m\$\{i\}`\)\)\)\.join\(''\)|g\.(numbers|regions|kinds))$/, value);
+      assert.match(value, /^(show \? breakingHtml\(breakingView\(b\)\) : ''|news \? topStoriesHtml\(view, \{ shelfOpen: N\.shelfOpen \}\) : ''|html|more\.map\(\(s, i\) => shelfItemHtml\(s, i, openItems\.has\(`m\$\{i\}`\)\)\)\.join\(''\)|g\.(numbers|regions|kinds))$/, value);
     }
     assert.doesNotMatch(nj, /insertAdjacentHTML|outerHTML|document\.write/);
+    assert.equal((nj.match(/\bhtml = /g) || []).length, 1, 'the one html variable');
+    assert.match(nj, /const html = statusHtml\(es\);/);
   });
 
   test('friendly states: news.js reads X-Desk-News-Source, and a failed or junk fetch keeps the edition and never shows the error', () => {
@@ -349,13 +356,14 @@ describe('app/app.js', () => {
     const load = nj.match(/async function loadEdition\(\) \{([\s\S]*?)\n {2}\}/)[1];
     assert.match(load, /if \(!r\.ok\) throw/, 'an error status counts as failed');
     assert.match(load, /if \(!looksLikeEdition\(d\)\) throw/, 'junk counts as failed');
-    assert.match(load, /source = newsSource\(r\.headers\.get\('X-Desk-News-Source'\)\);/);
-    assert.match(load, /news = d;[\s\S]*fetchFailed = false;/);
+    assert.match(load, /from = newsSource\(r\.headers\.get\('X-Desk-News-Source'\)\);/);
+    assert.match(load, /if \(!editionAnswers\.isNewest\(ticket\)\) return;/, 'an older answer is dropped');
+    assert.match(load, /fetchFailed = !answer;/);
+    assert.match(load, /if \(answer && keepEdition\(news, answer\) === answer\) \{\s*news = answer;\s*source = from;/, 'only a good answer replaces the edition, and never with the sample');
     const caught = load.match(/catch \{([\s\S]*?)\}/)[1];
-    assert.match(caught, /fetchFailed = true;/);
     assert.doesNotMatch(caught, /news =|source =/, 'the edition that was showing stays');
     assert.doesNotMatch(nj, /\.message|String\(e\)|textContent = e\b/, 'no error text reaches the page');
-    assert.match(nj, /const currentState = \(\) => editionState\(\{ news, source, fetchFailed, now: new Date\(\) \}\);/);
+    assert.match(nj, /const currentState = \(\) => editionState\(\{ news, fetchFailed, now: new Date\(\) \}\);/);
     assert.match(nj, /\$\('#newsTopTitle'\)\.textContent = es\.label;/, 'the heading names the edition (Yesterday’s top 3, ...)');
     assert.match(nj, /\$\('#newsTop'\)\.hidden = !news;/, 'no empty heading when there is no edition at all');
     assert.match(nj, /\$\('#news'\)\.dataset\.state = es\.state;/);
@@ -368,7 +376,9 @@ describe('app/app.js', () => {
     assert.doesNotMatch(news, /<div class="nstatus"[^>]*hidden/, 'never hidden, so a change is heard');
     const css = read('style.css');
     assert.deepEqual(rulesFor(css, '.nstatus:empty'), ['position:absolute'], 'empty: out of the layout, still in the page');
-    for (const s of selectorsWith(css, /display\s*:\s*none|visibility\s*:\s*hidden/)) assert.ok(!s.includes('nstatus'), `${s} hides the live region`);
+    for (const s of selectorsWith(css, /display\s*:\s*none|visibility\s*:\s*hidden/)) assert.ok(!/(\.nstatus|#newsStatus)(:[\w-]+)?$/.test(s), `${s} hides the live region itself`);
+    // Only the panel inside it waits, for a moment, the first time it shows (news.js).
+    assert.deepEqual(rulesFor(css, '.nstatus.nhold .nstate'), ['visibility:hidden']);
     assert.ok(rulesFor(css, '.ab').some((b) => /min-height:44px/.test(b)), 'the shelf invitation is an .ab button, 44px');
     assert.equal(rulesFor(css, '.ab.nshelfgo').some((b) => /height/.test(b)), false, 'and keeps that height');
   });
@@ -394,6 +404,38 @@ describe('app/app.js', () => {
         if (m) assert.ok(['dark-green', 'ink-muted', 'midnight-green'].includes(m[1]), `${s} uses --${m[1]}`);
       }
     }
+  });
+
+  test('hover never lowers contrast: the banner link lightens (dark text), the shelf pill darkens (beige text)', () => {
+    const css = stripCssComments(read('style.css'));
+    const token = (name) => css.match(new RegExp(`--${name}:([^;]+);`))[1].trim();
+    const rgba = (v) => v.match(/[\d.]+/g).map(Number);
+    const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const over = ([r, g, b, a], under) => [r, g, b].map((c, i) => c * a + under[i] * (1 - a));
+    const lum = (rgb) => {
+      const [R, G, B] = rgb.map((c) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+      return 0.2126 * R + 0.7152 * G + 0.0722 * B;
+    };
+    const ratio = (x, y) => { const [hi, lo] = [lum(x), lum(y)].sort((p, q) => q - p); return (hi + 0.05) / (lo + 0.05); };
+    // The banner over black (the darkest the plate can be behind its .94 tint), with and without the hover tint.
+    const banner = over(rgba(token('breaking-tint')), [0, 0, 0]);
+    const hoverTint = rgba(rulesFor(css, '.nbreaking a:hover')[0].match(/background:(rgba\([^)]+\))/)[1]);
+    const ink = hex(token('dark-green'));
+    const atRest = ratio(ink, banner);
+    const hovered = ratio(ink, over(hoverTint, banner));
+    assert.ok(atRest >= 4.5, `banner link at rest: ${atRest.toFixed(2)}`);
+    assert.ok(hovered >= atRest, `banner link on hover: ${hovered.toFixed(2)} (was 4.27 with the dark tint)`);
+    // The shelf pill: beige on glass. Its hover tint is dark green, so it can only add contrast to what was measured at rest.
+    assert.match(rulesFor(css, '#newsMoreBtn:hover .nmorelabel').join(';'), /background:rgba\(10,51,35,\.\d+\)/);
+  });
+
+  test('the rail says "Top stories" (it opens yesterday’s top stories too), and the status focus ring follows its corners', () => {
+    const news = read('index.html').match(/<section id="news"[\s\S]*?\n<\/section>/)[0];
+    assert.match(news, /<button class="rb" type="button" data-news-go="top" aria-current="true" aria-label="Top stories" title="Top stories">/);
+    assert.doesNotMatch(news, /Today’s edition/);
+    const css = read('style.css');
+    assert.ok(rulesFor(css, '#news .nstatus:focus-visible').some((b) => /border-radius:24px/.test(b)), 'the panel’s 24px on a laptop');
+    assert.ok(rulesFor(css, '#news .nstatus:focus-visible').some((b) => /border-radius:var\(--radius-md\)/.test(b)), 'and its phone radius');
   });
 
   test('the "Sample picks" label shows only when the server marks the feed as a sample', () => {

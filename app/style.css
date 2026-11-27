@@ -392,7 +392,8 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .nblabel{flex:none;margin:0;font:600 13px/1 var(--font-display);letter-spacing:.08em;text-transform:uppercase;background:var(--dark-green);color:var(--rosy-light);padding:10px 14px;border-radius:var(--radius-pill)}
 .nbhead{margin:0;flex:1 1 320px;font-weight:500;line-height:1.4}
 .nbreaking a{flex:none;display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:var(--radius-pill);color:var(--dark-green);font-weight:600;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:3px}
-.nbreaking a:hover{background:rgba(10,51,35,.1)}
+/* Lighter on hover, never darker: dark green text keeps its contrast on the rosy banner. */
+.nbreaking a:hover{background:rgba(255,255,255,.32)}
 .nbsrc{flex:none;padding:0 6px;font-size:13px;font-weight:500}
 .nbx{flex:none;width:44px;height:44px;border:0;border-radius:50%;background:rgba(10,51,35,.12);color:var(--dark-green);display:grid;place-items:center;padding:0}
 .nbx:hover{background:rgba(10,51,35,.22)}
@@ -405,6 +406,9 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 /* Nothing to say: the empty live region leaves the layout (no extra gap) but stays in the page, so a screen reader hears it fill. */
 .nstatus:empty{position:absolute}
 .nstatus:focus{outline:none}
+#news .nstatus:focus-visible{border-radius:24px}
+/* The page has just come on screen: the panel keeps its place but waits a moment (news.js), so the region is in the accessibility tree before its words appear. */
+.nstatus.nhold .nstate{visibility:hidden}
 .nstate{display:flex;gap:16px;align-items:center;padding:18px 22px;border-radius:24px}
 .nstate p{margin:0;line-height:1.5}
 .nstate strong,.ndesknote strong,.nempty strong{font-family:var(--font-display);font-weight:600}
@@ -421,8 +425,10 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 /* "Today's top 3" sits straight on the room. A feathered shade behind it (no edge, so it reads as
    shadow, not a panel) keeps it over 4.5:1 on the brightest plate, even at the warm-up's peak. */
 .nh2{position:relative;isolation:isolate;width:fit-content;margin:0 0 0 8px;font:600 20px/1.2 var(--font-display);color:var(--beige);text-shadow:0 1px 10px rgba(6,30,24,.6)}
-/* Deep enough that beige keeps 4.5:1 even when the TV's warm-up glow peaks behind it (250-360 ms). */
-.nh2::before{content:"";position:absolute;inset:-14px -44px;z-index:-1;pointer-events:none;background:radial-gradient(closest-side,rgba(10,51,35,.46),rgba(10,51,35,.37) 62%,rgba(10,51,35,0))}
+/* Deep enough that beige keeps 4.5:1 even when the TV's warm-up glow peaks behind it (250-360 ms).
+   It holds its .37 out to 78% and reaches 56px past the words, so the last letters of a long heading
+   ("Yesterday's top 3", "The 19 November edition") sit inside the deep part too (N7). */
+.nh2::before{content:"";position:absolute;inset:-14px -56px;z-index:-1;pointer-events:none;background:radial-gradient(closest-side,rgba(10,51,35,.5),rgba(10,51,35,.42) 78%,rgba(10,51,35,0))}
 .nh2:focus{outline:none}
 #news .nh2:focus-visible{outline:3px solid var(--beige);outline-offset:4px;border-radius:6px}
 /* The rail's "Today's edition" scrolls here: leave room above for the focus ring. */
@@ -471,7 +477,8 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .nshelf{border-radius:var(--radius-lg);padding:6px 8px}
 .nshelf h2{margin:0;font:inherit}
 #newsMoreBtn{width:100%;min-height:54px;border:0;background:none;color:var(--beige);display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 10px 0 16px;border-radius:var(--radius-lg);font:600 17px/1.2 var(--font-display);text-align:left}
-#newsMoreBtn:hover .nmorelabel{background:rgba(255,255,255,.24)}
+/* Darker on hover, never lighter: beige text keeps its contrast on the glass. */
+#newsMoreBtn:hover .nmorelabel{background:rgba(10,51,35,.3)}
 .nmorecount{font:500 14px var(--font-sans);color:var(--on-glass-muted)}
 .nmorelabel{flex:none;font:500 14px/1 var(--font-sans);padding:9px 16px;border-radius:var(--radius-pill)}
 .nmore{list-style:none;margin:0;padding:2px 8px 10px;display:flex;flex-direction:column;gap:8px}
@@ -568,6 +575,7 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
   .nstory{padding:18px 18px 16px;gap:12px}
   .nstory h3{font-size:19px}
   .nstate{gap:12px;padding:14px 16px;border-radius:var(--radius-md);align-items:flex-start}
+  #news .nstatus:focus-visible{border-radius:var(--radius-md)}
   .nstateic{width:26px;height:26px}
   .nshelf{padding:4px 6px}
   #newsMoreBtn{padding:0 6px 0 12px}

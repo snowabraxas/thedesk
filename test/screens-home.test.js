@@ -29,7 +29,7 @@ const DAY = '2026-11-27';
 const TEN = new Date('2026-11-27T10:00:00-05:00');
 
 async function served(home) {
-  const { news, source } = await createNewsLoader(home, { log: quiet }).load();
+  const { news, source } = await createNewsLoader(home, { log: quiet, now: () => TEN.valueOf() }).load();
   return { news, source };
 }
 
@@ -52,11 +52,11 @@ describe('scripts/screens-home.js', () => {
       const { news, source } = await served(home);
       assert.equal(source, want.source, name);
       if (source === 'live') assert.deepEqual(validateNews(JSON.parse(fs.readFileSync(newsPath(home), 'utf8'))), { ok: true, errors: [] }, name);
-      const es = editionState({ news, source, now: TEN });
+      const es = editionState({ news, now: TEN });
       assert.equal(es.state, want.state, name);
       assert.equal(es.label, want.label, name);
       // unreachable is made by screens.js (--news=drops): the server itself answers.
-      assert.equal(editionState({ news, source, fetchFailed: true, now: TEN }).state, 'unreachable', name);
+      assert.equal(editionState({ news, fetchFailed: true, now: TEN }).state, 'unreachable', name);
       assert.match(r.stdout, new RegExp(`--news-only --now=${DAY}T10:00:00-05:00${name === 'unreachable' ? ' --news=drops' : '$'}`, 'm'), name);
     }
   });

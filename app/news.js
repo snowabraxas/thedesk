@@ -13,18 +13,26 @@
 // for the same story counts. Mark read clicks made while a check is out wait their turn.
 //
 // Friendly states (N7): editionState in news-lib.js says whether the edition is today's, late, the
-// sample, or couldn't be fetched, from the edition, its X-Desk-News-Source and the Toronto clock.
-// The page then shows one calm line in the status panel; never a blank page or error text.
+// sample, or couldn't be fetched, from the edition and the Toronto clock. The page then shows one
+// calm line in the status panel; never a blank page or error text. "Late" and "can't reach" are only
+// said after asking the server: coming back to the tab asks first when the state would change (sync),
+// and while the desk is on screen it asks again at midnight and every 5 minutes from 5:30 to 6:30.
 import { createStateClient } from './lib.js';
 import {
-  READ_XP, blankNewsState, breakingView, buildNewsView, dismissBreaking, editionLine, editionState, greeting, isBreakingVisible,
-  looksLikeEdition, newsLine, newsSource, normalizeNewsState, readStory, tvSignals,
+  READ_XP, answerOrder, blankNewsState, breakingView, buildNewsView, dismissBreaking, editionLine, editionState, greeting,
+  isBreakingToday, isBreakingVisible, keepEdition, looksLikeEdition, newsLine, newsSource, nextCheckAt, normalizeNewsState,
+  readStory, shouldAskServer, singleFlight, tvSignals,
 } from './news-lib.js';
 import { breakingHtml, glanceHtml, shelfItemHtml, statusHtml, topStoriesHtml } from './news-html.js';
 
 const NEWS_URL = '/api/news';
 const BREAKING_URL = '/api/breaking';
 const STATE_URL = '/api/news/state';
+
+/** A desk left on screen wakes at least this often to read the wall clock (a sleeping Mac holds timers back). */
+const MAX_TIMER_WAIT = 10 * 60_000;
+/** How long the status panel waits, the first time the page shows it, so the region is in the accessibility tree before its words appear. */
+export const STATUS_REVEAL_MS = 150;
 
 const $ = (s) => document.querySelector(s);
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -48,8 +56,11 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
   let news = null; // the edition, or null when it couldn't be loaded
   let source = ''; // where the server took it from (X-Desk-News-Source): live, last-good, edition:<file> or sample
   let fetchFailed = false; // the last GET /api/news failed: network, an error status or junk
-  let shownState = ''; // the friendly state last drawn (sync redraws when the clock moves it on)
+  let answeredAt = null; // when the server last answered GET /api/news (or failed to): ms
+  let shownState = ''; // the friendly state last drawn
   let breaking = null; // today's breaking story, or null
+  const editionAnswers = answerOrder(); // an older answer arriving after a newer one is dropped
+  const breakingAnswers = answerOrder();
   let N = blankNewsState();
   let view = buildNewsView(null, N);
   const openItems = new Set(); // shelf items opened in this visit ("m0"); not saved
@@ -72,58 +83,100 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
     if (!r.ok) toast("I couldn't open your saved News reads, so changes won't be saved for now. Try reloading in a bit.", 'Reload', () => location.reload());
   }
   // A failed fetch keeps what was already there (nothing, on the first load) and says so on the page;
-  // the next time #news opens tries again. The error itself is never shown.
+  // the next ask tries again (opening #news, coming back to the tab, the timer). The error itself is
+  // never shown. The sample never replaces a real edition this page has shown (keepEdition).
   async function loadEdition() {
+    const ticket = editionAnswers.ask();
+    let answer = null;
+    let from = '';
     try {
       const r = await fetch(NEWS_URL, { cache: 'no-store' });
       if (!r.ok) throw new Error(`GET ${NEWS_URL} answered ${r.status}`);
       const d = await r.json();
       if (!looksLikeEdition(d)) throw new Error(`GET ${NEWS_URL} answered something that isn't an edition`);
-      news = d;
-      source = newsSource(r.headers.get('X-Desk-News-Source'));
-      fetchFailed = false;
+      answer = d;
+      from = newsSource(r.headers.get('X-Desk-News-Source'));
     } catch {
-      fetchFailed = true; // keep the edition (and its source) we had
+      answer = null;
+    }
+    if (!editionAnswers.isNewest(ticket)) return; // a newer answer is already in
+    answeredAt = Date.now();
+    fetchFailed = !answer;
+    if (answer && keepEdition(news, answer) === answer) {
+      news = answer;
+      source = from;
     }
   }
   async function loadBreaking() {
+    const ticket = breakingAnswers.ask();
+    let d;
     try {
-      const d = await getJson(BREAKING_URL);
-      breaking = d && typeof d === 'object' && d.breaking && typeof d.breaking === 'object' ? d.breaking : null;
+      d = await getJson(BREAKING_URL);
     } catch {
-      /* keep the breaking story we had */
+      return; // keep the breaking story we had (it hides itself after midnight: todaysBreaking)
     }
+    if (!breakingAnswers.isNewest(ticket)) return;
+    breaking = d && typeof d === 'object' && d.breaking && typeof d.breaking === 'object' ? d.breaking : null;
   }
+  // One request out at a time: asking again while one is out waits for that one.
+  const askServer = singleFlight(() => Promise.all([loadEdition(), loadBreaking()]));
+  const askBreaking = singleFlight(loadBreaking);
+
   /** The first load: Snow's News state, the edition and the breaking story. */
-  const load = () => Promise.all([loadState(), loadEdition(), loadBreaking()]);
+  const load = () => Promise.all([loadState(), askServer()]);
   /**
-   * Opening the page again (later in the day, or after using another tab): fetch the edition and
-   * breaking story again, and both states when nothing is waiting to be saved, then redraw.
+   * Opening the page again (later in the day, or after using another tab), and the timer: fetch the
+   * edition and breaking story again, and both states when nothing is waiting to be saved, then
+   * redraw. One at a time: a second call while one is out gets the same one.
    */
-  async function refresh() {
+  const refresh = singleFlight(async () => {
     if (!isReady()) return;
     const before = news?.edition;
     // reload hands over the fresh state only if nothing changed here while it was out (applyState).
-    await Promise.all([store.reload(applyState), reloadXpState(), loadEdition(), loadBreaking()]);
+    await Promise.all([store.reload(applyState), reloadXpState(), askServer()]);
     if (news?.edition !== before) openItems.clear(); // opened items are by position: a new edition starts closed
     if (!$('#news').hidden) render();
-  }
+  });
   function applyState(fresh) {
     N = fresh;
   }
   /**
    * The tab came back into view or focus: reload the News state when nothing is waiting to be saved,
-   * and redraw if it changed. Returns whether it changed.
+   * and the breaking story; and, before saying anything new about the edition (the state would
+   * change, it isn't today's, or the last fetch failed), ask the server for it. So a tab left open
+   * overnight shows the 5:30 edition, not "late", and "can't reach" retries. Redraws if anything
+   * changed. Returns whether the News state changed.
    */
   async function sync() {
     if (!isReady()) return false;
     const before = JSON.stringify(N);
-    await store.reload(applyState);
+    const seen = JSON.stringify([news, fetchFailed, breaking]);
+    const edition = news?.edition;
+    const ask = shouldAskServer({ news, fetchFailed, shownState, now: new Date() });
+    await Promise.all([store.reload(applyState), ask ? askServer() : askBreaking()]);
+    if (news?.edition !== edition) openItems.clear();
     const changed = JSON.stringify(N) !== before;
-    // Coming back at 6:00 or after midnight can move the friendly state on (early to late) with nothing else changed.
-    const moved = currentState().state !== shownState;
+    const moved = JSON.stringify([news, fetchFailed, breaking]) !== seen || shownStateNow().state !== shownState;
     if ((changed || moved) && !$('#news').hidden) render();
     return changed;
+  }
+
+  // While the desk is on screen: ask again at midnight and every 5 minutes from 5:30 to 6:30 (Toronto),
+  // so a desk left open picks up the new edition. It wakes at least every 10 minutes to read the wall
+  // clock, and stops when Snow leaves the desk (opening it again starts it over).
+  let checkTimer = 0;
+  function scheduleChecks() {
+    clearTimeout(checkTimer);
+    checkTimer = 0;
+    if ($('#news').hidden) return;
+    const now = Date.now();
+    const due = nextCheckAt(now);
+    checkTimer = setTimeout(() => {
+      checkTimer = 0;
+      if ($('#news').hidden) return;
+      if (Date.now() >= due) refresh().catch(() => {}).finally(scheduleChecks);
+      else scheduleChecks();
+    }, Math.min(due - now, MAX_TIMER_WAIT));
   }
 
   /* ---------- drawing ---------- */
@@ -135,7 +188,19 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
   }
 
   // The friendly state right now (fresh, early, late, stale, sample, unreachable), with its words.
-  const currentState = () => editionState({ news, source, fetchFailed, now: new Date() });
+  const currentState = () => editionState({ news, fetchFailed, now: new Date() });
+  // What the page says: the state now, unless only the clock has moved it on since the server last
+  // answered (today's edition became yesterday's at midnight, early became late at 6:00). Then the
+  // last answered state stays until the server is asked (opening #news, sync and the timer ask), so
+  // "late" is never said, or read out, before asking.
+  function shownStateNow() {
+    const now = currentState();
+    if (answeredAt === null) return now;
+    const then = editionState({ news, fetchFailed, now: answeredAt });
+    return now.state === then.state ? now : then;
+  }
+  // The breaking story, while it is from today in Toronto (a page left open past midnight holds yesterday's).
+  const todaysBreaking = () => (isBreakingToday(breaking, Date.now()) ? breaking : null);
 
   function renderCapsule(es) {
     $('#newsDate').textContent = editionLine(view.edition);
@@ -152,15 +217,36 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
   }
 
   // The status panel: late, stale, sample or can't reach. Empty (and out of the layout) otherwise.
+  // It is a live region, so it is only written when its words change (clicks redraw the page and must
+  // not read it out again). When the page has just come on screen, the panel is held hidden for a
+  // moment (.nhold), so the region is in the accessibility tree before its words appear and they are
+  // read out once per opening.
+  let statusShown = null; // the HTML in the region
+  let onScreen = false; // #news was on screen at the last full render
+  let revealTimer = 0;
+  new MutationObserver(() => { if ($('#news').hidden) onScreen = false; }).observe($('#news'), { attributes: true, attributeFilter: ['hidden'] });
   function renderStatus(es) {
     $('#news').dataset.state = es.state;
-    $('#newsStatus').innerHTML = statusHtml(es);
+    $('#news').dataset.source = source; // our server's own word (newsSource), for tests and screenshots
+    const box = $('#newsStatus');
+    const html = statusHtml(es);
+    const entering = !onScreen;
+    if (html !== statusShown) {
+      statusShown = html;
+      box.innerHTML = html;
+    }
+    if (entering && html) {
+      clearTimeout(revealTimer);
+      box.classList.add('nhold');
+      revealTimer = setTimeout(() => box.classList.remove('nhold'), STATUS_REVEAL_MS);
+    }
   }
 
   function renderBreaking() {
     const box = $('#newsBreaking');
-    const show = isBreakingVisible(breaking, N);
-    box.innerHTML = show ? breakingHtml(breakingView(breaking)) : '';
+    const b = todaysBreaking();
+    const show = isBreakingVisible(b, N);
+    box.innerHTML = show ? breakingHtml(breakingView(b)) : '';
     box.hidden = !show;
   }
 
@@ -196,10 +282,9 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
     $('#newsGreeting').textContent = greeting(new Date());
     if (!isReady()) return;
     const active = document.activeElement;
-    const ref = active && $('#news').contains(active) ? active.dataset.read || active.dataset.item : '';
-    const again = ref && /^[tm]\d$/.test(ref) ? `[data-${active.dataset.read ? 'read' : 'item'}="${ref}"]` : '';
+    const again = active && $('#news').contains(active) ? sameControl(active) : '';
     view = buildNewsView(news, N);
-    const es = currentState();
+    const es = shownStateNow();
     shownState = es.state;
     renderCapsule(es);
     renderStatus(es);
@@ -207,10 +292,22 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
     renderStories(es);
     renderShelf(es);
     renderGlance(es);
+    onScreen = !$('#news').hidden;
     if (again && !$('#news').contains(document.activeElement)) ($(again) || topTarget()).focus({ preventScroll: true });
+    scheduleChecks();
   }
 
-  // Where "Today's edition" and dismissing the banner take the focus: the top stories heading, or the
+  // The same control after a redraw (they are replaced): a story's Mark read, a shelf item, or the
+  // invitation to the shelf. Only our own values ("t0", "m3") make the selector.
+  function sameControl(el) {
+    const d = el.dataset || {};
+    if (d.read && /^[tm]\d$/.test(d.read)) return `[data-read="${d.read}"]`;
+    if (d.item && /^[tm]\d$/.test(d.item)) return `[data-item="${d.item}"]`;
+    if (d.newsGo === 'shelf') return '[data-news-go="shelf"]';
+    return '';
+  }
+
+  // Where "Top stories" on the rail and dismissing the banner take the focus: the top stories heading, or the
   // status panel when there is no edition to show.
   const topTarget = () => ($('#newsTop').hidden ? $('#newsStatus') : $('#newsTopTitle'));
 
@@ -252,7 +349,8 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
   }
 
   function dismiss() {
-    if (breaking && dismissBreaking(N, breaking.at)) store.save();
+    const b = todaysBreaking();
+    if (b && dismissBreaking(N, b.at)) store.save();
     render();
     topTarget().focus({ preventScroll: true });
   }
@@ -284,6 +382,6 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
     sync,
     render,
     /** For the TV in the room (N5): { unread, total, breaking, sample } from the edition, breaking story and News state. */
-    signals: () => tvSignals(news, breaking, N),
+    signals: () => tvSignals(news, todaysBreaking(), N),
   };
 }
