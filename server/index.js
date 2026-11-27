@@ -189,7 +189,7 @@ export function createServer({
     ['/api/news/state', createStateStore(deskHome, 'news', storeOptions)],
   ]);
   const feeds = createFeedLoader(deskHome, { log, samplePath });
-  const news = createNewsLoader(deskHome, { log, samplePath: newsSamplePath });
+  const news = createNewsLoader(deskHome, { log, samplePath: newsSamplePath, now });
   const breaking = createBreakingReader(deskHome, { log, now });
 
   async function getState(res, state) {

@@ -7,6 +7,8 @@
 // With no file it checks $DESK_HOME/desks/news/news.json (DESK_HOME defaults to ~/agent-house),
 // and breaking.json there too when it exists.
 // A relative path is taken from where the command was typed, even through `npm run`.
+// An edition dated more than a day after today in Toronto is refused (a typo shouldn't become the
+// last good edition). DESK_TODAY=YYYY-MM-DD sets "today" (for tests).
 // One file: prints "valid" and exits 0, or prints the problems and exits 1.
 // More than one: prints "valid: <file>" or the problems for each, and exits 1 if any failed.
 import fs from 'node:fs';
@@ -14,6 +16,7 @@ import path from 'node:path';
 import { checkNewsDeskFile } from '../server/news-schema.js';
 import { MAX_ERRORS, plain } from '../server/schema-common.js';
 import { breakingPath, newsPath, resolveDeskHome } from '../server/config.js';
+import { torontoDate } from '../server/news.js';
 
 const MAX_SHOWN = 20;
 const USAGE = 'Usage: npm run validate-news [path/to/news.json or breaking.json ...]';
@@ -45,11 +48,12 @@ function defaultFiles() {
 }
 
 const files = args.length ? args.map((a) => path.resolve(baseDir, a)) : defaultFiles();
+const today = /^\d{4}-\d{2}-\d{2}$/.test(process.env.DESK_TODAY || '') ? process.env.DESK_TODAY : torontoDate(Date.now());
 const named = files.length > 1;
 let failed = false;
 
 for (const file of files) {
-  const { ok, errors, kind } = await checkNewsDeskFile(file);
+  const { ok, errors, kind } = await checkNewsDeskFile(file, { today });
   if (ok) {
     console.log(named ? `valid: ${plain(file, Infinity)}` : 'valid');
     continue;

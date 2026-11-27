@@ -19,19 +19,22 @@ import { checkBreakingFile, checkNewsFile } from './news-schema.js';
 
 export const NEWS_TIME_ZONE = 'America/Toronto';
 
-/** Reads and checks a News edition. Never throws; a valid one comes back without "sample", with its bytes. */
-async function checkNews(file, fsp) {
-  const r = await checkNewsFile(file, { fsp });
-  return r.ok ? { ok: true, errors: [], value: r.news, bytes: r.bytes } : r;
-}
-
 /**
  * @param {string} deskHome
- * @param {{ log?: { error: Function, info?: Function }, samplePath?: string, fsp?: typeof fs.promises }} [options]
+ * @param {{ log?: { error: Function, info?: Function }, samplePath?: string, fsp?: typeof fs.promises, now?: () => number }} [options]
+ *   now: the clock. With it (the server always gives it), an edition dated more than a day after
+ *   today in Toronto is refused everywhere (live, last-good, editions/), and files are checked again
+ *   when the Toronto date changes. Without it (some tests), that rule is skipped.
  * @returns {{ load: () => Promise<{ news: object, source: string }> }}
  *   source is "live", "last-good", "edition:<YYYY-MM-DD.json>" or "sample".
  */
-export function createNewsLoader(deskHome, { log = console, samplePath = SAMPLE_NEWS_PATH, fsp = fs.promises } = {}) {
+export function createNewsLoader(deskHome, { log = console, samplePath = SAMPLE_NEWS_PATH, fsp = fs.promises, now } = {}) {
+  const today = () => (now ? torontoDate(now()) : undefined);
+  // Reads and checks a News edition. Never throws; a valid one comes back without "sample", with its bytes.
+  async function checkNews(file, fsp2) {
+    const r = await checkNewsFile(file, { fsp: fsp2, today: today() });
+    return r.ok ? { ok: true, errors: [], value: r.news, bytes: r.bytes } : r;
+  }
   const editions = createEditionLoader({
     liveFile: newsPath(deskHome),
     lastGoodFile: lastGoodPath(deskHome, 'news'),
@@ -40,6 +43,7 @@ export function createNewsLoader(deskHome, { log = console, samplePath = SAMPLE_
     check: checkNews,
     log,
     fsp,
+    checkKey: () => today() ?? '',
   });
   return {
     async load() {
