@@ -246,7 +246,8 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
   /* The four chips in a tidy two-by-two grid under the brand. */
   .chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
   .chip{justify-content:center}
-  .desklist{display:flex;flex-direction:column;gap:10px;margin:12px 12px 0;padding:16px 14px 14px;border-radius:var(--radius-lg);transition:opacity .4s ease}
+  /* Deep glass, like the HUD: the room has no extra veil behind it. */
+  .desklist{display:flex;flex-direction:column;gap:10px;margin:12px 12px 0;padding:16px 14px 14px;border-radius:var(--radius-lg);background:var(--glass-deep);transition:opacity .4s ease}
   .desklist h2{margin:0 0 2px 6px;font:600 17px/1.2 var(--font-display);color:var(--rosy-light)}
   .dlsub{margin:6px 0 0 6px;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--on-glass-muted)}
   .desklist ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}

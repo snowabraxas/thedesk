@@ -272,6 +272,9 @@ async function openDeskPage(context, { hash, ready, fonts, phase, step }) {
 // Otherwise one pixel per CSS pixel, whatever the screen's density.
 async function shoot(page, file, { whole = true, clip = null } = {}) {
   const target = path.join(outDir, file);
+  // The mouse stays where the script last clicked (the Preview chip): park it, so no control shows
+  // its hover look in the shot.
+  await page.mouse.move(0, 0);
   if (clip) whole = false;
   const opts = { fullPage: whole, animations: 'disabled', scale: clip ? 'device' : 'css', ...(clip ? { clip } : {}) };
   const vp = page.viewportSize();
@@ -515,6 +518,12 @@ async function run() {
         await settle(room, step, ROOM_FONTS);
         roomWatch.check(step);
         written.push(await shoot(room, `${label}-room-${phase}-${vp.width}.png`));
+        // N6, for Snow to choose: the phone room without the desk list under Wila (option B).
+        if (vp.hasTouch && (await room.locator('#deskList').count())) {
+          const style = await room.addStyleTag({ content: '#deskList{display:none!important}' });
+          written.push(await shoot(room, `${label}-room-${phase}-${vp.width}-optionB.png`));
+          await style.evaluate(el => el.remove());
+        }
       }
       // The prototype has no News desk: skip it there.
       const hasNews = (await room.locator('#news').count()) > 0;

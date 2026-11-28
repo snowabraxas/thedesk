@@ -355,14 +355,43 @@ async function run() {
       }
       await ctx.close();
     }
+    // Room tags in each state the TV can show on this Desk: as it loads, then with the banner dismissed
+    // on the News page, then with the top stories read (each step through the TV and Back, as Snow would).
     if (VIEWS.includes('room')) for (const w of TAG_WIDTHS) {
       const ctx = await contextFor(browser, w, { isMobile: true, hasTouch: true, viewport: { width: w, height: 844 } });
       const page = await openView(ctx, 'room', 'morning');
-      const tags = await page.evaluate(CHECK_TAGS);
-      const bad = tags.filter(t => t.covered.length || t.off);
-      report.tags.push({ width: w, bad });
-      console.log(`tags     room @${w}`.padEnd(32) + (bad.length ? bad.map(t => `${t.id}${t.covered.length ? ` under ${t.covered.join('+')}` : ''}${t.off ? ` ${t.off}/${t.total} off screen` : ''}`).join('; ') : 'no tag text covered or off screen'));
-      for (const t of bad) failures.push(`tags @${w}: ${t.id}${t.covered.length ? ` under ${t.covered.join('+')}` : ''}${t.off ? ' off screen' : ''}`);
+      const tvState = () => page.evaluate(() => { const b = document.querySelector('.hs.tv'); return b ? `${b.classList.contains('tv-on') ? 'unread' : 'quiet'}${b.classList.contains('tv-breaking') ? '+breaking' : ''}` : 'no TV'; });
+      const check = async () => {
+        const state = await tvState();
+        const tags = await page.evaluate(CHECK_TAGS);
+        const bad = tags.filter(t => t.covered.length || t.off);
+        report.tags.push({ width: w, state, bad });
+        console.log(`tags     room @${w} ${state}`.padEnd(40) + (bad.length ? bad.map(t => `${t.id}${t.covered.length ? ` under ${t.covered.join('+')}` : ''}${t.off ? ` ${t.off}/${t.total} off screen` : ''}`).join('; ') : 'no tag text covered or off screen'));
+        for (const t of bad) failures.push(`tags @${w} ${state}: ${t.id}${t.covered.length ? ` under ${t.covered.join('+')}` : ''}${t.off ? ' off screen' : ''}`);
+      };
+      const viaNews = async (act) => {
+        await page.locator('#hotspots .hs.tv').click();
+        await page.locator('#newsStories .nstory, #newsStories .empty-state').first().waitFor();
+        await act();
+        await page.locator('#newsRail .rb.back').click();
+        await page.locator('#room').waitFor();
+        await page.waitForFunction(() => !document.querySelector('#frame').classList.contains('zoom'));
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.waitForLoadState('networkidle');
+      };
+      await check();
+      if (await page.locator('#hotspots .hs.tv').count()) {
+        await viaNews(async () => { if (await page.locator('#newsDismiss').isVisible()) await page.click('#newsDismiss'); });
+        await check();
+        await viaNews(async () => {
+          for (let i = 0; i < 3; i++) {
+            const b = page.locator(`#newsStories [data-read="t${i}"]`);
+            if ((await b.count()) && (await b.getAttribute('aria-pressed')) !== 'true') { await b.click(); await page.locator(`#newsStories [data-read="t${i}"][aria-pressed="true"]`).waitFor(); }
+          }
+        });
+        await page.waitForFunction(() => !document.querySelector('#toast.on'), null, { timeout: 10000 }).catch(() => {});
+        await check();
+      }
       await ctx.close();
     }
   } finally {
