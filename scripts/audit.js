@@ -264,14 +264,18 @@ const MEASURE_TARGETS = async (min) => {
   const out = [];
   const visible = el => { for (let e = el; e && e.nodeType === 1; e = e.parentElement) { const s = getComputedStyle(e); if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) < 0.01) return false; } const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const name = el => (el.getAttribute('aria-label') || el.textContent || el.placeholder || el.id || el.className || el.tagName).trim().replace(/\s+/g, ' ').slice(0, 40);
-  const measure = (el, r, step) => {
-    const pad = 48; // the most a hit area reaches past its control (a 48 px box around a tiny object)
+  // Measures inside the box r grown by pad; returns the diameter and the box the hits were found in.
+  const measure = (el, r, step, pad) => {
     const x0 = Math.max(0, Math.floor(r.left - pad)), y0 = Math.max(0, Math.floor(r.top - pad)), x1 = Math.min(innerWidth - step, Math.ceil(r.right + pad)), y1 = Math.min(innerHeight - step, Math.ceil(r.bottom + pad));
     const cols = Math.floor((x1 - x0) / step) + 1, rows = Math.floor((y1 - y0) / step) + 1;
     const d = new Float64Array(cols * rows);
+    let hl = Infinity, ht = Infinity, hr = -Infinity, hb = -Infinity;
     for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
-      const hit = document.elementFromPoint(x0 + (i + 0.5) * step, y0 + (j + 0.5) * step);
-      d[j * cols + i] = hit && (hit === el || el.contains(hit) || (el.labels && [...el.labels].some(l => l.contains(hit)))) ? 1e9 : 0;
+      const x = x0 + (i + 0.5) * step, y = y0 + (j + 0.5) * step;
+      const hit = document.elementFromPoint(x, y);
+      const mine = hit && (hit === el || el.contains(hit) || (el.labels && [...el.labels].some(l => l.contains(hit))));
+      d[j * cols + i] = mine ? 1e9 : 0;
+      if (mine) { hl = Math.min(hl, x); ht = Math.min(ht, y); hr = Math.max(hr, x); hb = Math.max(hb, y); }
     }
     const a = step, b = step * Math.SQRT2;
     const at = (i, j) => (i < 0 || j < 0 || i >= cols || j >= rows ? 0 : d[j * cols + i]);
@@ -279,7 +283,7 @@ const MEASURE_TARGETS = async (min) => {
     for (let j = rows - 1; j >= 0; j--) for (let i = cols - 1; i >= 0; i--) { const k = j * cols + i; if (d[k]) d[k] = Math.min(d[k], at(i + 1, j) + a, at(i, j + 1) + a, at(i + 1, j + 1) + b, at(i - 1, j + 1) + b); }
     let best = 0;
     for (const v of d) if (v > best) best = v;
-    return Math.max(0, 2 * best - step);
+    return { diameter: Math.max(0, 2 * best - step), hits: Number.isFinite(hl) ? { left: hl, top: ht, right: hr, bottom: hb } : r };
   };
   for (const el of document.querySelectorAll(sel)) {
     if (!visible(el) || el.closest('[inert]') || el.closest('details:not([open]) > :not(summary)')) continue;
@@ -289,9 +293,12 @@ const MEASURE_TARGETS = async (min) => {
     // Coarse to fine: a 2 px pass settles the clear cases (on these shapes, boxes, pills and circles, the
     // measure reads exact or low: the nearest edge lies along an axis, where the distance is exact),
     // then 1 px within 3 px of the line, then 0.5 px within a pixel of it.
-    let diameter = measure(el, r, 2);
-    if (diameter < min + 3) diameter = measure(el, r, 1);
-    if (diameter < min && diameter >= min - 1.5) diameter = measure(el, r, 0.5);
+    // The first pass looks up to 48 px around the control (the most a hit area reaches past a tiny
+    // object); the finer ones only where the first found hits, plus 3 px.
+    const coarse = measure(el, r, 2, 48);
+    let diameter = coarse.diameter;
+    if (diameter < min + 3) diameter = measure(el, coarse.hits, 1, 3).diameter;
+    if (diameter < min && diameter >= min - 1.5) diameter = measure(el, coarse.hits, 0.5, 3).diameter;
     diameter = Math.round(diameter * 10) / 10;
     out.push({ name: name(el), box: `${Math.round(r.width)}x${Math.round(r.height)}`, diameter, ok: diameter >= min });
   }
