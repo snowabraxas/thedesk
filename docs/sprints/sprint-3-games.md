@@ -24,7 +24,7 @@ Update a row the moment its state changes (Not started, In progress, In review, 
 | G-3 Games server routes and the puzzle bank | Developer, tester | Not started | |
 | G-4 The three game windows | Designer, developer | Not started | Snow approves screenshots |
 | G-5 The world page and the quest path | Designer, developer | Not started | Snow approves screenshots |
-| G-6 Progress, rank and play modes | Designer, developer | Not started | Progress page design needs Snow's OK first |
+| G-6 Progress, rank and play modes | Designer, developer | In review | Progress page proposal (A: the climb, B: the contestant card) on g6-progress-design, waiting for Snow's pick |
 | G-7 The chessboard in the room | Designer, developer | Not started | After N6 and N7 merge |
 | G-8 The Games agent | Snow and lead dev | Not started | After S5 |
 
