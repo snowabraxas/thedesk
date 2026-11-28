@@ -145,7 +145,9 @@ describe('npm run games:make', () => {
       [['--format', 'nonogram', '--difficulty', '11', '--out', out], /--difficulty must be a whole number from 1 to 10 \(got "11"\)$/m],
       [['--format', 'nonogram', '--difficulty', 'five', '--out', out], /--difficulty must be a whole number from 1 to 10 \(got "five"\)$/m],
       [['--format', 'nonogram', '--date', '2026-02-30', '--out', out], /--date must be a calendar day like 2026-12-02 \(got "2026-02-30"\)$/m],
-      [['--format', 'nonogram', '--seed', 'abc', '--out', out], /--seed must be a whole number \(got "abc"\)$/m],
+      [['--format', 'nonogram', '--seed', 'abc', '--out', out], /--seed must be a whole number from 0 to 4294967295 \(got "abc"\)$/m],
+      // createRandom keeps 32 bits: a bigger seed would make seed 0's puzzle under another name.
+      [['--format', 'nonogram', '--seed', '4294967296', '--out', out], /--seed must be a whole number from 0 to 4294967295 \(got "4294967296"\)$/m],
       [['--format', 'nonogram', '--fix', '--out', out], /Unknown option: --fix$/m],
       [['--format', 'nonogram', 'extra', '--out', out], /Unknown option: extra$/m],
       [['--format'], /--format needs a value$/m],

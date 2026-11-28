@@ -609,7 +609,8 @@ function nonogramHintText(board, step, cell) {
   if (clue.length === 1 && clue[0] === 0) return `${line}: its clue is 0, so the whole ${word} stays empty.`;
   if (step.placements === 1) {
     if (clue.length === 1 && clue[0] === n) return `${line}: the ${n} fills the whole ${word}.`;
-    return `${line}: the clue ${clue.join(' ')} fits only one way now, so ${outcome}.`;
+    const known = step.before && (step.before.filled || step.before.empty);
+    return `${line}: the clue ${clue.join(', ')} fits only one way${known ? ' now' : ''}, so ${outcome}.`;
   }
   if (cell.filled) {
     const run = runCovering(n, clue, step.before.filled, step.before.empty, isRow ? cell.col : cell.row);
@@ -657,7 +658,7 @@ function nonogramTips(board) {
   else tips.push(`${longest.name} has the longest run, a ${run}: a good place to start.`);
   const exact = lines.find((line) => line !== longest && line.clue[0] !== 0 && line.clue.reduce((s, v) => s + v, 0) + line.clue.length - 1 === line.n);
   const empty = lines.find((line) => line.clue[0] === 0);
-  if (exact) tips.push(`${exact.name}'s clue fills it exactly: there's only one way to place ${exact.clue.join(' ')}.`);
+  if (exact) tips.push(`${exact.name}'s clue fills it exactly: there's only one way to place ${exact.clue.join(', ')}.`);
   else if (empty) tips.push(`${empty.name}'s clue is 0: mark the whole ${empty.word} empty first.`);
   tips.push("Mark the squares you know are empty as you go: it makes the next lines easier.");
   return tips;
@@ -1144,6 +1145,8 @@ function checkArgs(format, difficulty) {
  * in which case the count is only what was found so far.
  */
 export function solve(format, board, { limit = 2, ruleSpec, budget } = {}) {
+  const shape = solveShapeIssue(format, board, ruleSpec);
+  if (shape) throw new TypeError(shape);
   switch (format) {
     case 'mini-grid':
       return gridSolve(board.size, board.box, board.givens, { limit, ...(budget ? { budget } : {}) });
@@ -1154,6 +1157,30 @@ export function solve(format, board, { limit = 2, ruleSpec, budget } = {}) {
     default:
       throw new TypeError(`format must be one of ${FORMATS.join(', ')} (got ${show(format)})`);
   }
+}
+
+/**
+ * Why solve() can't take a board as it is, or null. A raw call never allocates a 1e9 grid or
+ * overflows the 31-bit line masks: sizes are the contract's before any solving starts.
+ */
+function solveShapeIssue(format, board, ruleSpec) {
+  if (!isObject(board)) return 'board must be an object';
+  if (format === 'mini-grid') {
+    const { size, box, givens } = board;
+    if (!(size === 4 || size === 6)) return 'board.size must be 4 or 6';
+    if (!Array.isArray(box) || box.length !== 2 || !box.every((v) => isInt(v, 1, size)) || box[0] * box[1] !== size) return 'board.box must be [2, 2] for a 4×4 grid or [2, 3] for a 6×6 grid';
+    const row = (r) => Array.isArray(r) && r.length === size && r.every((v) => isInt(v, 0, size));
+    if (!Array.isArray(givens) || givens.length !== size || !givens.every(row)) return `board.givens must be ${size} rows of ${size} whole numbers from 0 to ${size}`;
+  } else if (format === 'nonogram') {
+    const { rows, cols, row_clues: rc, col_clues: cc } = board;
+    if (!isInt(rows, 5, 10) || !isInt(cols, 5, 10)) return 'board.rows and board.cols must be whole numbers from 5 to 10';
+    const clues = (list, n, len) => Array.isArray(list) && list.length === n && list.every((c) => Array.isArray(c) && c.length >= 1 && c.length <= len && c.every((v) => isInt(v, 0, len)));
+    if (!clues(rc, rows, cols) || !clues(cc, cols, rows)) return 'board.row_clues and board.col_clues must be one clue list per line, each fitting the grid';
+  } else if (format === 'iq-patterns') {
+    if (!isObject(ruleSpec)) return 'ruleSpec must be an object for iq-patterns';
+    if (!Array.isArray(board.options) || board.options.length > 12) return 'board.options must be a list of at most 12 options';
+  }
+  return null;
 }
 
 /** The hints for a checked board and its solution, from the solver's steps: never the whole answer, at least 1. */

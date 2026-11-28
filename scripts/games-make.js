@@ -80,7 +80,8 @@ async function main(opts) {
   } else difficulty = await defaultDifficulty(gamesDir, opts.long);
   let seed;
   if (opts.seed !== undefined) {
-    if (!/^\d{1,15}$/.test(opts.seed)) return fail(`--seed must be a whole number (got ${show(opts.seed)})`);
+    // createRandom keeps 32 bits of a seed, so a bigger one would make the same puzzle under another name.
+    if (!/^\d{1,10}$/.test(opts.seed) || Number(opts.seed) > 4294967295) return fail(`--seed must be a whole number from 0 to 4294967295 (got ${show(opts.seed)})`);
     seed = Number(opts.seed);
   }
 

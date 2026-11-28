@@ -194,6 +194,17 @@ describe('games engine: mini-grid', () => {
     const tight = solve('mini-grid', empty, { budget: 1 });
     assert.equal(tight.exhausted, true);
   });
+
+  test('solve refuses a board outside the contract before any work (a raw call can never allocate a huge grid)', () => {
+    const t0 = performance.now();
+    assert.throws(() => solve('nonogram', { rows: 1e9, cols: 1e9, row_clues: [], col_clues: [] }), /board\.rows and board\.cols must be whole numbers from 5 to 10/);
+    assert.throws(() => solve('nonogram', { rows: 40, cols: 40, row_clues: [], col_clues: [] }), /from 5 to 10/);
+    assert.throws(() => solve('mini-grid', { size: 1000, box: [2, 2], givens: [] }), /board\.size must be 4 or 6/);
+    assert.throws(() => solve('mini-grid', { size: 4, box: [2, 2], givens: [[0, 0, 0, 0]] }), /board\.givens must be 4 rows of 4/);
+    assert.throws(() => solve('iq-patterns', { type: 'matrix', cells: [], options: [] }), /ruleSpec must be an object/);
+    assert.throws(() => solve('nonogram', null), /board must be an object/);
+    assert.ok(performance.now() - t0 < 50);
+  });
 });
 
 describe('games engine: nonogram', () => {
