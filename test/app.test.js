@@ -326,12 +326,103 @@ describe('app/style.css', () => {
   test('buttons are at least 44px tall', () => {
     const css = read('style.css');
     const px = (body, prop) => { const m = body.match(new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*(\\d+)px`)); return m ? Number(m[1]) : 0; };
-    for (const s of ['.act', '.ab', '.addbtn', '.rb', '.shelf>button.s', '.shelf .mini', '.shelf.confirm button', '.x', '.toast button', '.notes li button', '.chip', '.notecard .on button', '.nbx', '#newsMoreBtn', '.nitembtn', '.nsrcs a', '.nbreaking a']) {
+    for (const s of ['.act', '.ab', '.addbtn', '.rb', '.shelf>button.s', '.shelf .mini', '.shelf.confirm button', '.x', '.toast button', '.notes li button', '.chip', '.notecard .on button', '.nbx', '#newsMoreBtn', '.nitembtn', '.nsrcs a', '.nbreaking a', '.dl', '.dlsoon .dl']) {
       const bodies = rulesFor(css, s);
       assert.ok(bodies.length, `${s} has a rule`);
       const tallest = Math.max(...bodies.map((b) => Math.max(px(b, 'min-height'), px(b, 'height'))));
       assert.ok(tallest >= 44, `${s} is ${tallest}px tall`);
     }
+  });
+});
+
+describe('N6: polish at 390 px and contrast', () => {
+  const css = () => read('style.css');
+  const touch = () => mediaBlock(css(), '(hover:none)');
+  const phone = () => mediaBlock(css(), '(max-width:720px)');
+
+  test('room tags on a touch screen are part of their own button and sit above every hotspot', () => {
+    const tag = rulesFor(touch(), '.hs .tag').join(';');
+    assert.match(tag, /pointer-events:auto/, 'a tap on a label opens its own desk');
+    assert.ok(Number((tag.match(/z-index:(\d+)/) || [])[1]) >= 1, 'above the hotspots, so no neighbour takes the tap');
+  });
+
+  test("a phone's short labels are the start of the full name, which screen readers still hear", () => {
+    const js = read('app.js');
+    const objects = [...js.matchAll(/\{ id: '(\w+)', name: '([^']+)'(?:, short: '([^']+)')?/g)].map(([, id, name, short]) => ({ id, name, short }));
+    assert.equal(objects.length, 11);
+    const shorts = objects.filter((o) => o.short);
+    assert.deepEqual(shorts.map((o) => o.id).sort(), ['astro', 'books', 'workout']);
+    for (const o of shorts) assert.ok(o.name.startsWith(o.short), `${o.short} starts ${o.name}`);
+    assert.match(js, /const short = isTv \? tv\.short : locked \? `\$\{o\.short \|\| o\.name\} · level \$\{o\.lock\}` : /);
+  });
+
+  test('on a touch screen every hotspot has an invisible hit area of at least 48 x 48 around its object', () => {
+    const before = rulesFor(touch(), '.hs::before').join(';');
+    assert.match(before, /content:""/);
+    for (const side of ['left', 'right', 'top', 'bottom']) assert.match(before, new RegExp(`${side}:min\\(0px,calc\\(50% - 24px\\)\\)`), side);
+    // The TV and Language share an edge: their boxes grow away from each other.
+    assert.match(rulesFor(touch(), '.hs.tv::before').join(';'), /left:min\(0px,calc\(100% - 48px\)\);right:0/);
+    assert.match(rulesFor(touch(), '.hs[data-id=lang]::before').join(';'), /left:0;right:min\(0px,calc\(100% - 48px\)\)/);
+    const wila = rulesFor(touch(), '.wila::before').join(';');
+    assert.ok(parseFloat(wila.match(/width:(\d+)px/)[1]) >= 44 && parseFloat(wila.match(/height:(\d+)px/)[1]) >= 44, "Wila's orb");
+  });
+
+  test("on a phone every desk is also a 44px+ row under Wila, doing what its object does", () => {
+    const html = read('index.html');
+    assert.match(html, /<nav class="desklist glass" id="deskList" aria-labelledby="deskListTitle">\s*<h2 id="deskListTitle">Desks in the room<\/h2>\s*<ul class="dlopen" id="deskOpen"><\/ul>/);
+    assert.match(html, /<ul class="dlsoon" id="deskSoon"><\/ul>/);
+    const outside = stripCssComments(css()).replace(phone(), '');
+    assert.match(rulesFor(outside, '.desklist').join(';'), /display:none/, 'hidden on wider screens');
+    assert.match(rulesFor(phone(), '.desklist').join(';'), /display:flex/);
+    const js = read('app.js');
+    // One handler for a hotspot and its row.
+    assert.match(js, /\$\('#hotspots'\)\.addEventListener\('click', e => \{ const b = e\.target\.closest\('\.hs'\); if \(b\) pressObject\(b\.dataset\.id\); \}\);/);
+    assert.match(js, /\$\('#deskList'\)\.addEventListener\('click', e => \{ const b = e\.target\.closest\('\.dl'\); if \(b\) pressObject\(b\.dataset\.id\); \}\);/);
+    assert.match(js, /row\.setAttribute\('aria-label', `\$\{o\.name\} · \$\{state\}`\);/, "a row's name says what the object's tag says");
+    assert.match(js, /buildHotspots\(\);\s*buildDeskList\(\);/);
+  });
+
+  test('focus rings are outline only, house-wide: no :focus rule paints a box-shadow', () => {
+    const c = css();
+    const ring = rulesFor(c, ':focus-visible').join(';');
+    assert.match(ring, /outline:3px solid var\(--beige\)/);
+    assert.match(ring, /outline-offset:\d+px/);
+    assert.doesNotMatch(ring, /box-shadow:(?!none)/);
+    for (const s of selectorsWith(c, /box-shadow\s*:(?!\s*none)/)) assert.ok(!s.includes(':focus'), `${s} paints a box-shadow ring`);
+    assert.match(rulesFor(c, '.frost :focus-visible').join(';'), /outline-color:var\(--midnight-green\)/, 'dark ring on frost');
+    // On the painting, a beige ring with a midnight band outside it (a pseudo-element, not a shadow).
+    assert.match(rulesFor(c, '.hs:focus-visible::after').join(';'), /border:2px solid var\(--midnight-green\)/);
+    assert.match(rulesFor(c, '.hud :focus-visible').join(';'), /outline-offset:-\d+px/, 'inside the chips');
+  });
+
+  test('article title links are the whole heading, with 10px more to hit above and below and no shift', () => {
+    const a = rulesFor(css(), '.art h3 a').join(';');
+    assert.match(a, /display:block/);
+    assert.match(a, /padding-block:10px/);
+    assert.match(a, /margin-block:-10px/);
+  });
+
+  test('theme map labels have a midnight halo, and "you" sits inside its own circle', () => {
+    const t = rulesFor(css(), '.map text').join(';');
+    assert.match(t, /paint-order:stroke/);
+    assert.match(t, /stroke:var\(--midnight-green\)/);
+    assert.match(read('app.js'), /<text class="you-label" x="\$\{f1\(cx\)\}" y="\$\{f1\(cy \+ 4\)\}" text-anchor="middle">you<\/text>/);
+    assert.match(rulesFor(css(), '.map text.you-label').join(';'), /fill:var\(--dark-green\)/, 'dark green on the rosy circle');
+  });
+
+  test("the folder field never shrinks below its placeholder: it wraps in the shelf column", () => {
+    assert.match(rulesFor(css(), '.newfolder .row').join(';'), /flex-wrap:wrap/);
+    const basis = Number((rulesFor(css(), '.newfolder input').join(';').match(/flex:1 1 (\d+)px/) || [])[1]);
+    assert.ok(basis >= 160, `flex-basis ${basis}px`);
+  });
+
+  test("hovers keep text at 4.5:1: the banner link lightens, the shelf pill darkens", () => {
+    assert.match(rulesFor(css(), '.nbreaking a:hover').join(';'), /background:rgba\(252,251,243,\.\d+\)/);
+    assert.match(rulesFor(css(), '#newsMoreBtn:hover .nmorelabel').join(';'), /background:var\(--midnight-green\)/);
+  });
+
+  test("the Product Feed's corner gets the deeper veil at every width", () => {
+    assert.match(rulesFor(css(), '.backdrop[data-view=feed]').join(';'), /--veil-boost:rgba\(16,86,102,\.5\)/);
   });
 });
 
