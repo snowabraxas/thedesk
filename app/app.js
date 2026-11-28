@@ -7,6 +7,7 @@ import {
   MAX_FOLDERS, MAX_NOTES, feedOps, own, readArticle, streak as streakOf, themeScores as scoresFor, timeoutSignal, uid, wilaLine,
 } from './lib.js';
 import { createNewsPage } from './news.js';
+import { createGamesPage } from './desks/games/page.js';
 import { createRefresher, readSignals, tvLook } from './tv-lib.js';
 
 /* ================= constants ================= */
@@ -18,7 +19,7 @@ const OBJECTS = [
   { id: 'sched', name: 'Scheduler', l: 72, t: 12, w: 15, h: 31, desk: 5 },
   { id: 'news', name: 'News', l: 71.5, t: 46, w: 9.5, h: 13, go: 'news' },
   { id: 'lang', name: 'Language', l: 81, t: 48, w: 8.5, h: 13, desk: 4.5 },
-  { id: 'games', name: 'Games', l: 69.5, t: 75, w: 14.5, h: 9, desk: 3 },
+  { id: 'games', name: 'Games', l: 69.5, t: 75, w: 14.5, h: 9, go: 'games' },
   { id: 'astro', name: 'Astrology · Cycle Sync', l: 52.5, t: 30.5, w: 5.5, h: 14, desk: 7 },
   { id: 'opps', name: 'Opportunities', l: 22, t: 15.5, w: 5.6, h: 14.5, lock: 6 },
   { id: 'typewriter', name: 'Typewriter', l: 17, t: 55, w: 13, h: 13, desk: 10 },
@@ -115,8 +116,9 @@ async function catchUpRound() {
     busy() ? false : reloadState(),
     $('#feed').hidden ? news.refresh({ xp: false }) : news.sync(),
     feed.articles.length ? false : loadFeed(),
+    $('#games').hidden ? games.sync() : games.refresh(),
   ]);
-  if (store.missed || news.missed()) retryWhenIdle();
+  if (store.missed || news.missed() || games.missed()) retryWhenIdle();
   return feedChanged || gotFeed;
 }
 // Checked again at drawing time: a rename or the notes drawer may have started while the round was
@@ -132,7 +134,7 @@ let retryQueued = false;
 function retryWhenIdle() {
   if (retryQueued) return;
   retryQueued = true;
-  Promise.all([store.whenIdle(), news.whenIdle()]).then(() => { retryQueued = false; if (ready) catchUp({ force: true }); });
+  Promise.all([store.whenIdle(), news.whenIdle(), games.whenIdle()]).then(() => { retryQueued = false; if (ready) catchUp({ force: true }); });
 }
 const catchUp = createRefresher(catchUpRound, drawCaughtUp);
 function syncTab() { if (ready) catchUp(); }
@@ -233,18 +235,22 @@ function renderRoom() {
 // The room zooms into the desk's object (the laptop, the TV), then the page opens.
 function openDesk(desk) { $('#frame').dataset.zoom = desk; $('#frame').classList.add('zoom'); setTimeout(() => { location.hash = desk; }, 750); }
 const openFeed = () => openDesk('feed');
-const DESK_VIEWS = { '#feed': 'feed', '#news': 'news' };
+const DESK_VIEWS = { '#feed': 'feed', '#news': 'news', '#games': 'games' };
 function route() {
   const view = DESK_VIEWS[location.hash] || 'room';
-  $('#feed').hidden = view !== 'feed'; $('#news').hidden = view !== 'news'; $('#room').hidden = view !== 'room';
+  $('#feed').hidden = view !== 'feed'; $('#news').hidden = view !== 'news'; $('#room').hidden = view !== 'room'; $('#games').hidden = view !== 'games';
   $('#backdrop').dataset.view = view;
   // The drawer lives outside the feed (so it stays pinned to the screen): close it when leaving.
   if (view !== 'feed') { $('#drawer').hidden = true; $('#scrim').hidden = true; setBehindDrawer(false); }
+  // Leaving Games: the window is left (a stuck round still records) and the map is next time's first view.
+  if (view !== 'games') games.close();
   if (view === 'feed') {
     renderScene(); window.scrollTo(0, 0);
     if (ready) { renderFeed(); reloadState().then(changed => { if (changed && !$('#feed').hidden) keepFocus(renderFeed); }); }
   }
   else if (view === 'news') { renderScene(); news.render(); news.refresh(); window.scrollTo(0, 0); }
+  // Games draws its own world (the backdrop is hidden by style.css while data-view is games): the map first, then its loads.
+  else if (view === 'games') { renderScene(); games.open(); window.scrollTo(0, 0); }
   // Back in the room: what was read or dismissed shows at once, then a fresh catch-up round fetches the
   // edition and breaking story again (a new morning edition, a new breaking story) and the TV redraws.
   // A failed fetch keeps what was there; the room redraws either way.
@@ -541,7 +547,7 @@ $('#phaseBtn').addEventListener('click', () => { const order = [null, 'morning',
 window.addEventListener('hashchange', route);
 // Leaving the tab (hidden, or the window losing focus): send what is waiting now rather than after
 // the 600 ms delay, so the tab Snow switches to reads it when it catches up.
-function sendNow() { if (!ready) return; store.flush(); news.flush(); }
+function sendNow() { if (!ready) return; store.flush(); news.flush(); games.flush(); }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncTab(); else sendNow(); });
 window.addEventListener('focus', syncTab);
 window.addEventListener('blur', sendNow);
@@ -551,6 +557,11 @@ setInterval(() => { if (!preview) renderRoom(); }, 60e3);
 // Its page lives in news.js. Reading a story pays XP through the same award() as the feed, so XP,
 // level and the streak stay in Product Feed's state.
 const news = createNewsPage({ award, toast, isReady: () => ready, canAward: () => store.canSave, reloadXpState: reloadState });
+
+/* ================= the Games desk ================= */
+// Its page lives in desks/games/page.js: the world, the quest path and today's game window. Its
+// progress (rank, XP) is its own file on the server, never Product Feed's state.
+const games = createGamesPage({ toast, isReady: () => ready, phase });
 
 /* ================= start ================= */
 buildHotspots();
