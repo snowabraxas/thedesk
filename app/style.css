@@ -179,6 +179,9 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .wila{position:absolute;left:62.2%;top:30.5%;width:3.4%;aspect-ratio:1;border:0;padding:0;border-radius:50%;background:none;animation:float 5s ease-in-out infinite}
 .wila .core{position:absolute;inset:0;border-radius:50%;background:var(--orb);box-shadow:var(--orb-glow),0 0 60px 18px rgba(211,150,140,.28)}
 @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-10%)}}
+/* Wila's orb is smaller than a finger on a laptop under about 1300px wide: an invisible 46px circle around
+   it (the wall around her is free; a phone has its own box, below). */
+.wila::before{content:"";position:absolute;inset:min(0px,calc(50% - 23px));border-radius:50%}
 
 .hud{position:absolute;z-index:3;left:1.6%;right:1.6%;top:2.4%;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;pointer-events:none}
 .hud>*{pointer-events:auto}
@@ -618,6 +621,11 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 /* ---------- smaller screens ---------- */
 @media (max-width:1199px){
   .capsule{border-radius:var(--radius-lg)}
+  /* Here the News desk's glance tiles sit under the stories, and scrolling takes them over the bright TV
+     corner of the study: the Product Feed's deeper boost, at night too. (At 1440 they sit beside the
+     stories and keep 4.5:1 without it.) */
+  .backdrop[data-view=news]{--veil-boost:rgba(16,86,102,.5)}
+  .backdrop[data-view=news][data-phase=night] .veil{background:linear-gradient(180deg,rgba(10,51,35,.28),rgba(10,51,35,0) 55%),linear-gradient(var(--veil-boost),var(--veil-boost)),var(--room-veil)}
   .ncols{grid-template-columns:minmax(0,1fr)}
   /* Under the edition, the glance tiles sit two by two. */
   .nside{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
@@ -637,9 +645,6 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 @media (max-width:760px){
   /* The phone crop puts the brightest part of the plate behind the glance tiles. */
   .backdrop{--veil-boost:rgba(16,86,102,.5)}
-  /* At night the phone crop puts the lamp-lit desk behind the News desk's glance tiles: the boost too
-     (the Product Feed has it at every width). */
-  .backdrop[data-view=news][data-phase=night] .veil{background:linear-gradient(180deg,rgba(10,51,35,.28),rgba(10,51,35,0) 55%),linear-gradient(var(--veil-boost),var(--veil-boost)),var(--room-veil)}
   /* News on a phone: the TV in the middle of the screen. */
   .backdrop[data-view=news] .bd{background-position:84% 66%}
   /* Keyboard focus scrolls into view above the bottom bar, never under it. */

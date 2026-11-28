@@ -427,10 +427,11 @@ describe('N6: polish at 390 px and contrast', () => {
     assert.match(rulesFor(css(), '.shelf .mini').join(';'), /width:46px;height:46px/);
   });
 
-  test("night veils: the Product Feed's at every width, the News desk's on a phone", () => {
+  test("veils: the Product Feed's deeper boost at every width and at night; the News desk's under 1200px, where its tiles scroll over the TV corner", () => {
     assert.match(rulesFor(css(), '.backdrop[data-view=feed][data-phase=night] .veil').join(';'), /var\(--veil-boost\)/);
-    const phoneNews = rulesFor(mediaBlock(css(), '(max-width:760px)'), '.backdrop[data-view=news][data-phase=night] .veil').join(';');
-    assert.match(phoneNews, /var\(--veil-boost\)/);
+    const narrow = mediaBlock(css(), '(max-width:1199px)');
+    assert.match(rulesFor(narrow, '.backdrop[data-view=news][data-phase=night] .veil').join(';'), /var\(--veil-boost\)/);
+    assert.match(rulesFor(narrow, '.backdrop[data-view=news]').join(';'), /--veil-boost:rgba\(16,86,102,\.5\)/);
   });
 
   test('theme map labels are drawn after every node and spread apart, and the night halo never touches "you"', () => {
