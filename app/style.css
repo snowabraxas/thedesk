@@ -243,7 +243,8 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
   /* An invisible box of at least 48 x 48 around each object, grown only into space no other
      object paints (the art doesn't change): the TV leftwards, Language rightwards and up, Workout
      rightwards, the bookshelf leftwards, the laptop downwards, the monitor up, Astrology up and over the
-     window, Wila's orb up toward the wall, its right edge at the Scheduler's left. */
+     window, Wila's orb up toward the wall: 46px wide from the orb rightward, never past the Scheduler's left
+     edge (72% of the painting) or Astrology's right one (58%); on a phone that means a little to the left too. */
   .hs::before{content:"";position:absolute;left:min(0px,calc(50% - 24px));right:min(0px,calc(50% - 24px));top:min(0px,calc(50% - 24px));bottom:min(0px,calc(50% - 24px))}
   .hs.tv::before{left:min(0px,calc(100% - 48px));right:0}
   .hs[data-id=lang]::before{left:0;right:min(0px,calc(100% - 48px));top:max(-92.3%,min(0px,calc(100% - 48px)));bottom:0}
@@ -252,7 +253,7 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
   .hs[data-id=feed]::before{top:0;bottom:min(0px,calc(100% - 48px))}
   .hs[data-id=projects]::before{left:0;right:25%;top:min(0px,calc(100% - 58px));bottom:0}
   .hs[data-id=astro]::before{left:-16px;right:auto;width:48px;top:-28px;bottom:auto;height:48px}
-  .wila::before{content:"";position:absolute;left:auto;right:-188.2%;width:min(46px,411.8%);top:auto;bottom:0;height:48px}
+  .wila::before{content:"";position:absolute;left:max(-123.5%,min(0px,calc(288.2% - 46px)));right:max(-188.2%,min(0px,calc(100% - 46px)));top:auto;bottom:0;height:48px}
 }
 /* The phone's desk list (hidden on wider screens, where the objects themselves are big enough). */
 .desklist{display:none}
@@ -264,7 +265,10 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
   .frame{width:100vw;aspect-ratio:auto;box-shadow:none}
   .stage{position:relative;aspect-ratio:1672/941}
   .hud,.dialogue{position:static;width:auto;margin:10px 12px 0}
-  .brand{flex:1;border-radius:var(--radius-lg)}
+  /* The brand on its own row, the chips sharing the row under it (two by two on a phone). */
+  .brand{flex:1 1 100%;border-radius:var(--radius-lg)}
+  .chips{flex:1 1 100%;justify-content:flex-start}
+  .chip{flex:1 1 auto;justify-content:center}
   .dialogue{max-width:640px}
 }
 @media (max-width:720px){

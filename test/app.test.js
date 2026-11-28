@@ -371,9 +371,18 @@ describe('N6: polish at 390 px and contrast', () => {
     // Under 1024px the HUD and Wila's card sit under the painting, never over an object.
     const stacked = stripCssComments(css()).match(/@media \(max-width:1023px\)\{\s*\.room\{[^}]*\}[\s\S]*?\n\}/)[0];
     assert.match(rulesFor(stacked, '.hud,.dialogue').join(';') || stacked, /position:static/);
-    // At most 46 px wide, capped at the gap between Astrology and the Scheduler (14% of the painting, 411.8% of the orb).
-    assert.match(wila, /width:min\(46px,411\.8%\)/);
-    assert.match(wila, /right:-188\.2%/, "its right edge at the Scheduler's left (72% - 62.2% of the painting)");
+    // 46 px wide from the orb rightward, kept between Astrology's right edge (58% of the painting, -123.5% of
+    // the orb) and the Scheduler's left one (72%, -188.2%), whatever the width: the box always holds the orb.
+    assert.match(wila, /left:max\(-123\.5%,min\(0px,calc\(288\.2% - 46px\)\)\)/, "never past Astrology");
+    assert.match(wila, /right:max\(-188\.2%,min\(0px,calc\(100% - 46px\)\)\)/, "never past the Scheduler");
+    for (const w of [320, 360, 390, 430, 768, 900, 1023]) {
+      const orb = 0.034 * w, left = Math.max(-1.235 * orb, Math.min(0, 2.882 * orb - 46)), right = Math.max(-1.882 * orb, Math.min(0, orb - 46));
+      const box = orb - left - right;
+      assert.ok(left <= 0 && right <= 0, `holds the orb at ${w}`);
+      assert.ok(box >= Math.min(46, 0.14 * w) - 0.01, `${box.toFixed(1)} px wide at ${w}`);
+    }
+    // The brand gets its own row: with flex:1 (a zero basis) the chips squeezed it to one word a line at 768.
+    assert.match(rulesFor(stacked, '.brand').join(';'), /flex:1 1 100%/);
     assert.ok(parseFloat(wila.match(/height:(\d+)px/)[1]) >= 44, "Wila's orb");
   });
 
