@@ -1,12 +1,16 @@
-// GET and PUT /api/games/progress on the real server (server/games.js), with raw http requests.
-// Every test uses a temp DESK_HOME and a fixed clock: Wednesday 2 December 2026, 3 pm in Toronto.
+// GET /api/games/today and GET and PUT /api/games/progress on the real server (server/games.js), with raw
+// http requests. Every test uses a temp DESK_HOME and a fixed clock: Wednesday 2 December 2026, 3 pm
+// in Toronto, unless a test says another day.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, beforeEach, describe, test } from 'node:test';
+import { makeDay } from '../server/games-engine.js';
 import { MAX_PROGRESS_BYTES, addDays, progressPath, summarize } from '../server/games-progress.js';
+import { SAMPLE_GAMES_DIR, bankDir, pickSpare, todayLongPath, todayPath } from '../server/games-today.js';
+import { createGamesRoutes } from '../server/games.js';
 import { createServer } from '../server/index.js';
 import { STALE_TEMP_MS } from '../server/state-store.js';
 
@@ -196,8 +200,8 @@ describe('GET and PUT /api/games/progress', () => {
     assert.ok(Number(head.headers['content-length']) > 0);
   });
 
-  test('any other /api/games/* path answers 404 in JSON (the today route comes later)', async () => {
-    for (const urlPath of ['/api/games/today', '/api/games/', '/api/games/progress/1', '/api/games/x']) {
+  test('any other /api/games/* path answers 404 in JSON', async () => {
+    for (const urlPath of ['/api/games/', '/api/games/progress/1', '/api/games/x', '/api/games/today/1']) {
       const res = await request(port, { path: urlPath });
       assert.equal(res.status, 404, urlPath);
       assert.deepEqual(res.json, { error: 'Not found' });
@@ -371,5 +375,232 @@ describe('starting and stopping', () => {
     } finally {
       await stop(server);
     }
+  });
+});
+
+// ---- GET /api/games/today -------------------------------------------------------------------
+
+const TODAY_ROUTE = '/api/games/today';
+const SAMPLE_NAMES = fs.readdirSync(SAMPLE_GAMES_DIR).sort();
+const SAMPLES = Object.fromEntries(SAMPLE_NAMES.map((n) => [n, JSON.parse(fs.readFileSync(path.join(SAMPLE_GAMES_DIR, n), 'utf8'))]));
+const samplePick = (date, slot, long, avoidKind = null) =>
+  pickSpare(SAMPLE_NAMES.filter((n) => SAMPLES[n].long === long).map((name) => ({ name, value: SAMPLES[name] })), { date, slot, avoidKind }).name;
+const SAT = '2026-12-05';
+const atThreePm = (date) => Date.parse(`${date}T15:00:00-05:00`);
+
+/** A small valid day for a date (mini-grid, kind logic). */
+const gameFor = (date, over = {}) => ({ ...makeDay({ format: 'mini-grid', difficulty: 3, date }), ...over });
+const writeGame = (file, value) => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(`${file}.tmp`, typeof value === 'string' ? value : JSON.stringify(value, null, 2));
+  fs.renameSync(`${file}.tmp`, file);
+};
+const fillBank = (deskHome, names = SAMPLE_NAMES) => {
+  fs.mkdirSync(bankDir(deskHome), { recursive: true });
+  for (const n of names) fs.copyFileSync(path.join(SAMPLE_GAMES_DIR, n), path.join(bankDir(deskHome), n));
+};
+const getToday = (port, extra = {}) => request(port, { path: TODAY_ROUTE, ...extra });
+function recorder() {
+  const errors = [];
+  const infos = [];
+  return { errors, infos, log: { error: (m) => errors.push(m), info: (m) => infos.push(m) } };
+}
+
+describe('GET /api/games/today', () => {
+  let deskHome;
+  let server;
+  let port;
+  let r;
+  beforeEach(async () => {
+    deskHome = tempHome();
+    r = recorder();
+    ({ server, port } = await start({ deskHome, log: r.log }));
+  });
+  afterEach(() => stop(server));
+
+  test("a valid today.json dated today is served as live, with the header; it's a weekday so long is null", async () => {
+    fillBank(deskHome);
+    writeGame(todayPath(deskHome), gameFor(WED));
+    const res = await getToday(port);
+    assert.equal(res.status, 200);
+    assert.match(res.headers['content-type'], /^application\/json/);
+    assert.equal(res.headers['cache-control'], 'no-store');
+    assert.equal(res.headers['x-desk-games-source'], 'live');
+    assert.deepEqual(res.json, { date: WED, weekday: 'wed', today: gameFor(WED), long: null, sources: { today: 'live', long: null } });
+    assert.equal(r.infos.length, 1);
+    assert.match(r.infos[0], /showing the 2026-12-02 game from .*today\.json/);
+  });
+
+  test("yesterday's today.json is late: a spare with today's date and weekday, marked spare; the file on disk is untouched", async () => {
+    fillBank(deskHome);
+    writeGame(todayPath(deskHome), gameFor(TUE));
+    const before = fs.readFileSync(todayPath(deskHome), 'utf8');
+    const res = await getToday(port);
+    const name = samplePick(WED, 'today', false);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers['x-desk-games-source'], `spare:${name}`);
+    assert.deepEqual(res.json.today, { ...SAMPLES[name], date: WED, weekday: 'wed', spare: true });
+    assert.equal(res.json.sources.today, `spare:${name}`);
+    assert.equal(fs.readFileSync(todayPath(deskHome), 'utf8'), before);
+    assert.equal(r.infos.length, 1);
+    assert.match(r.infos[0], /today\.json is for 2026-12-01, not today \(2026-12-02\), so it shows a spare from the bank/);
+  });
+
+  test('an invalid today.json: a spare, the reasons logged once, not on the next request, and again when the file changes', async () => {
+    fillBank(deskHome);
+    writeGame(todayPath(deskHome), '{"desk": "games",');
+    for (let i = 0; i < 3; i++) {
+      const res = await getToday(port);
+      assert.equal(res.status, 200);
+      assert.match(res.headers['x-desk-games-source'], /^spare:/);
+      assert.equal(res.json.today.spare, true);
+    }
+    assert.equal(r.errors.length, 1);
+    assert.match(r.errors[0], /today\.json isn't a valid game, so it shows a spare from the bank \(.*\):\n {2}- not valid JSON/);
+    fs.writeFileSync(todayPath(deskHome), JSON.stringify(gameFor(WED, { title: '' })));
+    assert.match((await getToday(port)).headers['x-desk-games-source'], /^spare:/);
+    assert.equal(r.errors.length, 2);
+    assert.match(r.errors[1], /\n {2}- title: /);
+  });
+
+  test('a missing today.json: a spare, one info line, and nothing created on disk', async () => {
+    fillBank(deskHome);
+    for (let i = 0; i < 3; i++) {
+      const res = await getToday(port);
+      assert.equal(res.status, 200);
+      assert.equal(res.headers['x-desk-games-source'], `spare:${samplePick(WED, 'today', false)}`);
+    }
+    assert.equal(r.infos.length, 1);
+    assert.match(r.infos[0], /no .*today\.json, so it shows a spare from the bank/);
+    assert.deepEqual(fs.readdirSync(path.join(deskHome, 'desks', 'games')), ['bank']);
+  });
+
+  test('the weekend pair: on Saturday both slots, the long one a long game; on Wednesday long is null', async () => {
+    fillBank(deskHome);
+    await stop(server);
+    ({ server, port } = await start({ deskHome, log: r.log, now: () => atThreePm(SAT) }));
+    const res = await getToday(port);
+    assert.equal(res.status, 200);
+    assert.equal(res.json.date, SAT);
+    assert.equal(res.json.weekday, 'sat');
+    assert.deepEqual(res.json.sources, { today: `spare:${samplePick(SAT, 'today', false)}`, long: `spare:${samplePick(SAT, 'long', true)}` });
+    assert.equal(res.headers['x-desk-games-source'], res.json.sources.today);
+    assert.equal(res.json.today.puzzles.length, 1);
+    assert.equal(res.json.long.long, true);
+    assert.equal(res.json.long.puzzles.length, 3);
+    assert.equal(res.json.long.date, SAT);
+    assert.equal(res.json.long.spare, true);
+    writeGame(todayLongPath(deskHome), makeDay({ format: 'nonogram', difficulty: 3, date: SAT, long: true }));
+    assert.equal((await getToday(port)).json.sources.long, 'live');
+    await stop(server);
+    ({ server, port } = await start({ deskHome, log: r.log }));
+    const wed = await getToday(port);
+    assert.equal(wed.json.long, null);
+    assert.equal(wed.json.sources.long, null);
+  });
+
+  test("Friday's spare is a long game: three puzzles", async () => {
+    fillBank(deskHome);
+    await stop(server);
+    ({ server, port } = await start({ deskHome, log: r.log, now: () => atThreePm(FRI) }));
+    const res = await getToday(port);
+    assert.equal(res.json.weekday, 'fri');
+    assert.equal(res.headers['x-desk-games-source'], `spare:${samplePick(FRI, 'today', true)}`);
+    assert.equal(res.json.today.long, true);
+    assert.equal(res.json.today.puzzles.length, 3);
+    assert.equal(res.json.long, null);
+  });
+
+  test('the spare avoids the kind of the last round saved when it can, and repeats it when the bank has nothing else', async () => {
+    fillBank(deskHome);
+    assert.equal((await getToday(port)).json.today.kind, 'logic', 'with no history, the plain hash picks a logic game today');
+    assert.equal((await put(port, { history: history(line(TUE, { kind: 'logic' })) })).status, 200);
+    const res = await getToday(port);
+    assert.equal(res.headers['x-desk-games-source'], `spare:${samplePick(WED, 'today', false, 'logic')}`);
+    assert.notEqual(res.json.today.kind, 'logic');
+    for (const n of SAMPLE_NAMES) if (SAMPLES[n].kind !== 'logic') fs.rmSync(path.join(bankDir(deskHome), n));
+    assert.equal((await getToday(port)).json.today.kind, 'logic', 'better a repeat than nothing');
+  });
+
+  test('the same spare on every request today', async () => {
+    fillBank(deskHome);
+    const sources = new Set();
+    for (let i = 0; i < 4; i++) sources.add((await getToday(port)).headers['x-desk-games-source']);
+    assert.equal(sources.size, 1);
+  });
+
+  test('with no bank, the sample from the repo, marked spare and sample', async () => {
+    const res = await getToday(port);
+    const name = samplePick(WED, 'today', false);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers['x-desk-games-source'], `sample:${name}`);
+    assert.equal(res.json.today.spare, true);
+    assert.equal(res.json.today.sample, true);
+    assert.equal(res.json.today.date, WED);
+    assert.equal(fs.existsSync(path.join(deskHome, 'desks')), false);
+  });
+
+  test('a bank file that says spare or sample itself: the marks come from the server', async () => {
+    writeGame(path.join(bankDir(deskHome), 'hand.json'), gameFor('2026-01-01', { spare: 'yes', sample: true }));
+    const res = await getToday(port);
+    assert.equal(res.headers['x-desk-games-source'], 'spare:hand.json');
+    assert.equal(res.json.today.spare, true);
+    assert.equal('sample' in res.json.today, false);
+    assert.equal(res.json.today.date, WED);
+  });
+
+  test('HEAD answers headers only; other methods are refused with Allow: GET, HEAD', async () => {
+    fillBank(deskHome);
+    const head = await request(port, { method: 'HEAD', path: TODAY_ROUTE });
+    assert.equal(head.status, 200);
+    assert.equal(head.body, '');
+    assert.ok(Number(head.headers['content-length']) > 0);
+    assert.match(head.headers['x-desk-games-source'], /^spare:/);
+    for (const method of ['POST', 'PUT', 'DELETE', 'PATCH']) {
+      const res = await request(port, { method, path: TODAY_ROUTE, headers: { 'content-type': 'application/json' }, body: '{}' });
+      assert.equal(res.status, 405, method);
+      assert.equal(res.headers.allow, 'GET, HEAD');
+    }
+  });
+
+  test('the Host check applies', async () => {
+    fillBank(deskHome);
+    for (const host of ['evil.example', `evil.example:${port}`, `localhost:${port + 1}`]) {
+      const res = await getToday(port, { host });
+      assert.equal(res.status, 403, host);
+      assert.equal(res.headers['x-desk-games-source'], undefined);
+    }
+    assert.equal(r.infos.length, 0, 'nothing was loaded');
+  });
+
+  test('the answer survives a restart: a new server on the same DESK_HOME gives the same game', async () => {
+    fillBank(deskHome);
+    writeGame(todayPath(deskHome), gameFor(TUE)); // late, so the spare is what must agree
+    await put(port, { history: history(line(TUE, { kind: 'logic' })) });
+    const first = await getToday(port);
+    await stop(server);
+    ({ server, port } = await start({ deskHome, log: r.log }));
+    const again = await getToday(port);
+    assert.equal(again.status, 200);
+    assert.equal(again.headers['x-desk-games-source'], first.headers['x-desk-games-source']);
+    assert.deepEqual(again.json, first.json);
+  });
+});
+
+describe('GET /api/games/today with nothing usable anywhere', () => {
+  test('still answers 200, with today null and the source "none"', async () => {
+    const deskHome = tempHome();
+    const samplesDir = tempHome();
+    const r = recorder();
+    const routes = createGamesRoutes(deskHome, { log: r.log, now, samplesDir });
+    const sent = [];
+    const http = { sendJson: (res, status, value, headers = {}) => sent.push({ status, value, headers }) };
+    for (let i = 0; i < 2; i++) await routes.handle({ method: 'GET', headers: {} }, {}, TODAY_ROUTE, http);
+    assert.equal(sent.length, 2);
+    assert.deepEqual(sent[0], { status: 200, value: { date: WED, weekday: 'wed', today: null, long: null, sources: { today: 'none', long: null } }, headers: { 'X-Desk-Games-Source': 'none' } });
+    assert.deepEqual(sent[1], sent[0]);
+    assert.equal(r.infos.length, 1);
+    assert.match(r.infos[0], /no .*today\.json, so it shows nothing \(no usable spare in the bank or the repo's samples\)/);
+    await routes.settled();
   });
 });
