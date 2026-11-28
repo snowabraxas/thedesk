@@ -1,22 +1,32 @@
-# Starter reading list for the Product Feed agent.
-# Snow reviews this before S5: add, remove or reorder freely.
+# Reading list for the Product Feed agent. Snow's picks, 28 Nov 2026.
+# The live copy the agent reads is ~/agent-house/desks/product-feed/sources.yaml;
+# this file is the default it starts from. Snow edits the live copy from The Desk (story P2).
+# type: feed = an RSS/Atom feed the agent reads directly; site = a page to check (find its feed if it has one).
 sources:
-  - name: Lenny's Newsletter and Podcast
-    url: https://www.lennysnewsletter.com
-  - name: Product School blog
-    url: https://productschool.com/blog
-  - name: Mind the Product
-    url: https://www.mindtheproduct.com
-  - name: Reforge blog
-    url: https://www.reforge.com/blog
-  - name: Amplitude blog
-    url: https://amplitude.com/blog
-  - name: Braintrust blog (evals)
-    url: https://www.braintrust.dev/blog
-  - name: LogRocket product management
-    url: https://blog.logrocket.com/product-management/
-  - name: Anthropic news
-    url: https://www.anthropic.com/news
+  # Snow's feeds
+  - { name: "ChatPRD: How I AI", url: "https://www.chatprd.ai/how-i-ai/feed", type: feed }
+  - { name: "AI Product Playbook", url: "https://amankhan1.substack.com/feed", type: feed }
+  - { name: "Lenny's Newsletter", url: "https://www.lennysnewsletter.com/feed", type: feed }
+  - { name: "The Business Engineer", url: "https://businessengineer.ai/feed", type: feed }
+  - { name: "Excellent AI Prompts", url: "https://excellentprompts.substack.com/feed", type: feed }
+  - { name: "The AI Flow", url: "https://theaiflow.substack.com/feed", type: feed }
+  - { name: "Prompt Led Product", url: "https://promptledproduct.substack.com/feed", type: feed }
+  - { name: "Maarten's Newsletter", url: "https://mdalmijn.com/feed", type: feed }
+  - { name: "AI blew my mind", url: "https://aiblewmymind.substack.com/feed", type: feed }
+  - { name: "The AI Engineer", url: "https://theaiengineer.substack.com/feed", type: feed }
+  # Snow's blogs
+  - { name: "Product Growth (Aakash Gupta)", url: "https://www.news.aakashg.com", type: site }
+  - { name: "Dr Bart's Newsletter", url: "https://drbartpm.beehiiv.com", type: site }
+  - { name: "Age of Product", url: "https://age-of-product.com", type: site }
+  - { name: "Daily Dose of Data Science", url: "https://blog.dailydoseofds.com", type: site }
+  # Starter list (kept)
+  - { name: "Product School blog", url: "https://productschool.com/blog", type: site }
+  - { name: "Mind the Product", url: "https://www.mindtheproduct.com", type: site }
+  - { name: "Reforge blog", url: "https://www.reforge.com/blog", type: site }
+  - { name: "Amplitude blog", url: "https://amplitude.com/blog", type: site }
+  - { name: "Braintrust blog (evals)", url: "https://www.braintrust.dev/blog", type: site }
+  - { name: "LogRocket product management", url: "https://blog.logrocket.com/product-management/", type: site }
+  - { name: "Anthropic news", url: "https://www.anthropic.com/news", type: site }
 themes_to_favour:
   - evals
   - agents

@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Game of the day window</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&amp;family=Inter:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<section aria-label="Game of the day" style="{{ sk.win }}">
+<sc-if value="{{ sk.ribbon }}" hint-placeholder-val="{{ false }}">
+<div aria-hidden="true" style="position: absolute; top: -18px; left: 50%; transform: translateX(-50%); background: #D3968C; color: #0A3323; font: 600 14px/1 Fredoka, sans-serif; letter-spacing: .08em; text-transform: uppercase; padding: 10px 22px; border-radius: 999px; box-shadow: 0 8px 20px rgba(110,50,42,.3); white-space: nowrap">{{ ribbonText }}</div>
+</sc-if>
+
+<div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap">
+<div style="flex: 1 1 200px; min-width: 0">
+<p style="{{ sk.kicker }}">{{ kicker }}</p>
+<h2 style="{{ sk.title }}">{{ title }}</h2>
+</div>
+<div role="timer" aria-label="Time left {{ clock }}" style="{{ timerStyle }}">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2.5 2M9 2h6"></path></svg>
+<span>{{ clock }}</span>
+</div>
+</div>
+
+<div role="group" aria-label="How to play" style="display: flex; gap: 6px; flex-wrap: wrap">
+<sc-for list="{{ modes }}" as="m" hint-placeholder-count="3">
+<button type="button" onClick="{{ m.pick }}" aria-pressed="{{ m.on }}" style="{{ m.style }}">{{ m.label }}</button>
+</sc-for>
+</div>
+
+<p style="{{ sk.rules }}">Fill the grid so every row, column and 2×2 box holds 1, 2, 3 and 4 once. Tap a square to change its number.</p>
+
+<div style="display: flex; justify-content: center">
+<div role="grid" aria-label="4 by 4 grid" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; width: 100%; max-width: 300px; padding: 8px; border-radius: 18px; {{ sk.gridBg }}">
+<sc-for list="{{ cells }}" as="c" hint-placeholder-count="16">
+<button type="button" onClick="{{ c.tap }}" aria-label="{{ c.label }}" style="{{ c.style }}">{{ c.text }}</button>
+</sc-for>
+</div>
+</div>
+
+<sc-if value="{{ showTeam }}" hint-placeholder-val="{{ false }}">
+<p style="{{ sk.wila }}"><strong style="font-family: Fredoka, sans-serif; font-weight: 600">Wila ·</strong> Start with the top-right box. Row 2 already has a 3 and a 2, so where can its 4 go?</p>
+</sc-if>
+<sc-if value="{{ showRace }}" hint-placeholder-val="{{ false }}">
+<div style="{{ sk.wila }}">
+<div style="display: flex; justify-content: space-between; font-size: 13px"><span><strong style="font-family: Fredoka, sans-serif; font-weight: 600">Wila</strong> is racing you</span><span>{{ wilaCount }} of 10 squares</span></div>
+<div aria-hidden="true" style="height: 8px; border-radius: 4px; background: rgba(127,127,127,.25); overflow: hidden; margin-top: 6px"><div style="height: 100%; width: {{ wilaPct }}; background: #D3968C; border-radius: 4px"></div></div>
+</div>
+</sc-if>
+
+<sc-if value="{{ showMsg }}" hint-placeholder-val="{{ false }}">
+<p role="status" style="{{ sk.msg }}">{{ msg }}</p>
+</sc-if>
+
+<sc-if value="{{ playing }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; gap: 8px; flex-wrap: wrap">
+<button type="button" onClick="{{ hint }}" style="{{ sk.btn2 }}">Hint · {{ hintsUsed }} used</button>
+<button type="button" onClick="{{ giveUp }}" style="{{ sk.btn2 }}">Give up</button>
+<button type="button" onClick="{{ check }}" style="{{ sk.btn1 }}">Check</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ stuck }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; gap: 8px; flex-wrap: wrap">
+<button type="button" onClick="{{ reveal }}" style="{{ sk.btn2 }}">See the answer</button>
+<button type="button" onClick="{{ retry }}" style="{{ sk.btn1 }}">Try again</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ done }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
+<span style="{{ sk.reward }}">{{ reward }}</span>
+<button type="button" onClick="{{ retry }}" style="{{ sk.btn1 }}">Play another round</button>
+</div>
+</sc-if>
+
+<p style="{{ sk.foot }}">Round {{ round }} · Sample puzzle, checked: exactly one solution</p>
+</section>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"skin":{"editor":"enum","options":["glass","hud","quest"],"default":"glass"},"long":{"editor":"boolean","default":false},"$preview":{"width":480,"height":720}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.SOL = [1,2,3,4, 3,4,1,2, 2,1,4,3, 4,3,2,1];
+    this.GIV = { 1: true, 4: true, 7: true, 10: true, 12: true, 15: true };
+    this.state = this.fresh(1, 'solo');
+  }
+  total() { return (this.props.long ?? false) ? 1500 : 480; }
+  fresh(round, mode) {
+    const grid = this.SOL.map((v, i) => (this.GIV[i] ? v : 0));
+    return { grid, secs: this.total(), status: 'playing', hints: 0, wrong: {}, msg: '', round, mode, revealed: false };
+  }
+  componentDidMount() {
+    this.timer = setInterval(() => {
+      if (this.state.status !== 'playing') return;
+      const secs = this.state.secs - 1;
+      if (secs <= 0) this.setState({ secs: 0, status: 'stuck', msg: 'Time’s up. Want to see the answer, or have another go?' });
+      else this.setState({ secs });
+    }, 1000);
+  }
+  componentWillUnmount() { clearInterval(this.timer); }
+  skin() {
+    const k = this.props.skin ?? 'glass';
+    const base = 'position: relative; box-sizing: border-box; width: 100%; max-width: 480px; display: flex; flex-direction: column; gap: 14px; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.5; ';
+    const btn = 'min-height: 44px; padding: 0 18px; border-radius: 999px; font: 600 14px Inter, sans-serif; cursor: pointer; ';
+    if (k === 'hud') return {
+      win: base + 'padding: 22px 22px 18px; border-radius: 20px; background: linear-gradient(180deg, rgba(16,86,102,.96), rgba(10,51,35,.96)); color: #FCFBF3; border: 3px solid #FCFBF3; outline: 3px solid rgba(16,86,102,.9); box-shadow: 0 0 0 6px rgba(252,251,243,.18), 0 24px 60px rgba(4,20,16,.55);',
+      kicker: 'margin: 0; font: 600 12px/1.3 Fredoka, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: #F3CDC6',
+      title: 'margin: 2px 0 0; font: 700 26px/1.15 Fredoka, sans-serif; color: #FCFBF3; text-shadow: 0 2px 0 rgba(0,0,0,.35)',
+      timer: 'background: #FCFBF3; color: #0A3323; border: 2px solid #D3968C;',
+      timerLow: 'background: #D3968C; color: #0A3323; border: 2px solid #FCFBF3;',
+      chip: btn + 'min-height: 40px; padding: 0 14px; border: 2px solid rgba(252,251,243,.5); background: transparent; color: #FCFBF3;',
+      chipOn: btn + 'min-height: 40px; padding: 0 14px; border: 2px solid #FCFBF3; background: #FCFBF3; color: #0A3323;',
+      rules: 'margin: 0; font-size: 14px; color: #F1F2E6',
+      gridBg: 'background: rgba(4,20,16,.45); border: 2px solid rgba(252,251,243,.35);',
+      cell: 'aspect-ratio: 1; border-radius: 10px; font: 700 28px/1 Fredoka, sans-serif; cursor: pointer; border: 0; box-shadow: inset 0 -4px 0 rgba(0,0,0,.18); ',
+      cellGiven: 'background: #FCFBF3; color: #0A3323;', cellUser: 'background: #cfe3e6; color: #105666;', cellEmpty: 'background: rgba(252,251,243,.85); color: #105666;', cellWrong: 'background: #F3CDC6; color: #874338;',
+      wila: 'margin: 0; padding: 12px 14px; border-radius: 14px; background: rgba(211,150,140,.22); border: 1px solid rgba(243,205,198,.5); color: #FCFBF3; font-size: 14px',
+      msg: 'margin: 0; padding: 10px 14px; border-radius: 12px; background: rgba(252,251,243,.14); color: #FCFBF3; font-size: 14px',
+      btn1: btn + 'border: 2px solid #FCFBF3; background: #D3968C; color: #0A3323; box-shadow: 0 4px 0 #874338;',
+      btn2: btn + 'border: 2px solid rgba(252,251,243,.6); background: transparent; color: #FCFBF3;',
+      reward: 'font: 700 16px Fredoka, sans-serif; color: #F3CDC6; flex: 1 1 160px',
+      foot: 'margin: 0; font-size: 12px; color: #dfe3c8',
+      ribbon: false
+    };
+    const quest = k === 'quest';
+    return {
+      win: base + 'padding: ' + (quest ? '34px' : '24px') + ' 24px 18px; border-radius: 28px; background: rgba(253,252,245,.94); -webkit-backdrop-filter: blur(30px) saturate(1.3); backdrop-filter: blur(30px) saturate(1.3); border: 1px solid rgba(255,255,255,.6); box-shadow: inset 0 1px 0 rgba(255,255,255,.7), 0 20px 50px rgba(6,30,24,.35); color: #0A3323;',
+      kicker: 'margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #4B5E52',
+      title: 'margin: 2px 0 0; font: 600 22px/1.2 Fredoka, sans-serif; color: #0A3323',
+      timer: 'background: #105666; color: #FCFBF3; border: 0;',
+      timerLow: 'background: #D3968C; color: #0A3323; border: 0;',
+      chip: btn + 'min-height: 40px; padding: 0 14px; border: 1.5px solid rgba(16,86,102,.35); background: rgba(255,255,255,.6); color: #105666;',
+      chipOn: btn + 'min-height: 40px; padding: 0 14px; border: 1.5px solid #105666; background: #105666; color: #FCFBF3;',
+      rules: 'margin: 0; font-size: 14px; color: #1f3d31',
+      gridBg: 'background: #EFECD6;',
+      cell: 'aspect-ratio: 1; border-radius: 12px; font: 600 26px/1 Fredoka, sans-serif; cursor: pointer; border: 1px solid rgba(10,51,35,.12); ',
+      cellGiven: 'background: #FCFBF3; color: #0A3323;', cellUser: 'background: #ffffff; color: #105666;', cellEmpty: 'background: rgba(255,255,255,.75); color: #105666;', cellWrong: 'background: rgba(211,150,140,.35); color: #874338;',
+      wila: 'margin: 0; padding: 12px 14px; border-radius: 18px; background: rgba(211,150,140,.26); color: #0A3323; font-size: 14px',
+      msg: 'margin: 0; padding: 10px 14px; border-radius: 18px; background: rgba(131,153,88,.22); color: #0A3323; font-size: 14px',
+      btn1: btn + 'border: 0; background: #105666; color: #FCFBF3;',
+      btn2: btn + 'border: 1.5px solid #105666; background: rgba(255,255,255,.5); color: #105666;',
+      reward: 'font: 600 16px Fredoka, sans-serif; color: #4A5C2C; flex: 1 1 160px',
+      foot: 'margin: 0; font-size: 12px; color: #4B5E52',
+      ribbon: quest
+    };
+  }
+  renderVals() {
+    const sk = this.skin();
+    const st = this.state;
+    const isLong = this.props.long ?? false;
+    const cells = st.grid.map((v, i) => {
+      const given = !!this.GIV[i];
+      const r = Math.floor(i / 4) + 1, c = (i % 4) + 1;
+      const look = given ? sk.cellGiven : st.wrong[i] ? sk.cellWrong : v ? sk.cellUser : sk.cellEmpty;
+      return {
+        text: v ? String(v) : '',
+        label: 'Row ' + r + ' column ' + c + (v ? ', ' + v : ', empty') + (given ? ', given' : ''),
+        style: sk.cell + look + (given ? 'cursor: default;' : ''),
+        tap: () => {
+          if (given || this.state.status !== 'playing') return;
+          const grid = this.state.grid.slice();
+          grid[i] = (grid[i] + 1) % 5;
+          const wrong = { ...this.state.wrong }; delete wrong[i];
+          this.setState({ grid, wrong, msg: '' });
+        }
+      };
+    });
+    const m = Math.floor(st.secs / 60), s = st.secs % 60;
+    const clock = (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+    const low = st.secs <= 60;
+    const elapsed = this.total() - st.secs;
+    const wilaCount = Math.min(10, Math.floor(elapsed / (isLong ? 120 : 34)));
+    const modes = [['solo', 'Solo'], ['team', 'With Wila'], ['race', 'Race Wila']].map(([id, label]) => ({
+      label, on: st.mode === id, style: st.mode === id ? sk.chipOn : sk.chip,
+      pick: () => this.setState({ mode: id })
+    }));
+    let reward = '';
+    if (st.status === 'done') reward = st.hints === 0 ? 'Clean solve · +40 XP toward your rank' : 'Solved with ' + st.hints + (st.hints === 1 ? ' hint' : ' hints') + ' · +20 XP';
+    return {
+      sk, cells, clock, modes, reward,
+      timerStyle: 'display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 999px; font: 600 18px/1 Fredoka, sans-serif; font-variant-numeric: tabular-nums; ' + (low ? sk.timerLow : sk.timer),
+      kicker: isLong ? 'Friday · The long game' : 'Today · Logic',
+      title: isLong ? 'The Tower: grid 1 of 3' : 'Mini grid',
+      ribbonText: isLong ? 'Friday long game' : 'Today’s game',
+      showTeam: st.mode === 'team' && st.status === 'playing',
+      showRace: st.mode === 'race',
+      wilaCount, wilaPct: (wilaCount * 10) + '%',
+      showMsg: !!st.msg, msg: st.msg,
+      playing: st.status === 'playing', stuck: st.status === 'stuck', done: st.status === 'done' || st.status === 'revealed',
+      hintsUsed: st.hints, round: st.round,
+      hint: () => {
+        const grid = this.state.grid.slice();
+        const i = grid.findIndex((v, j) => !this.GIV[j] && v !== this.SOL[j]);
+        if (i < 0) return;
+        grid[i] = this.SOL[i];
+        const wrong = { ...this.state.wrong }; delete wrong[i];
+        this.setState({ grid, wrong, hints: this.state.hints + 1, msg: 'Hint: row ' + (Math.floor(i / 4) + 1) + ', column ' + ((i % 4) + 1) + ' is ' + this.SOL[i] + '.' });
+      },
+      check: () => {
+        const g = this.state.grid;
+        const wrong = {};
+        g.forEach((v, i) => { if (!this.GIV[i] && v && v !== this.SOL[i]) wrong[i] = true; });
+        const empty = g.filter((v) => !v).length;
+        const nWrong = Object.keys(wrong).length;
+        if (!empty && !nWrong) this.setState({ status: 'done', wrong: {}, msg: 'Solved in ' + clock.replace(/^0/, '') + ' left on the clock.' });
+        else this.setState({ wrong, msg: nWrong ? nWrong + (nWrong === 1 ? ' square doesn’t' : ' squares don’t') + ' fit yet.' : empty + ' squares still empty.' });
+      },
+      giveUp: () => this.setState({ status: 'stuck', msg: 'No problem. See the answer, or have another go?' }),
+      reveal: () => this.setState({ grid: this.SOL.slice(), wrong: {}, status: 'revealed', msg: 'Here’s the answer. Tomorrow’s game is a new kind.' }),
+      retry: () => this.setState(this.fresh(this.state.round + 1, this.state.mode))
+    };
+  }
+}
+</script>
+</body>
+</html>

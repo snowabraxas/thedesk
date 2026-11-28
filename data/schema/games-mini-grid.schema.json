@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "the-desk/games-mini-grid.schema.json",
+  "title": "Games puzzle: mini-grid",
+  "description": "A puzzle of format mini-grid (Sudoku-style) in a Games day file (games.schema.json): its board, solution and what a hint reveals. size is 4 (box 2 rows × 2 columns) or 6 (box 2 rows × 3 columns). givens is size rows of size numbers, 0 for an empty square and 1 to size for a given; grid is the one solution, size rows of size numbers. Rows and columns are counted from 0. On top of this schema the validator checks that box matches size, that givens and grid are exactly size × size, that grid is a valid solution (every row, column and box holds 1 to size once) that agrees with the givens, that the solver finds exactly one solution, and that each hint reveals a non-given cell with its solution value, no cell twice, and never every empty cell.",
+  "type": "object",
+  "required": ["board", "solution"],
+  "additionalProperties": true,
+  "properties": {
+    "format": { "const": "mini-grid" },
+    "board": { "$ref": "#/$defs/board" },
+    "solution": { "$ref": "#/$defs/solution" },
+    "hints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": { "reveals": { "$ref": "#/$defs/reveals" } }
+      }
+    }
+  },
+  "$defs": {
+    "board": {
+      "type": "object",
+      "required": ["size", "box", "givens"],
+      "additionalProperties": true,
+      "properties": {
+        "size": { "enum": [4, 6], "description": "4 for a 4×4 grid, 6 for a 6×6" },
+        "box": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 2, "maximum": 3 }, "description": "[rows, columns] of a box: [2, 2] when size is 4, [2, 3] when size is 6" },
+        "givens": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 6,
+          "description": "size rows of size numbers: 0 for an empty square, 1 to size for a given",
+          "items": { "type": "array", "minItems": 4, "maxItems": 6, "items": { "type": "integer", "minimum": 0, "maximum": 6 } }
+        }
+      }
+    },
+    "solution": {
+      "type": "object",
+      "required": ["grid"],
+      "additionalProperties": true,
+      "properties": {
+        "grid": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 6,
+          "description": "The one solution: size rows of size numbers from 1 to size",
+          "items": { "type": "array", "minItems": 4, "maxItems": 6, "items": { "type": "integer", "minimum": 1, "maximum": 6 } }
+        }
+      }
+    },
+    "reveals": {
+      "type": "object",
+      "required": ["row", "col", "value"],
+      "additionalProperties": true,
+      "description": "One non-given cell and its solution value, e.g. { \"row\": 1, \"col\": 2, \"value\": 4 }",
+      "properties": {
+        "row": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "col": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "value": { "type": "integer", "minimum": 1, "maximum": 6 }
+      }
+    }
+  }
+}

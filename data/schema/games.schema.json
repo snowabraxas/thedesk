@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "the-desk/games.schema.json",
+  "title": "Games day",
+  "description": "One day of the Games desk, written by the games agent (npm run games:make) to ~/agent-house/desks/games/today.json (today-long.json for the weekend's long game, with copies in days/ and the bank in bank/) and read by The Desk. Check it with `npm run validate-games` in the-desk repo. On top of this schema the validator also checks: date is a real calendar day and weekday is its weekday; long means exactly 3 puzzles, otherwise 1; puzzle ids are unique; wila.race_pace_s is at most time_limit_s; every puzzle's board and solution follow its format's schema (games-mini-grid.schema.json, games-nonogram.schema.json, games-iq-patterns.schema.json); the engine's solver is re-run on every puzzle and finds exactly one solution (solutions_found is never trusted); every hint agrees with the solution and the hints together never give the whole answer; any `url` anywhere is a whole https:// link. Only The Desk sets `spare` and `sample`: the validator removes both from an agent's file.",
+  "type": "object",
+  "required": ["desk", "date", "weekday", "long", "kind", "title", "difficulty", "time_limit_s", "puzzles", "wila"],
+  "additionalProperties": true,
+  "properties": {
+    "desk": { "const": "games" },
+    "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "The day this game is for, Toronto time, as YYYY-MM-DD" },
+    "weekday": { "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], "description": "The weekday of date" },
+    "long": { "type": "boolean", "description": "true for Friday's long game (the Tower) and the weekend's today-long.json: a run of 3 puzzles. false for a single puzzle." },
+    "kind": { "enum": ["logic", "numbers", "words", "patterns", "memory", "spatial", "deduction"], "description": "The kind of thinking the day trains. Defaults by format: mini-grid logic, nonogram spatial, iq-patterns patterns (numbers for a number sequence)." },
+    "title": { "type": "string", "maxLength": 80, "pattern": "[^\\s\\p{Cc}\\p{Cf}\\p{Cs}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}\\p{M}\\p{Co}\\u{2800}\\u{3164}\\u{ffa0}\\u{115f}\\u{1160}\\u{1d159}]", "description": "What the stop on the map is called, e.g. Mini grid" },
+    "difficulty": { "type": "integer", "minimum": 1, "maximum": 10, "description": "1 (easy) to 10 (hard); 5 is medium" },
+    "time_limit_s": { "type": "integer", "minimum": 60, "maximum": 3600, "description": "Seconds for the whole day (all 3 puzzles when long)" },
+    "note": { "type": "string", "maxLength": 300, "description": "Anything Snow should know about today's game. Optional; empty when there is nothing to say." },
+    "seed": { "type": "integer", "minimum": 0, "description": "The engine's seed, so the day can be made again. Optional." },
+    "puzzles": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "description": "1 puzzle, or exactly 3 of one format when long is true",
+      "items": { "$ref": "#/$defs/puzzle" }
+    },
+    "wila": { "$ref": "#/$defs/wila" }
+  },
+  "$defs": {
+    "puzzle": {
+      "type": "object",
+      "required": ["id", "format", "rules", "board", "solution", "solutions_found", "hints"],
+      "additionalProperties": true,
+      "properties": {
+        "id": { "type": "string", "pattern": "^(?!(?:__proto__|constructor|prototype)$)[A-Za-z0-9_-]{1,40}$", "description": "Short id, unique in the day, e.g. p1" },
+        "format": { "enum": ["mini-grid", "nonogram", "iq-patterns"], "description": "Which game window opens it; its board, solution and hint reveals follow games-<format>.schema.json" },
+        "rules": { "type": "string", "maxLength": 300, "pattern": "[^\\s\\p{Cc}\\p{Cf}\\p{Cs}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}\\p{M}\\p{Co}\\u{2800}\\u{3164}\\u{ffa0}\\u{115f}\\u{1160}\\u{1d159}]", "description": "How to play, in one or two plain sentences" },
+        "board": { "type": "object", "additionalProperties": true, "description": "The puzzle as Snow sees it: the format's board shape (see games-mini-grid.schema.json, games-nonogram.schema.json, games-iq-patterns.schema.json)" },
+        "solution": { "type": "object", "additionalProperties": true, "description": "The one answer, in the format's solution shape" },
+        "solutions_found": { "const": 1, "description": "How many solutions the engine's solver found: must be 1 (and the validator re-runs the solver to make sure)" },
+        "hints": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "description": "1 to 12 hints from the solver's own steps, in order. Together they must never give the whole answer.",
+          "items": { "$ref": "#/$defs/hint" }
+        }
+      },
+      "allOf": [
+        { "if": { "properties": { "format": { "const": "mini-grid" } }, "required": ["format"] }, "then": { "$ref": "games-mini-grid.schema.json" } },
+        { "if": { "properties": { "format": { "const": "nonogram" } }, "required": ["format"] }, "then": { "$ref": "games-nonogram.schema.json" } },
+        { "if": { "properties": { "format": { "const": "iq-patterns" } }, "required": ["format"] }, "then": { "$ref": "games-iq-patterns.schema.json" } }
+      ]
+    },
+    "hint": {
+      "type": "object",
+      "required": ["text", "reveals"],
+      "additionalProperties": true,
+      "properties": {
+        "text": { "type": "string", "maxLength": 200, "pattern": "[^\\s\\p{Cc}\\p{Cf}\\p{Cs}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}\\p{M}\\p{Co}\\u{2800}\\u{3164}\\u{ffa0}\\u{115f}\\u{1160}\\u{1d159}]", "description": "The hint in words, so Snow learns the move" },
+        "reveals": { "type": "object", "additionalProperties": true, "description": "What the window shows for this hint, in the format's reveals shape (a cell and its value, a rule part, or options to grey out). Never the whole answer." }
+      }
+    },
+    "wila": {
+      "type": "object",
+      "required": ["nudge", "teammate_tips", "race_pace_s"],
+      "additionalProperties": true,
+      "properties": {
+        "nudge": { "type": "string", "maxLength": 200, "description": "Wila's morning line on Discord, e.g. Today's game is ready: logic, about 8 minutes." },
+        "teammate_tips": {
+          "type": "array",
+          "maxItems": 6,
+          "description": "0 to 6 lines Wila says in With Wila mode: where to start, never the answer",
+          "items": { "type": "string", "maxLength": 200 }
+        },
+        "race_pace_s": { "type": "integer", "minimum": 30, "maximum": 3600, "description": "Seconds Wila takes in Race Wila mode; at most time_limit_s" }
+      }
+    }
+  }
+}

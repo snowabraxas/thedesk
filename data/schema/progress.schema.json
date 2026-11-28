@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "the-desk/progress.schema.json",
+  "title": "Games progress",
+  "description": "Snow's Games history: ~/agent-house/desks/games/progress.json. The Desk writes it (one line per round played, keyed <date>/<slot>/<round>, plus a summary it computes from the lines); the games agent only reads it (summary.next says tomorrow's difficulty and the kind to avoid). Check it with `npm run validate-games path/to/progress.json`. On top of this schema the validator checks that every key equals its line's <date>/<slot>/<round>, that dates are real calendar days and `at` a real moment, and that solved is at most puzzles.",
+  "type": "object",
+  "required": ["desk", "history"],
+  "additionalProperties": true,
+  "properties": {
+    "desk": { "const": "games" },
+    "history": {
+      "type": "object",
+      "description": "One line per round, keyed <date>/<slot>/<round>, e.g. 2026-12-02/day/1",
+      "additionalProperties": { "$ref": "#/$defs/line" }
+    },
+    "summary": { "type": "object", "additionalProperties": true, "description": "Written by The Desk's server from history on every save: rank, XP, levels, streak, bests, badges and next (difficulty, long_difficulty, avoid_kind, first_play). Not checked in depth." }
+  },
+  "$defs": {
+    "line": {
+      "type": "object",
+      "required": ["date", "slot", "round", "kind", "format", "difficulty", "mode", "result", "hints", "time_s", "puzzles", "solved", "at"],
+      "additionalProperties": true,
+      "properties": {
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "The day file's date (YYYY-MM-DD)" },
+        "slot": { "enum": ["day", "long"], "description": "day for today.json (Friday's long game included), long for the weekend's today-long.json" },
+        "round": { "type": "integer", "minimum": 1, "maximum": 999, "description": "Counts from 1 per date and slot; only round 1 counts toward rank" },
+        "kind": { "enum": ["logic", "numbers", "words", "patterns", "memory", "spatial", "deduction"] },
+        "format": { "enum": ["mini-grid", "nonogram", "iq-patterns"] },
+        "difficulty": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "mode": { "enum": ["solo", "team", "race"], "description": "Solo, With Wila (team) or Race Wila (race)" },
+        "result": { "enum": ["clean", "assisted", "revealed", "timed-out", "gave-up"], "description": "clean: every puzzle solved first try, no hints, within the timer; assisted: every puzzle solved with hints or wrong checks" },
+        "hints": { "type": "integer", "minimum": 0, "maximum": 99, "description": "How many hints were used" },
+        "time_s": { "type": "integer", "minimum": 0, "maximum": 86400, "description": "Seconds taken" },
+        "puzzles": { "enum": [1, 3], "description": "How many puzzles the day had" },
+        "solved": { "type": "integer", "minimum": 0, "maximum": 3, "description": "How many were solved, at most puzzles" },
+        "at": { "type": "string", "pattern": "^(\\d{4}-\\d{2}-\\d{2})T(\\d{2}):(\\d{2})(?::(\\d{2})(?:\\.\\d{1,9})?)?(?:Z|[+-](\\d{2}):(\\d{2}))$", "description": "When the round ended: an ISO 8601 date and time with a timezone, e.g. 2026-12-02T13:05:00.000Z" }
+      }
+    }
+  }
+}

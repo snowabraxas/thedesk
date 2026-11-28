@@ -12,3 +12,5 @@ docs/screens/*.png
 .desk-preview/
 # Written by npm run deploy into the live copy (~/the-desk-live), with its temp file while it writes
 /.deployed.json*
+# The lead PM's exported design files (not part of the build)
+Claude outputs/

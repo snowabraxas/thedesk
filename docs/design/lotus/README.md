@@ -6,7 +6,7 @@ Approved by Snow on 27 Nov 2026 from the News desk design test ([canvas](https:/
 
 ## The idea
 
-Every desk page floats over the study it came from. The room stays visible behind the glass, blurred, and follows the real time of day (morning, golden hour, night), so a desk feels like a screen inside the room and never like a separate dashboard.
+Every desk page floats over its own world: a painted scene, blurred behind the glass, that follows the real time of day (morning, golden hour, night). News and Product Feed live in the study; other desks get their own place (Workout: a garden pavilion in a forest). The worlds differ, but the glass, type, layout and Wila are the same everywhere, so it always feels like one house and never like a separate dashboard.
 
 - **Calm and warm.** Soft greens, rosy warmth, off-white light. A friend's study, not an office.
 - **Glass for glancing, frost for reading.** Short labels and numbers sit on full glass; anything you read sits on frosted, near-solid cards.
@@ -55,7 +55,7 @@ Inline stroke icons, 1.8px stroke, round caps, on 22px. No emoji.
 
 ## Every desk is its own room
 
-The system fixes the bones; each desk gets its own soul through five dials. See **Desk identities** for the rules and the first three desks.
+The system fixes the bones; each desk gets its own world and soul through six dials (world, glass tint, accent, signature component, ritual, motion and voice). The Lotus palette is the house default and the study desks' palette; other worlds tint the glass from their own scene. See **Desk identities** for the rules and the desks so far.
 
 ## Accessibility
 

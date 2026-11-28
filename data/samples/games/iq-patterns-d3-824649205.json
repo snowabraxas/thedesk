@@ -1,0 +1,154 @@
+{
+  "desk": "games",
+  "date": "2026-11-28",
+  "weekday": "sat",
+  "long": false,
+  "kind": "patterns",
+  "title": "IQ patterns",
+  "difficulty": 3,
+  "time_limit_s": 360,
+  "note": "",
+  "seed": 824649205,
+  "puzzles": [
+    {
+      "id": "p1",
+      "format": "iq-patterns",
+      "rules": "Each row and column follows a rule. Find the rules, then pick the piece that completes the grid.",
+      "board": {
+        "type": "matrix",
+        "cells": [
+          {
+            "shape": "triangle",
+            "count": 3,
+            "color": "moss",
+            "fill": "solid"
+          },
+          {
+            "shape": "circle",
+            "count": 3,
+            "color": "moss",
+            "fill": "solid"
+          },
+          {
+            "shape": "square",
+            "count": 3,
+            "color": "moss",
+            "fill": "solid"
+          },
+          {
+            "shape": "triangle",
+            "count": 3,
+            "color": "moss",
+            "fill": "solid"
+          },
+          {
+            "shape": "circle",
+            "count": 3,
+            "color": "moss",
+            "fill": "solid"
+          },
+          {
+            "shape": "square",
+            "count": 3,
+            "color": "moss",
+            "fill": "solid"
+          },
+          {
+            "shape": "triangle",
+            "count": 3,
+            "color": "moss",
+            "fill": "outline"
+          },
+          {
+            "shape": "circle",
+            "count": 3,
+            "color": "moss",
+            "fill": "outline"
+          },
+          null
+        ],
+        "options": [
+          {
+            "shape": "circle",
+            "count": 3,
+            "color": "moss",
+            "fill": "outline"
+          },
+          {
+            "shape": "square",
+            "count": 3,
+            "color": "moss",
+            "fill": "solid"
+          },
+          {
+            "shape": "triangle",
+            "count": 3,
+            "color": "moss",
+            "fill": "outline"
+          },
+          {
+            "shape": "square",
+            "count": 3,
+            "color": "teal",
+            "fill": "outline"
+          },
+          {
+            "shape": "square",
+            "count": 3,
+            "color": "moss",
+            "fill": "outline"
+          },
+          {
+            "shape": "square",
+            "count": 3,
+            "color": "rosy",
+            "fill": "outline"
+          }
+        ]
+      },
+      "solution": {
+        "answer": 4,
+        "rule": "Shape by column, fill by row.",
+        "rule_spec": {
+          "shape": "col",
+          "count": "const",
+          "color": "const",
+          "fill": "row"
+        }
+      },
+      "solutions_found": 1,
+      "hints": [
+        {
+          "text": "Hint: each column keeps the same shape.",
+          "reveals": {
+            "rule_part": "shape"
+          }
+        },
+        {
+          "text": "Hint: each row keeps the same fill (solid or outline).",
+          "reveals": {
+            "rule_part": "fill"
+          }
+        },
+        {
+          "text": "Hint: two of the options can't be right. I've greyed them out.",
+          "reveals": {
+            "eliminate": [
+              0,
+              1
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "wila": {
+    "nudge": "Today's game is ready: patterns, about 6 minutes.",
+    "teammate_tips": [
+      "Read across one row first: what stays the same, and what changes?",
+      "Two things change across the grid: shape and fill. Take them one at a time.",
+      "The missing piece is in the last row and the last column, so both of their rules apply to it."
+    ],
+    "race_pace_s": 252
+  }
+}
