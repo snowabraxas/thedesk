@@ -607,17 +607,21 @@ async function run() {
         await ctx.close();
       }
     }
-    // Classic scrollbars (Windows, or macOS set to always show them): 15px less window than 100vw.
+    // Classic scrollbars (Windows, or macOS set to always show them): 15px less window than 100vw. Headless
+    // Chrome hides scrollbars unless told not to, so this pass has a browser of its own.
+    const withBars = await chromium.launch({ channel: 'chrome', ignoreDefaultArgs: ['--hide-scrollbars'] });
     for (const sz of SCROLLBAR_SIZES) for (const view of VIEWS) {
-      const ctx = await contextFor(browser, sz, false);
+      const ctx = await contextFor(withBars, sz, false);
       await ctx.addInitScript(() => { document.addEventListener('DOMContentLoaded', () => { const st = document.createElement('style'); st.textContent = 'html{overflow-y:scroll}::-webkit-scrollbar{width:15px;height:15px;background:#ddd}::-webkit-scrollbar-thumb{background:#888}'; document.head.appendChild(st); }); });
       const page = await openView(ctx, view, 'morning');
       const { cw, out } = await page.evaluate(CHECK_OVERFLOW);
       report.scrollbars.push({ where: `${view} @${sz.w}x${sz.h}`, window: cw, out });
       console.log(`scrollbr ${`${view} @${sz.w}x${sz.h}`.padEnd(30)} window ${cw}px: ${out.length ? out.join('; ') : 'nothing past its edge'}`);
+      if (cw >= sz.w) fail(`scrollbars ${view} @${sz.w}x${sz.h}: no scrollbar showed, so this pass proved nothing`);
       for (const o of out) fail(`scrollbars ${view} @${sz.w}x${sz.h}: ${o}`);
       await ctx.close();
     }
+    await withBars.close();
   } finally {
     await browser.close();
   }

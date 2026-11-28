@@ -475,8 +475,17 @@ describe('N6: polish at 390 px and contrast', () => {
     assert.match(rulesFor(css(), '.shelf .mini').join(';'), /width:46px;height:46px/);
   });
 
-  test("veils: the Product Feed's deeper boost at every width and at night; the News desk's under 1200px, where its tiles scroll over the TV corner", () => {
-    assert.match(rulesFor(css(), '.backdrop[data-view=feed][data-phase=night] .veil').join(';'), /var\(--veil-boost\)/);
+  test("veils: the Product Feed's night boost only up to 1365px (1440 keeps its lamp light; deeper card glass from 1700px instead); the News desk's under 1200px", () => {
+    // Outside every @media block: no night boost for the Product Feed.
+    let top = stripCssComments(css());
+    for (let i = top.indexOf('@media'); i >= 0; i = top.indexOf('@media')) {
+      let depth = 0, j = top.indexOf('{', i);
+      for (; j < top.length; j++) { if (top[j] === '{') depth++; else if (top[j] === '}' && --depth === 0) break; }
+      top = top.slice(0, i) + top.slice(j + 1);
+    }
+    assert.equal(rulesFor(top, '.backdrop[data-view=feed][data-phase=night] .veil').length, 0, 'not at every width');
+    assert.match(rulesFor(mediaBlock(css(), '(max-width:1365px)'), '.backdrop[data-view=feed][data-phase=night] .veil').join(';'), /var\(--veil-boost\)/);
+    assert.match(rulesFor(mediaBlock(css(), '(min-width:1700px)'), '.backdrop[data-view=feed][data-phase=night] ~ #feed .glass').join(';'), /--glass-tint:rgba\(16,86,102,\.62\)/);
     const narrow = mediaBlock(css(), '(max-width:1199px)');
     assert.match(rulesFor(narrow, '.backdrop[data-view=news][data-phase=night] .veil').join(';'), /var\(--veil-boost\)/);
     assert.match(rulesFor(narrow, '.backdrop[data-view=news]').join(';'), /--veil-boost:rgba\(16,86,102,\.5\)/);
@@ -492,6 +501,20 @@ describe('N6: polish at 390 px and contrast', () => {
     // The narrow side column's map is taller, so its labels have room above and below their nodes.
     assert.match(css(), /#mapCard\{container-type:inline-size\}\s*@container \(max-width:280px\)\{\.fig\{height:330px\}\}/);
     assert.match(css(), /\.backdrop\[data-phase=night\] ~ #feed \.map text:not\(\.you-label\)\{stroke:#1A4E4C\}/);
+  });
+
+  test("closing check: the phone's TV tag hangs under the TV, the record player has none, small objects get small corners", () => {
+    const phone = phoneTouch();
+    assert.match(rulesFor(phone, '.hs.tv .tag').join(';'), /top:calc\(100% - 4px\);bottom:auto/);
+    assert.match(rulesFor(phone, '.hs[data-id=lang] .tag').join(';'), /display:none/);
+    assert.match(rulesFor(phone, '.hs[data-id=workout] .tag').join(';'), /left:auto;right:2px/, 'kept off the bookcase beside the mat');
+    assert.match(rulesFor(css(), '.hs').join(';'), /border-radius:min\(14px,12%\)/);
+    // The overlay frame is sized by its container, not 100vw (a classic scrollbar).
+    assert.match(rulesFor(css(), '.frame').join(';'), /width:min\(100%,177\.7vh\)/);
+    assert.match(css(), /html\{scroll-padding-block:12px\}/, "focus scrolled into view keeps its ring on screen");
+    assert.match(rulesFor(css(), '.hs[data-id=books]:focus-visible').join(';'), /outline-offset:-5px/, "the bookshelf's ring inside the painting's edge");
+    assert.match(rulesFor(css(), '.hs .hx').join(';'), /position:absolute/);
+    assert.match(read('app.js'), /\(o\.more \|\| \[\]\)\.map\(m => extraBox\(o, m\)\)/);
   });
 
   test('focus rings are outline only, house-wide: no :focus rule paints a box-shadow', () => {

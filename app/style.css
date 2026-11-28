@@ -131,7 +131,7 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 
 /* ---------- the room ---------- */
 .room{min-height:100vh;display:grid;place-items:center}
-.frame{position:relative;width:min(100vw,177.7vh);aspect-ratio:1672/941;box-shadow:0 20px 60px rgba(6,30,24,.35)}
+.frame{position:relative;width:min(100%,177.7vh);aspect-ratio:1672/941;box-shadow:0 20px 60px rgba(6,30,24,.35)}
 .stage{position:absolute;inset:0;overflow:hidden;transition:transform .9s cubic-bezier(.6,0,.2,1),opacity .7s ease;transform-origin:45% 59%}
 .hud,.dialogue{transition:opacity .4s ease}
 .frame.zoom .stage{transform:scale(3.4);opacity:0}
