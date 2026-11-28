@@ -912,6 +912,19 @@ describe('round-lib: the view', () => {
     assert.equal(boardView(seq).answerText, String(SEQUENCE.puzzles[0].board.options[answerOf(SEQUENCE)]));
   });
 
+  test('boardView: the IQ hint list leaves out the hint that is still the status line', () => {
+    const st = startRound(MATRIX, { now: T0 });
+    const [h0, h1] = MATRIX.puzzles[0].hints;
+    assert.deepEqual(boardView(st).hintTexts, []);
+    useHint(st);
+    assert.deepEqual(boardView(st).hintTexts, [], 'the only hint is the message');
+    useHint(st);
+    assert.deepEqual(boardView(st).hintTexts, [h0.text]);
+    pickOption(st, 0);
+    assert.deepEqual(boardView(st).hintTexts, [h0.text, h1.text], 'once the message moves on, every hint is listed');
+    assert.deepEqual(st.puzzles[0].hintTexts, [h0.text, h1.text], 'the state keeps them all');
+  });
+
   test('boardView: an unknown format renders nothing but doesn’t break the round', () => {
     const day = clone(MINI4);
     day.puzzles[0].format = 'crossword';

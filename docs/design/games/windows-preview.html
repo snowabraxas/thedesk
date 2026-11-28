@@ -13,7 +13,9 @@
 
   The menu picks a day file (from .tmp-g4/, made with scripts/games-make.js and games-bank.js, or
   from data/samples/games/ when that exists), the mode, and how the clock runs: real, frozen, fast
-  (60x) or with 10 seconds left. The query string sets the same: ?day=.tmp-g4/mini6.json&mode=race&clock=frozen
+  (60x), with 10 seconds left, or frozen N seconds in (clock=at&at=120, for Wila's race bar and the
+  timer at a fixed moment). The query string sets the same: ?day=.tmp-g4/mini6.json&mode=race&clock=frozen
+  Add bare=1 to hide the menu, so a screenshot shows only the window over the world.
 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
@@ -23,8 +25,11 @@
   /* the Games world behind the glass, as the page will have it */
   /* style.css sizes html and body to the screen for the room; here the page must grow with a tall window */
   html,body{height:auto;min-height:100%;overflow:visible}
-  body{margin:0;background:#0A3323}
-  .world{position:fixed;inset:-14px;z-index:0;background:url(../../../app/assets/games/games-day.webp) 50% 50% / cover no-repeat;filter:blur(3px) saturate(1.05)}
+  body{margin:0;background:#0A3323;position:relative;min-height:100vh}
+  /* absolute, not fixed, so a full-page screenshot of a tall window keeps the world behind all of it;
+     the clip box keeps the plate's 14px overscan (for the blur's soft edge) from widening the page */
+  .worldclip{position:absolute;inset:0;z-index:0;overflow:hidden}
+  .world{position:absolute;inset:-14px;background:url(../../../app/assets/games/games-day.webp) 50% 50% / cover no-repeat;filter:blur(3px) saturate(1.05)}
   .world::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,51,35,.28),rgba(10,51,35,0) 55%),rgba(16,86,102,.4)}
   .ppage{position:relative;z-index:1;display:grid;grid-template-columns:260px minmax(0,1fr);gap:24px;padding:40px 32px;align-items:start}
   .pmenu{position:sticky;top:24px;border-radius:28px;padding:18px;display:flex;flex-direction:column;gap:12px;font-size:13px}
@@ -36,17 +41,21 @@
   .pmenu .log{font-size:12px;color:var(--on-glass-muted);white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto}
   .pstage{display:flex;justify-content:center;padding-top:20px}
   @media (max-width:800px){.ppage{grid-template-columns:1fr}.pmenu{position:static}}
+  .bare .pmenu{display:none}
+  .bare .ppage{grid-template-columns:1fr;padding:48px 32px 56px}
+  @media (max-width:560px){.ppage,.bare .ppage{padding:32px 10px 40px}}
 </style>
 </head>
 <body>
-<div class="world" aria-hidden="true"></div>
+<div class="worldclip" aria-hidden="true"><div class="world"></div></div>
 <div class="ppage">
   <aside class="pmenu glass" aria-label="Preview controls">
     <h1>Game windows: preview</h1>
     <label>Day file <select id="day"></select></label>
     <label>Or a path <input id="path" placeholder=".tmp-g4/bank/… .json"></label>
     <label>Mode <select id="mode"><option value="solo">Solo</option><option value="team">With Wila</option><option value="race">Race Wila</option></select></label>
-    <label>Clock <select id="clock"><option value="real">Real time</option><option value="frozen">Frozen</option><option value="fast">Fast (60x)</option><option value="low">10 seconds left</option></select></label>
+    <label>Clock <select id="clock"><option value="real">Real time</option><option value="frozen">Frozen</option><option value="fast">Fast (60x)</option><option value="low">10 seconds left</option><option value="at">Frozen, N seconds in</option></select></label>
+    <label>N seconds in (for the clock above) <input id="at" type="number" min="0" step="1" value="120"></label>
     <button type="button" id="open">Open</button>
     <div class="log" id="log" aria-live="polite"></div>
   </aside>
@@ -77,9 +86,11 @@
     }
   }
 
-  function clockFor(kind, day) {
+  function clockFor(kind, day, at) {
     const start = Date.now();
     if (kind === 'frozen') return () => start;
+    // frozen N seconds in: the first reading (the round's start) is now; every later one is N s further on.
+    if (kind === 'at') { const secs = Math.max(0, Number(at) || 0); let first = true; return () => { if (first) { first = false; return start; } return start + secs * 1000; }; }
     if (kind === 'fast') return () => start + (Date.now() - start) * 60;
     // 10 s left: the first reading (the round's start) is now; every later one is (limit - 10) s further on.
     if (kind === 'low') { const limit = Number(day.time_limit_s) || 480; let first = true; return () => { if (first) { first = false; return start; } return Date.now() + (limit - 10) * 1000; }; }
@@ -90,6 +101,7 @@
     const name = $('#path').value.trim() || $('#day').value;
     const mode = $('#mode').value;
     const clock = $('#clock').value;
+    const at = $('#at').value;
     if (!name) { log('Pick a day file first.'); return; }
     let day;
     try {
@@ -99,12 +111,12 @@
     } catch (e) { log(`Could not load ${name}: ${e.message}`); return; }
     if (win) win.unmount();
     win = createGameWindow($('#window'), {
-      day, mode, now: clockFor(clock, day), slot: day.long && (day.weekday === 'sat' || day.weekday === 'sun') ? 'long' : 'day',
+      day, mode, now: clockFor(clock, day, at), slot: day.long && (day.weekday === 'sat' || day.weekday === 'sun') ? 'long' : 'day',
       onRound: (line) => log(`onRound: ${JSON.stringify(line)}`),
       onMode: (m) => log(`onMode: ${m}`),
     });
     window.gameWindow = win;
-    const q = new URLSearchParams({ day: name, mode, clock });
+    const q = new URLSearchParams({ day: name, mode, clock, ...(clock === 'at' ? { at } : {}), ...(document.body.classList.contains('bare') ? { bare: '1' } : {}) });
     history.replaceState(null, '', `?${q}`);
     log(`Opened ${name} (${mode}, ${clock} clock)`);
   }
@@ -115,6 +127,8 @@
   if (q.get('day')) { $('#path').value = q.get('day'); }
   if (q.get('mode')) $('#mode').value = q.get('mode');
   if (q.get('clock')) $('#clock').value = q.get('clock');
+  if (q.get('at')) $('#at').value = q.get('at');
+  if (q.get('bare') === '1') document.body.classList.add('bare');
   if (q.get('day')) await open();
 </script>
 </body>
