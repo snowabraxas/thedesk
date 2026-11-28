@@ -67,7 +67,11 @@
   const $ = (s) => document.querySelector(s);
   const KNOWN = ['.tmp-g4/mini4.json', '.tmp-g4/mini6.json', '.tmp-g4/nono5.json', '.tmp-g4/nono10.json', '.tmp-g4/iq-matrix.json', '.tmp-g4/iq8.json', '.tmp-g4/long.json',
     '.tmp-g4/bank/mini-grid-d3-1058571821.json', '.tmp-g4/bank/nonogram-d5-1804269172.json', '.tmp-g4/bank/iq-patterns-d7-2982088625.json', '.tmp-g4/bank/nonogram-d5-long-3198733233.json', '.tmp-g4/bank/mini-grid-d6-long-657770045.json',
-    'data/samples/games/mini-grid-d5.json', 'data/samples/games/nonogram-d5.json', 'data/samples/games/iq-patterns-d5.json'];
+    // the repo's checked bank (data/samples/games, fixed seeds): always there
+    'data/samples/games/mini-grid-d3-1058571821.json', 'data/samples/games/mini-grid-d5-5415947.json', 'data/samples/games/mini-grid-d7-3824742889.json',
+    'data/samples/games/nonogram-d3-2286376274.json', 'data/samples/games/nonogram-d5-1804269172.json', 'data/samples/games/nonogram-d7-708561302.json',
+    'data/samples/games/iq-patterns-d3-824649205.json', 'data/samples/games/iq-patterns-d5-796386003.json', 'data/samples/games/iq-patterns-d7-2982088625.json',
+    'data/samples/games/mini-grid-d6-long-657770045.json', 'data/samples/games/nonogram-d5-long-3198733233.json'];
   const ROOT = '../../../';
   let win = null;
   const log = (line) => { $('#log').textContent = `${line}\n${$('#log').textContent}`.slice(0, 4000); };

@@ -22,6 +22,8 @@ export const LOW_SECS = 60;
 /** A time limit outside the contract's range falls back to this (seconds). */
 export const DEFAULT_LIMIT_S = 480;
 export const NO_HINT_MSG = 'No hints left for this one: you have everything you need.';
+/** A hint that would fill the last square is refused: it would hand over the whole answer. */
+export const LAST_CELL_MSG = 'That’s the last square: it’s yours to find.';
 export const OPTION_LETTERS = 'ABCDEFGHIJKL';
 export const SHAPES = ['circle', 'square', 'triangle'];
 export const COLORS = ['teal', 'rosy', 'moss'];
@@ -231,7 +233,8 @@ export function pickOption(state, i) {
 /* ---------- hints ---------- */
 
 // Applies one hint from the day file. Returns false when it would reveal nothing new (the cell is
-// already right, the options are already out), so it isn't counted and the next one is tried.
+// already right, the options are already out), so it isn't counted and the next one is tried; and
+// 'last' when every other square is already right, so this hint would finish the puzzle for her.
 function applyHint(puzzle, ps, hint) {
   const r = isObj(hint?.reveals) ? hint.reveals : {};
   const { rows, cols } = dims(puzzle);
@@ -239,9 +242,12 @@ function applyHint(puzzle, ps, hint) {
     if (!isInt(r.row, 0, rows - 1) || !isInt(r.col, 0, cols - 1)) return false;
     const i = r.row * cols + r.col;
     if (ps.given[i]) return false;
-    const sol = flatSolution(puzzle)[i];
+    const flat = flatSolution(puzzle);
+    const sol = flat[i];
     const target = ps.format === 'mini-grid' ? (isInt(sol, 1, rows) ? sol : r.value) : sol ? 1 : 2;
     if (!isInt(target, 0, ps.format === 'mini-grid' ? rows : 2) || ps.cells[i] === target) return false;
+    const rightElsewhere = ps.cells.every((v, k) => k === i || (ps.format === 'mini-grid' ? v === flat[k] : (v === 1) === flat[k]));
+    if (rightElsewhere) return 'last';
     ps.cells[i] = target;
     ps.wrong[i] = false;
     return true;
@@ -258,14 +264,23 @@ function applyHint(puzzle, ps, hint) {
   return false;
 }
 
-/** The next unused hint of the current puzzle, applied and counted; its text is the message. None left: NO_HINT_MSG. */
+/**
+ * The next unused hint of the current puzzle, applied and counted; its text is the message. None
+ * left: NO_HINT_MSG. One that would fill the last square: LAST_CELL_MSG, not counted and not used up.
+ */
 export function useHint(state) {
   if (state.status !== 'playing') return '';
   const { puzzle, ps } = cur(state);
   const hints = list(puzzle.hints);
   while (ps && ps.hintNext < hints.length) {
     const hint = hints[ps.hintNext++];
-    if (!applyHint(puzzle, ps, hint)) continue;
+    const applied = applyHint(puzzle, ps, hint);
+    if (applied === 'last') {
+      ps.hintNext--;
+      state.msg = LAST_CELL_MSG;
+      return LAST_CELL_MSG;
+    }
+    if (!applied) continue;
     const text = str(hint.text).trim() || 'Hint applied.';
     ps.hintsUsed++;
     ps.hintTexts.push(text);

@@ -200,6 +200,27 @@ describe('window-html: the nonogram', () => {
   });
 });
 
+describe('window-html: a stuck round', () => {
+  test('while stuck (time’s up or gave up) every square and option reads disabled, as in a finished round', () => {
+    const grid = startRound(MINI4, { now: T0 });
+    giveUp(grid, T0 + s(1));
+    assert.equal(count(gridHtml(roundView(grid, T0 + s(1)).board, 0, 'stuck'), /aria-disabled="true"/g), 16);
+    assert.equal(count(html(grid, T0 + s(1)), /aria-disabled="true"/g), 16, 'windowHtml passes the status itself');
+    const playing = startRound(MINI4, { now: T0 });
+    assert.equal(count(html(playing), /aria-disabled="true"/g), MINI4.puzzles[0].board.givens.flat().filter(Boolean).length, 'while playing only the givens');
+    const nono = startRound(NONO, { now: T0 });
+    giveUp(nono, T0 + s(1));
+    assert.equal(count(nonogramHtml(roundView(nono, T0 + s(1)).board, 0, 'stuck'), /aria-disabled="true"/g), 25);
+    assert.equal(count(html(nono, T0 + s(1)), /aria-disabled="true"/g), 25);
+    assert.equal(count(html(startRound(NONO, { now: T0 })), /aria-disabled="true"/g), 0);
+    const iq = startRound(MATRIX, { now: T0 });
+    giveUp(iq, T0 + s(1));
+    assert.equal(count(optionsHtml(roundView(iq, T0 + s(1)).board, 0, 'stuck'), /aria-disabled="true"/g), 6);
+    assert.equal(count(html(iq, T0 + s(1)), /aria-disabled="true"/g), 6);
+    assert.equal(count(html(startRound(MATRIX, { now: T0 })), /aria-disabled="true"/g), 0);
+  });
+});
+
 describe('window-html: IQ patterns', () => {
   test('the matrix is an image with the pieces in words; the options are radios A to F with aria-checked', () => {
     const st = startRound(MATRIX, { now: T0 });
