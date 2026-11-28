@@ -528,14 +528,14 @@ It also returns the heading for the top stories (`label`): "Today's top 3", "Tod
 
 ### N7 review fixes (after the tester passed every state)
 
-Each has tests. `test/news-page.test.js` is new: it runs `app/news.js` itself in Node (`test/helpers/news-page.js`: a small fake DOM, a fake server, and node:test's mock clock for `Date` and `setTimeout`). Breaking the code on purpose (11 changes, one at a time: no ask in `sync`, no timer, no single flight on either side, no answer order, the sample replacing a real edition, rewriting the status on every render, no hold, no breaking-day check, no focus return) fails at least one test each.
+Each has tests. `test/news-page.test.js` is new: it runs `app/news.js` itself in Node (`test/helpers/news-page.js`: a small fake DOM, a fake server, and node:test's mock clock for `Date` and `setTimeout`). Breaking the code on purpose (11 changes, one at a time) fails at least one test each; after the merge with N5 (below) the same was done again on the merged code.
 
 1. **No false "late" in the morning (was the blocker).** A tab left open overnight used to turn "late" on focus without asking the server, even when the 5:30 edition had landed.
-   - `sync()` asks the server for the edition (and breaking) before it says anything new, whenever `shouldAskServer` is true: the state would change, the edition isn't today's, the last fetch failed, or it's the sample or unreachable. It always reloads breaking.
+   - Coming back to the tab asks the server before the page or the TV says anything new. Before the merge, `sync()` did that itself (`shouldAskServer`). Since the merge, it's N5's one catch-up round: outside the Product Feed it always calls `news.refresh({ xp: false })`, which asks for the edition and breaking story first, then redraws.
    - `render()` also never claims a state the clock alone moved it to. If today's edition became yesterday's at midnight, or early became late at 6:00, since the server last answered, the page keeps the last answered state until the server is asked (`shownStateNow`). This matters because `route()` calls `render()` before `refresh()`: opening the desk at 7:00 with last night's data used to flash, and read out, "late" for a moment.
    - **A timer while `#news` is on screen.** `nextCheckAt(now)` gives the next of midnight and 5:30, 5:35 … 6:30 (Toronto; `CHECK_TIMES`). It is computed from the wall clock, so redraws don't push it back, and it is right on both DST days. The timer wakes at least every 10 minutes to read the wall clock (a sleeping Mac holds timers back), refreshes only once a check time has passed, and stops when Snow leaves the desk; opening it again starts it over.
-   - **One request at a time.** `refresh` and the edition-plus-breaking request (`askServer`) are each `singleFlight`: a second call while one is out gets the same one. Answers carry a number (`answerOrder`), and an answer older than one already used is dropped (`isNewest`).
-2. **"I'll try again when you come back" is now true.** Coming back to the tab (`sync`) retries after a 500, a network failure or junk, and recovers when the desk answers again. Tests cover all three, plus the error text never reaching the page.
+   - **One request at a time.** `refresh` and the edition-plus-breaking request (`askServer`) are each `singleFlight`: a second call while one is out gets the same one (the run gets the options of the call that started it). An answer older than one already used is dropped: since the merge, by N5's `newestAnswer()` in `lib.js` (N7's own `answerOrder` was the same rule and is gone).
+2. **"I'll try again when you come back" is now true.** Coming back to the tab (the catch-up round's `refresh`) retries after a 500, a network failure or junk, and recovers when the desk answers again. Tests cover all three, plus the error text never reaching the page.
 3. **Editions dated in the future.** On the page, only one day ahead counts as today. Further ahead is stale and named by its date ("The 29 November edition").
    - `validateNews(news, { today })` refuses an `edition` more than `MAX_DAYS_AHEAD` (1) day after today in Toronto: `edition: must be the date of the morning it's for, at most a day after today in Toronto (got "2026-12-09"; today is 2026-12-07)`. Without `today` the rule is skipped, so the validator stays a pure function. `checkNewsFile` and `checkNewsDeskFile` pass `today` through.
    - The server always gives it. `createNewsLoader(home, { now })` gets the clock from `createServer` and uses it for live, last-good and `editions/`, so a typo is never served and never becomes last-good.
@@ -550,7 +550,7 @@ Each has tests. `test/news-page.test.js` is new: it runs `app/news.js` itself in
 6. **Nits.**
    - A sample answer after a real edition keeps the real one (`keepEdition`), so the page goes late or stale and never says "first edition" once a real one was seen.
    - "Sample" is the body's `sample: true` only; `editionState` no longer takes `source`.
-   - Breaking is reloaded on every `sync()`, and `isBreakingToday` hides a story whose `at` isn't today in Toronto (banner and `signals()` for the TV).
+   - Breaking is reloaded on every tab return outside the Product Feed (the catch-up round). `isBreakingToday` hides a story whose `at` isn't today in Toronto, on the banner and in `signals()` for the TV.
    - Stale wording: "**No new edition since Thursday.** Wila will let you know when one lands." ("since 19 November", "since 24 November 2025").
    - Focus returns to "Open More stories" after a redraw (`sameControl`).
    - The status panel's focus ring has its radius (24 px, `--radius-md` on a phone).
@@ -558,3 +558,38 @@ Each has tests. `test/news-page.test.js` is new: it runs `app/news.js` itself in
    - Hover tints: the banner's Read link now lightens on hover (`rgba(255,255,255,.32)`; dark text on a darker tint was 4.47 to 4.49, now 7.36 to 7.42). The shelf pill now darkens (`rgba(10,51,35,.3)`; beige on the lighter `.24` white was 3.98 to 4.93, five of twelve readings under 4.5; now 8.74 to 10.70). Both were measured on the late and thin-0 Desks in all three lights at 1440 and 390.
 
 **Worth knowing for N9.** The agent brief could say that `edition` is the date of the morning the edition is for, in Toronto; the validator now refuses one more than a day ahead.
+
+### N7 merged with N5 and N4c (main at ec1f48f)
+
+**Conflicts:** `app/news.js`, `scripts/screens.js`, `test/app.test.js` and these notes. `app/lib.js` didn't conflict (N7 never touched it).
+
+**`news.js`.**
+- *Kept from N5:* the one tab-return path. `app.js`'s catch-up round is the only `visibilitychange` and `focus` listener; news.js adds none (a test checks). Also kept: `store.catchUp` (`freshState`), the 10 s GET timeout (news.js fetches only through `getResponse`, which has it), `newestAnswer()`, `flush`, `missed`, `whenIdle`, `onTooLarge`, N4c's `added()`/`removed()` for reads, and `signals()` being null until the News state has loaded.
+- *Kept from N7:* the render guard (`shownStateNow`), the 5:30 to 6:30 and midnight timer, `singleFlight` on `refresh` and `askServer`, `keepEdition`, the held live region, `todaysBreaking`, and the friendly states.
+- *Dropped from N7:* `sync()`'s own conditional asking (`shouldAskServer`). The round asks anyway: outside the Product Feed it calls `refresh({ xp: false })`, which always fetches the edition and breaking story before it redraws. On the Product Feed it calls `sync()` (the News state only), and the hidden News page says nothing. `sync()` is N5's again. `answerOrder` gave way to `newestAnswer`.
+- `signals()` is `store.canSave ? tvSignals(news, todaysBreaking(), N) : null`, so the TV drops yesterday's breaking story after midnight, like the banner.
+
+**`screens.js`.** N5's `--only=room,feed,news,tv` and N7's `--news-only` and `--news=down|drops` both stay. `--news-only` means "only News, morning light, no reading or TV shots".
+
+**Tests.** `test/news-page.test.js` now comes back to the tab the way the round does (`refresh({ xp: false })` outside the feed, `sync()` on it). The overlapping-answer page test is gone: answers can't overlap through the page any more. The rule behind it is covered by N5's `newestAnswer` tests and a source check. N5's source checks were updated to the merged code, keeping what each guards: the round's single path, newest answers only for the edition and breaking story, the timeout on every GET, and the quiet TV until the state loads. 955 tests. Breaking the merged code on purpose (11 ways, including the TV's `signals()` ignoring the breaking story's day) fails at least one test each.
+
+**Chrome, on the merged code** (test Desks on ports 4436 to 4440; Chrome's tab-switch events sent by hand: blur, hidden, then visible, focus).
+- *A tab left open overnight* (on `#news` at 23:00 on 26 Nov; back at 7:10 on the 27th):
+  - With the new edition on the server, it shows "Friday 27 November", "Today's top 3", and the only state ever drawn is fresh.
+  - Without it, "late" is drawn only after the return's GET.
+  - Each return: one GET each to `/api/news`, `/api/breaking`, `/api/state` and `/api/news/state`.
+- *Requests per tab return:*
+  - Room: one each of the four.
+  - News page: one each of the four.
+  - Product Feed: one each to `/api/state` and `/api/news/state`.
+  - Back in the room: one each of the four.
+  - Ten quick returns in a row (each a leave and a return) made three or four rounds, never more GETs than returns.
+  - No page errors.
+- *The TV.* `screens.js --only=tv` passes its step checks (breaking, then dismissed: glow, no badge; then all three read: quiet). The same flow with real saves on a throwaway Desk:
+  - "News · 3 new · breaking story", then "News · 3 new" after dismissing (and still 2.5 s later).
+  - The banner stays hidden when the page opens again.
+  - "News" after reading all three, still so 2.5 s later and after a reload.
+  - `state.json` holds the three reads and the dismissal.
+  - At 00:10 with the server still sending the 27 Nov breaking story, the TV says "News · 3 new" and the banner is hidden.
+- *Screens:* all ten N7 states re-shot to `docs/screens/n7/`.
+
