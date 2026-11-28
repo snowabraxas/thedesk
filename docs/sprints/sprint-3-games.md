@@ -19,7 +19,7 @@ Update a row the moment its state changes (Not started, In progress, In review, 
 
 | Story | Owner | Status | Note |
 | --- | --- | --- | --- |
-| G-1 Puzzle engine: make and check puzzles in code | Developer, tester | In progress | branch g1-engine |
+| G-1 Puzzle engine: make and check puzzles in code | Developer, tester | Done | Tester passed 600/600 puzzles; merged and live 28 Nov |
 | G-2 Games contract: schemas and validator | Developer, tester | In progress | branch g2-contract (on top of g1-engine) |
 | G-3 Games server routes and the puzzle bank | Developer, tester | In progress | branch g3-routes: progress rules and routes first, the today route after G-2 |
 | G-4 The three game windows | Designer, developer | Not started | Snow approves screenshots |
