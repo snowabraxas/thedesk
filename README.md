@@ -66,6 +66,18 @@ npm run service:uninstall   # remove it (your reads, notes and logs stay in ~/ag
 
 **Working on the code while it runs.** Nothing you change here, on any branch, reaches port 4321 until it's committed to `main` and deployed. Run your own copy next to it with `npm run preview` (http://localhost:3000, its own data) or `PORT=4322 npm run dev` (http://localhost:4322, your real data, so don't save from two tabs at once).
 
+## The Product Feed agent
+
+The edition in the Product Feed desk is written every morning at 6:00 by the `product-feed` agent in OpenClaw. Its brief is `agents/product-feed/AGENTS.md`, its reading list starts from `agents/product-feed/sources.yaml` (the live copy it reads is `~/agent-house/desks/product-feed/sources.yaml`), and the plain-code half of the run is in the same folder:
+
+```
+npm run feed:gather    # read the live reading list and write what's new to ~/agent-house/desks/product-feed/work/candidates.json
+npm run feed:run       # the whole morning run: gather, write the edition (Claude, then the local backup model), validate
+npm run feed:run -- --dry-run   # gather and print the commands it would run, changing nothing else
+```
+
+Runs are logged in `~/agent-house/logs/agent-runs.log` (every desk, start and end) and `~/agent-house/logs/product-feed.log` (details). How the agent was created, permitted and scheduled: `docs/notes/agent-setup.md`.
+
 ## Deploying
 
 The always-on Desk runs from `~/the-desk-live`, a copy of this repo that only ever holds committed `main`. To put the latest `main` live:
