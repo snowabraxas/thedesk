@@ -1,46 +1,57 @@
 #!/usr/bin/env node
-// node scripts/audit.js <baseUrl> [--views=room,feed,news] [--widths=1440,390] [--phases=morning,golden,night]
-//                                  [--tags=360,375,390,430] [--hover] [--json=<file>]
+// node scripts/audit.js <baseUrl> [--views=room,feed,news] [--sizes=1440x900,...] [--phases=morning,golden,night]
+//                                  [--tags=320x700,...] [--step=60] [--hover] [--json=<file>]
 //
-// Design checks on The Desk, in a real browser, for N6 and the tester:
-//   contrast  Every visible text run (text nodes, input values and placeholders, SVG labels) against the
-//             real pixels behind its letters: all text is made transparent and the page shot, then shot
-//             again with every letter in a marker colour; where the two differ (grown by a pixel) is where
-//             the letters are. The text colour (with its alpha and its ancestors' opacity) is laid over
-//             each of those pixels and the worst counts. ("box" in --json is the stricter worst over the
-//             whole line box, gaps between letters included.) House rule: 4.5:1, no large-text exception.
-//   targets   Every control (links, buttons, inputs, summaries, [tabindex]) by what a finger can hit:
-//             points around it are hit-tested with elementFromPoint, and the largest circle that is all
-//             "this control" is measured (so invisible hit areas count, and anything covering it doesn't).
-//             House rule: a 44 px finger fits (a 44 x 44 button does; so does a round 52 px one).
-//   tags      The room on a touch screen (every tag shows): no tag's text covered by another tag, a badge,
-//             the TV's mark or Wila's orb, and none off the screen, at each --tags width.
-//   --hover   Contrast again with each control hovered (laptop widths only).
+// Design checks on The Desk in a real browser, for N6 and the tester. Every check runs at real
+// viewport sizes (a width at or under 760 is a phone: touch, no hover).
 //
-// Like scripts/screens.js: frozen clock (2026-11-27 10:00 Toronto; desk pages shot later in the day for
-// golden and night), reduced motion, saves answered here (the Desk it looks at never changes). Use a test
-// Desk (scripts/screens-home.js), never port 4321. Exits 1 if any check fails.
+//   contrast   Every visible text run (text nodes, input values and placeholders, SVG labels) against the
+//              real pixels behind its letters. The page is scrolled from top to bottom in --step px steps;
+//              at each step the screen is shot with all text transparent, then with every letter in a
+//              marker colour, and where the two differ (grown by a pixel) is where the letters are. The
+//              text colour (with its alpha and its ancestors' opacity) is laid over each of those pixels;
+//              each run keeps its worst value over every step it shows in (so text that passes over a
+//              bright part of the fixed study as the page scrolls is caught). 4.5:1, no large-text exception.
+//   targets    Every control by what a finger can hit: each pixel around it is hit-tested with
+//              elementFromPoint, and the largest circle that is all "this control" is measured (a distance
+//              transform, strict; a control within a pixel of the line is measured again on a 0.5 px grid).
+//              Pass: a 44 px finger fits. Invisible hit areas count; anything covering the control doesn't.
+//   tags       The room on a touch screen, where every tag shows: each tag's letters, hit-tested with the
+//              hotspots live, must land on the tag's own button (not another hotspot, tag, badge, the TV's
+//              mark, Wila, the HUD or Wila's card), inside the painting's clip and the screen. In each state
+//              the TV can show on this Desk (as it loads, banner dismissed, all read), at each --tags size.
+//   neighbours On the same screens (and at 1440): each object's own painted box, and Wila's orb, must
+//              hit-test to that object everywhere: no other hotspot's hit area or tag takes its taps.
+//   --hover    Contrast with each control hovered (widths over 760): the full screen is shot hovered and
+//              each run's box cut out afterwards.
+//
+// Like scripts/screens.js: frozen clock (2026-11-27 10:00 Toronto; desk pages later in the day for golden
+// and night), reduced motion, saves answered here (the Desk it looks at never changes). Use a test Desk
+// (scripts/screens-home.js), never port 4321. Exits 1 if any check fails.
 import path from 'node:path';
 import { writeFile } from 'node:fs/promises';
 import zlib from 'node:zlib';
 import { chromium } from 'playwright-core';
 
-const USAGE = 'Usage: node scripts/audit.js <baseUrl> [--views=room,feed,news] [--widths=1440,390] [--phases=morning,golden,night] [--tags=360,375,390,430] [--hover] [--json=<file>]';
+const USAGE = 'Usage: node scripts/audit.js <baseUrl> [--views=room,feed,news] [--sizes=1440x900,...] [--phases=morning,golden,night] [--tags=320x700,...] [--step=60] [--hover] [--json=<file>]';
 const argv = process.argv.slice(2);
 if (argv.includes('-h') || argv.includes('--help') || !argv.length) { console.log(USAGE); process.exit(argv.length ? 0 : 2); }
 const flag = (name, dflt) => { const f = argv.find(a => a.startsWith(`--${name}=`)); return f ? f.slice(name.length + 3) : dflt; };
 const list = (name, dflt) => flag(name, dflt).split(',').filter(Boolean);
+const size = s => { const [w, h] = s.split('x').map(Number); return { w, h: h || (w <= 760 ? 844 : 900) }; };
 const base = new URL(argv.find(a => !a.startsWith('--')));
 const VIEWS = list('views', 'room,feed,news');
-const WIDTHS = list('widths', '1440,390').map(Number);
+const SIZES = list('sizes', '1440x900,1100x800,900x800,768x1024,390x844,430x740,390x700,375x667,360x740').map(size);
 const PHASES = list('phases', 'morning,golden,night');
-const TAG_WIDTHS = list('tags', '360,375,390,430').map(Number);
+const TAG_SIZES = list('tags', '320x700,360x740,375x667,390x844,430x740,768x1024,820x1180,1024x768,844x390,932x430').map(size);
+const STEP = Number(flag('step', '60'));
 const HOVER = argv.includes('--hover');
 const JSON_OUT = flag('json', '');
 const NOW = new Date('2026-11-27T10:00:00-05:00');
 const PHASE_HOURS = { morning: 0, golden: 6, night: 10.5 };
 const MIN_RATIO = 4.5;
 const MIN_TARGET = 44;
+const isPhone = w => w <= 760;
 
 // ---------- PNG (8-bit RGB or RGBA, no interlace: what Chrome's screenshots are) ----------
 function readPng(buf) {
@@ -72,22 +83,34 @@ function readPng(buf) {
 }
 const lin = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
 const lum = (r, g, b) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
-// Worst contrast of a colour [r,g,b,a] laid over the pixels of the box (in CSS px; scale = device px per
-// CSS px). With a mask (a Uint8Array over the image), only the masked pixels count: the letters and the
-// pixel around them.
-function worstOver(img, box, [r, g, b, a], scale, mask = null) {
-  const x0 = Math.max(0, Math.floor(box.x * scale)), y0 = Math.max(0, Math.floor(box.y * scale));
-  const x1 = Math.min(img.w, Math.ceil((box.x + box.w) * scale)), y1 = Math.min(img.h, Math.ceil((box.y + box.h) * scale));
-  let worst = Infinity, at = null;
+// Worst contrast of a colour [r,g,b,a] over the masked pixels of a box (CSS px = image px here).
+function worstOver(img, box, [r, g, b, a], mask = null) {
+  const x0 = Math.max(0, Math.floor(box.x)), y0 = Math.max(0, Math.floor(box.y));
+  const x1 = Math.min(img.w, Math.ceil(box.x + box.w)), y1 = Math.min(img.h, Math.ceil(box.y + box.h));
+  let worst = Infinity;
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
     if (mask && !mask[y * img.w + x]) continue;
     const o = (y * img.w + x) * 3, br = img.px[o], bg = img.px[o + 1], bb = img.px[o + 2];
-    const tr = r * a + br * (1 - a), tg = g * a + bg * (1 - a), tb = b * a + bb * (1 - a);
-    const L1 = lum(tr, tg, tb), L2 = lum(br, bg, bb);
+    const L1 = lum(r * a + br * (1 - a), g * a + bg * (1 - a), b * a + bb * (1 - a)), L2 = lum(br, bg, bb);
     const ratio = (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05);
-    if (ratio < worst) { worst = ratio; at = [br, bg, bb]; }
+    if (ratio < worst) worst = ratio;
   }
-  return { worst, at };
+  return worst;
+}
+const HIDE_TEXT = `*{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;caret-color:transparent!important;text-decoration-color:transparent!important}
+::placeholder{color:transparent!important}svg text{fill:transparent!important}`;
+// Every letter in one marker colour: where this shot differs from the HIDE_TEXT one is where the letters
+// are. (SVG strokes, such as a label's halo, stay as they are in both.)
+const MARK_TEXT = `*{color:#ff00ff!important;-webkit-text-fill-color:#ff00ff!important;text-shadow:none!important;caret-color:transparent!important;text-decoration-color:transparent!important}
+::placeholder{color:#ff00ff!important;opacity:1!important}svg text{fill:#ff00ff!important}`;
+function glyphMask(a, b) {
+  const n = a.w * a.h, raw = new Uint8Array(n), out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { const o = i * 3; if (Math.max(Math.abs(a.px[o] - b.px[o]), Math.abs(a.px[o + 1] - b.px[o + 1]), Math.abs(a.px[o + 2] - b.px[o + 2])) > 40) raw[i] = 1; }
+  for (let y = 0; y < a.h; y++) for (let x = 0; x < a.w; x++) {
+    if (!raw[y * a.w + x]) continue;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const yy = y + dy, xx = x + dx; if (yy >= 0 && xx >= 0 && yy < a.h && xx < a.w) out[yy * a.w + xx] = 1; }
+  }
+  return out;
 }
 
 // ---------- page helpers ----------
@@ -103,10 +126,11 @@ async function keepDataUntouched(page) {
     return saved.has(pathname) ? route.fulfill({ status: 200, contentType: 'application/json', body: saved.get(pathname) }) : route.continue();
   });
 }
-const contextFor = (browser, w, extra = {}) => browser.newContext({
-  viewport: { width: w, height: w < 761 ? 844 : 900 }, deviceScaleFactor: 1, isMobile: w < 761, hasTouch: w < 761,
-  reducedMotion: 'reduce', locale: 'en-CA', timezoneId: 'America/Toronto', colorScheme: 'dark', ...extra,
+const contextFor = (browser, { w, h }, touch = isPhone(w)) => browser.newContext({
+  viewport: { width: w, height: h }, deviceScaleFactor: 1, isMobile: touch, hasTouch: touch,
+  reducedMotion: 'reduce', locale: 'en-CA', timezoneId: 'America/Toronto', colorScheme: 'dark',
 });
+const frames = page => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
 async function openView(context, view, phase) {
   await context.clock.setFixedTime(new Date(NOW.getTime() + (view === 'room' ? 0 : PHASE_HOURS[phase]) * 3600e3));
   const page = await context.newPage();
@@ -123,14 +147,15 @@ async function openView(context, view, phase) {
     await page.evaluate(h => { location.hash = h; }, `#${view}`);
     await page.locator(view === 'feed' ? '#list .art, #list .empty-state' : '#newsStories .nstory, #newsStories .empty-state').first().waitFor();
   }
+  await page.mouse.move(0, 0);
   await page.evaluate(() => { document.activeElement?.blur?.(); window.scrollTo(0, 0); });
   await page.waitForLoadState('networkidle');
-  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await frames(page);
   return page;
 }
 
-// Every visible text run: its colour (with alpha times its ancestors' opacity) and its boxes (page px).
-const COLLECT_TEXT = () => {
+// Every visible text run on screen now, in viewport px, with a key that stays the same as the page scrolls.
+const COLLECT_TEXT = (root) => {
   const runs = [];
   const opacityOf = el => { let o = 1; for (let e = el; e && e.nodeType === 1; e = e.parentElement) o *= Number(getComputedStyle(e).opacity); return o; };
   const rgba = c => { const m = c.match(/[\d.]+/g).map(Number); return [m[0], m[1], m[2], m.length > 3 ? m[3] : 1]; };
@@ -139,124 +164,109 @@ const COLLECT_TEXT = () => {
       const s = getComputedStyle(e);
       if (s.display === 'none' || s.visibility === 'hidden') return true;
       if (s.clip === 'rect(0px, 0px, 0px, 0px)' || (s.position === 'absolute' && e.offsetWidth <= 1 && e.offsetHeight <= 1)) return true;
-      if (e.parentElement?.tagName === 'DETAILS' && !e.parentElement.open && e.tagName !== 'SUMMARY') return true; // a closed menu
+      if (e.parentElement?.tagName === 'DETAILS' && !e.parentElement.open && e.tagName !== 'SUMMARY') return true;
     }
     return false;
   };
-  // A box cut to what its overflow-clipping ancestors let show (an ellipsis, a scroller).
-  const clipped = (el, r) => {
-    let { left, top, right, bottom } = r;
+  const clipped = (el, r) => { // what the overflow-clipping ancestors (an ellipsis, a scroller, the painting) and the screen let show
+    let left = Math.max(0, r.left), top = Math.max(0, r.top), right = Math.min(innerWidth, r.right), bottom = Math.min(innerHeight, r.bottom);
     for (let e = el; e && e.nodeType === 1 && e !== document.body; e = e.parentElement) {
       const s = getComputedStyle(e);
-      if (s.overflowX !== 'visible' || s.overflowY !== 'visible') {
-        const c = e.getBoundingClientRect();
-        if (s.overflowX !== 'visible') { left = Math.max(left, c.left); right = Math.min(right, c.right); }
-        if (s.overflowY !== 'visible') { top = Math.max(top, c.top); bottom = Math.min(bottom, c.bottom); }
-      }
+      if (s.overflowX === 'visible' && s.overflowY === 'visible') continue;
+      const c = e.getBoundingClientRect();
+      if (s.overflowX !== 'visible') { left = Math.max(left, c.left); right = Math.min(right, c.right); }
+      if (s.overflowY !== 'visible') { top = Math.max(top, c.top); bottom = Math.min(bottom, c.bottom); }
     }
-    return { left, top, width: right - left, height: bottom - top };
+    return { x: left, y: top, w: right - left, h: bottom - top };
   };
   const label = el => { const id = el.id ? `#${el.id}` : ''; const cls = typeof el.className === 'string' && el.className ? `.${el.className.trim().split(/\s+/).slice(0, 2).join('.')}` : ''; return `${el.tagName.toLowerCase()}${id}${cls}`; };
+  let i = 0;
   const push = (el, text, rects, color) => {
+    const key = i++;
     const o = opacityOf(el);
     if (o < 0.05) return;
-    const boxes = [...rects].map(r => clipped(el, r)).filter(r => r.width > 0.5 && r.height > 0.5).map(r => ({ x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }));
+    const boxes = [...rects].map(r => clipped(el, r)).filter(b => b.w > 0.5 && b.h > 0.5);
     if (!boxes.length) return;
     const c = rgba(color);
-    runs.push({ where: `${label(el.parentElement || el)} > ${label(el)}`, text: text.slice(0, 48), color: [c[0], c[1], c[2], c[3] * o], boxes });
+    runs.push({ key, where: `${label(el.parentElement || el)} > ${label(el)}`, text: text.slice(0, 48), color: [c[0], c[1], c[2], c[3] * o], boxes });
   };
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const scope = root ? document.querySelector(root) : document.body;
+  const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     const el = n.parentElement;
-    if (!n.textContent.trim() || !el || hidden(el) || el.closest('script,style,svg')) continue;
+    if (!n.textContent.trim() || !el || el.closest('script,style,svg')) { if (n.textContent.trim()) i++; continue; }
+    if (hidden(el)) { i++; continue; }
     const range = document.createRange(); range.selectNodeContents(n);
     push(el, n.textContent.trim(), range.getClientRects(), getComputedStyle(el).color);
   }
-  for (const t of document.querySelectorAll('svg text')) {
-    if (hidden(t) || !t.textContent.trim()) continue;
+  for (const t of scope.querySelectorAll('svg text')) {
+    if (hidden(t) || !t.textContent.trim()) { i++; continue; }
     push(t, t.textContent.trim(), [t.getBoundingClientRect()], getComputedStyle(t).fill);
   }
-  for (const f of document.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=hidden]), textarea')) {
-    if (hidden(f)) continue;
+  for (const f of scope.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=hidden]), textarea')) {
+    if (hidden(f)) { i++; continue; }
     const s = getComputedStyle(f), r = f.getBoundingClientRect();
     const pad = { l: parseFloat(s.paddingLeft) + parseFloat(s.borderLeftWidth), t: parseFloat(s.paddingTop) + parseFloat(s.borderTopWidth) };
     const box = new DOMRect(r.left + pad.l, r.top + Math.max(pad.t, (r.height - parseFloat(s.fontSize) * 1.3) / 2), Math.min(r.width - 2 * pad.l, 220), parseFloat(s.fontSize) * 1.25);
     if (f.value) push(f, f.value, [box], s.color);
     else if (f.placeholder) { const ps = getComputedStyle(f, '::placeholder'); const c = rgba(ps.color); c[3] *= Number(ps.opacity || 1); push(f, `[placeholder] ${f.placeholder}`, [box], `rgba(${c.join(',')})`); }
+    else i++;
   }
   return runs;
 };
-const HIDE_TEXT = `*{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;caret-color:transparent!important;text-decoration-color:transparent!important}
-::placeholder{color:transparent!important}svg text{fill:transparent!important}`;
-// The same page with every letter in one marker colour: where it differs from the HIDE_TEXT shot is where
-// the letters are. (SVG strokes, such as a label's halo, stay as they are in both.)
-const MARK_TEXT = `*{color:#ff00ff!important;-webkit-text-fill-color:#ff00ff!important;text-shadow:none!important;caret-color:transparent!important;text-decoration-color:transparent!important}
-::placeholder{color:#ff00ff!important;opacity:1!important}svg text{fill:#ff00ff!important}`;
-// Pixels that change between the two shots, grown by one pixel: the letters and what touches them.
-function glyphMask(a, b) {
-  const n = a.w * a.h, raw = new Uint8Array(n), out = new Uint8Array(n);
-  for (let i = 0; i < n; i++) { const o = i * 3; if (Math.max(Math.abs(a.px[o] - b.px[o]), Math.abs(a.px[o + 1] - b.px[o + 1]), Math.abs(a.px[o + 2] - b.px[o + 2])) > 40) raw[i] = 1; }
-  for (let y = 0; y < a.h; y++) for (let x = 0; x < a.w; x++) {
-    if (!raw[y * a.w + x]) continue;
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const yy = y + dy, xx = x + dx; if (yy >= 0 && xx >= 0 && yy < a.h && xx < a.w) out[yy * a.w + xx] = 1; }
-  }
-  return out;
-}
 
-// The whole page as one shot, decoded: the viewport is stretched to the page height (as screens.js does,
-// so the fixed study sits behind every part of it), the runs are collected in that layout, all text is
-// made transparent, and the page is shot.
-async function contrast(page) {
-  const vp = page.viewportSize();
-  const height = await page.evaluate(() => Math.ceil(document.documentElement.scrollHeight));
-  if (height > vp.height) await page.setViewportSize({ width: vp.width, height });
-  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
-  const runs = await page.evaluate(COLLECT_TEXT);
-  const shot = async (css) => {
-    const style = await page.addStyleTag({ content: css });
-    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
-    const img = readPng(await page.screenshot({ fullPage: true, animations: 'disabled' }));
-    await style.evaluate(el => el.remove());
-    return img;
-  };
-  const img = await shot(HIDE_TEXT);
+// The screen shot twice (text hidden, letters marked) and decoded, with the letters' mask.
+async function shotPair(page) {
+  const shot = async css => { const st = await page.addStyleTag({ content: css }); await frames(page); const img = readPng(await page.screenshot({ animations: 'disabled' })); await st.evaluate(el => el.remove()); return img; };
+  const hide = await shot(HIDE_TEXT);
   const marked = await shot(MARK_TEXT);
-  await page.setViewportSize(vp);
-  const mask = marked.w === img.w && marked.h === img.h ? glyphMask(img, marked) : null;
-  return runs.map(run => {
-    let worst = Infinity, at = null, box = Infinity;
-    for (const b of run.boxes) {
-      const g = worstOver(img, b, run.color, 1, mask);
-      const all = worstOver(img, b, run.color, 1);
-      if (all.worst < box) box = all.worst;
-      const r = Number.isFinite(g.worst) ? g : all; // a run whose letters didn't show in the mask: the whole box
-      if (r.worst < worst) ({ worst, at } = r);
-    }
-    return { ...run, worst, box, at };
-  }).filter(r => Number.isFinite(r.worst));
+  return { img: hide, mask: glyphMask(hide, marked) };
 }
 
-// What a finger can hit: around each control, every 2 px is hit-tested, and the largest circle that is all
-// "this control" is measured (a chamfer distance transform). A 44 px finger pad fits when its diameter is
-// 44 or more: a 44 x 44 button passes, and so does a round 52 px one (which holds only a 37 px square).
+// Contrast down the whole page at the real screen size, in steps.
+async function contrast(page) {
+  const { height, inner } = await page.evaluate(() => ({ height: document.documentElement.scrollHeight, inner: innerHeight }));
+  const stops = [];
+  for (let y = 0; y < height - inner; y += STEP) stops.push(y);
+  stops.push(Math.max(0, height - inner));
+  const best = new Map();
+  for (const y of stops) {
+    await page.evaluate(top => window.scrollTo(0, top), y);
+    await frames(page);
+    const runs = await page.evaluate(COLLECT_TEXT, null);
+    const { img, mask } = await shotPair(page);
+    for (const run of runs) {
+      let worst = Infinity;
+      for (const b of run.boxes) {
+        const g = worstOver(img, b, run.color, mask);
+        worst = Math.min(worst, Number.isFinite(g) ? g : worstOver(img, b, run.color)); // letters not in the mask: the whole box
+      }
+      if (!Number.isFinite(worst)) continue;
+      const prev = best.get(run.key);
+      if (!prev || worst < prev.worst) best.set(run.key, { text: run.text, where: run.where, worst, at: y });
+    }
+  }
+  await page.evaluate(() => window.scrollTo(0, 0));
+  return [...best.values()];
+}
+
+// The largest all-"this control" circle around each control. Every pixel around it is hit-tested and a
+// distance transform finds the point farthest from anything else; the circle's diameter is twice that
+// distance less the grid's own step (strict: a band exactly 44 px tall reads 43 on a 1 px grid). A control
+// within a pixel of the line is measured again on a 0.5 px grid, which is exact to a quarter pixel.
 const MEASURE_TARGETS = async (min) => {
   const sel = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [tabindex]:not([tabindex="-1"])';
   const out = [];
   const visible = el => { for (let e = el; e && e.nodeType === 1; e = e.parentElement) { const s = getComputedStyle(e); if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) < 0.01) return false; } const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const name = el => (el.getAttribute('aria-label') || el.textContent || el.placeholder || el.id || el.className || el.tagName).trim().replace(/\s+/g, ' ').slice(0, 40);
-  for (const el of document.querySelectorAll(sel)) {
-    if (!visible(el) || el.closest('[inert]') || el.closest('details:not([open]) > :not(summary)')) continue;
-    el.scrollIntoView({ block: 'center', inline: 'center' });
-    await new Promise(r => requestAnimationFrame(r));
-    const r = el.getBoundingClientRect();
-    const step = 2, pad = 40;
-    const x0 = Math.max(0, r.left - pad), y0 = Math.max(0, r.top - pad), x1 = Math.min(innerWidth - 1, r.right + pad), y1 = Math.min(innerHeight - 1, r.bottom + pad);
+  const measure = (el, r, step) => {
+    const pad = 48; // the most a hit area reaches past its control (a 48 px box around a tiny object)
+    const x0 = Math.max(0, Math.floor(r.left - pad)), y0 = Math.max(0, Math.floor(r.top - pad)), x1 = Math.min(innerWidth - step, Math.ceil(r.right + pad)), y1 = Math.min(innerHeight - step, Math.ceil(r.bottom + pad));
     const cols = Math.floor((x1 - x0) / step) + 1, rows = Math.floor((y1 - y0) / step) + 1;
-    const INF = 1e9, d = new Float64Array(cols * rows);
+    const d = new Float64Array(cols * rows);
     for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
-      const hit = document.elementFromPoint(x0 + i * step, y0 + j * step);
-      const mine = !!hit && (hit === el || el.contains(hit) || (el.labels && [...el.labels].some(l => l.contains(hit))));
-      d[j * cols + i] = mine ? INF : 0;
+      const hit = document.elementFromPoint(x0 + (i + 0.5) * step, y0 + (j + 0.5) * step);
+      d[j * cols + i] = hit && (hit === el || el.contains(hit) || (el.labels && [...el.labels].some(l => l.contains(hit)))) ? 1e9 : 0;
     }
     const a = step, b = step * Math.SQRT2;
     const at = (i, j) => (i < 0 || j < 0 || i >= cols || j >= rows ? 0 : d[j * cols + i]);
@@ -264,141 +274,165 @@ const MEASURE_TARGETS = async (min) => {
     for (let j = rows - 1; j >= 0; j--) for (let i = cols - 1; i >= 0; i--) { const k = j * cols + i; if (d[k]) d[k] = Math.min(d[k], at(i + 1, j) + a, at(i, j + 1) + a, at(i + 1, j + 1) + b, at(i - 1, j + 1) + b); }
     let best = 0;
     for (const v of d) if (v > best) best = v;
-    const diameter = Math.max(0, Math.round(2 * best - step));
-    out.push({ name: name(el), tag: el.tagName.toLowerCase(), box: `${Math.round(r.width)}x${Math.round(r.height)}`, diameter, ok: diameter >= min - step });
+    return Math.max(0, 2 * best - step);
+  };
+  for (const el of document.querySelectorAll(sel)) {
+    if (!visible(el) || el.closest('[inert]') || el.closest('details:not([open]) > :not(summary)')) continue;
+    el.scrollIntoView({ block: 'center', inline: 'center' });
+    await new Promise(r => requestAnimationFrame(r));
+    const r = el.getBoundingClientRect();
+    let diameter = measure(el, r, 1);
+    if (diameter < min && diameter >= min - 1.5) diameter = measure(el, r, 0.5);
+    diameter = Math.round(diameter * 10) / 10;
+    out.push({ name: name(el), box: `${Math.round(r.width)}x${Math.round(r.height)}`, diameter, ok: diameter >= min });
   }
   window.scrollTo(0, 0);
   return out;
 };
 
-// Room tags on a touch screen: text covered by something painted, or off the screen.
+// Room tags on a touch screen, with the hotspots live: whose button each letter lands on.
 const CHECK_TAGS = () => {
-  const style = document.createElement('style');
-  style.textContent = '#hotspots .hs{pointer-events:none!important}#hotspots .hs .tag,#hotspots .hs .badge,#hotspots .hs .bmark{pointer-events:auto!important}';
-  document.head.append(style);
   const out = [];
+  const stage = document.querySelector('#stage').getBoundingClientRect();
+  const owner = el => el && (el.closest('.hs')?.dataset.id || (el.closest('.wila') && 'Wila') || (el.closest('.hud') && 'the HUD') || (el.closest('.dialogue') && "Wila's card") || el.tagName.toLowerCase());
   for (const tag of document.querySelectorAll('#hotspots .hs .tag')) {
+    const own = tag.closest('.hs').dataset.id;
     const range = document.createRange(); range.selectNodeContents(tag);
-    const b = range.getBoundingClientRect();
-    const by = new Set(); let off = 0, total = 0;
-    for (let y = b.top + 2; y < b.bottom - 1; y += 2) for (let x = b.left + 1; x < b.right - 1; x += 2) {
+    const boxes = [...range.getClientRects()].filter(r => r.width > 0);
+    const by = new Map(), under = new Map(); let off = 0, total = 0;
+    for (const b of boxes) for (let y = b.top + 1; y < b.bottom - 1; y += 2) for (let x = b.left + 1; x < b.right - 1; x += 2) {
       total++;
-      if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) { off++; continue; }
-      const el = document.elementFromPoint(x, y);
-      if (el && el !== tag && !tag.contains(el) && el.closest('.tag, .badge, .bmark, .wila')) by.add(el.closest('.hs')?.dataset.id || 'Wila');
+      if (x < Math.max(0, stage.left) || y < Math.max(0, stage.top) || x >= Math.min(innerWidth, stage.right) || y >= Math.min(innerHeight, stage.bottom)) { off++; continue; }
+      const who = owner(document.elementFromPoint(x, y));
+      if (who === 'the HUD' || who === "Wila's card") under.set(who, (under.get(who) || 0) + 1);
+      else if (who !== own) by.set(who, (by.get(who) || 0) + 1);
     }
-    out.push({ id: tag.parentElement.dataset.id, text: tag.innerText.trim(), covered: [...by], off, total });
+    out.push({ id: own, text: tag.innerText.trim(), covered: [...by.entries()].map(([k, n]) => `${k} (${n})`), under: [...under.entries()].map(([k, n]) => `${k} (${n})`), off, total });
   }
-  style.remove();
+  return out;
+};
+// Each object's painted box (and Wila's round orb) must hit-test to that object: no other hotspot's hit
+// area or tag, and not Wila, takes its taps. (A rounded corner landing on the room behind is no one's.)
+// What the HUD or Wila's card covers (the laptop layout lays them over the painting) is listed apart.
+const CHECK_NEIGHBOURS = () => {
+  const out = [];
+  const owner = el => el && (el.closest('.hs')?.dataset.id || (el.closest('.wila') && 'Wila') || (el.closest('.hud') && 'the HUD') || (el.closest('.dialogue') && "Wila's card") || null);
+  const items = [...document.querySelectorAll('#hotspots .hs')].map(el => ({ id: el.dataset.id, r: el.getBoundingClientRect(), round: false }));
+  items.push({ id: 'Wila', r: document.querySelector('.wila').getBoundingClientRect(), round: true });
+  for (const { id, r, round } of items) {
+    const by = new Map(), over = new Map(); let total = 0;
+    const cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2, rad = Math.min(r.width, r.height) / 2;
+    // 1.5 px in from the edge: two objects sharing an edge snap that column of pixels to the later one.
+    for (let y = r.top + 1.5; y < r.bottom - 1.5; y += 2) for (let x = r.left + 1.5; x < r.right - 1.5; x += 2) {
+      if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
+      if (round && (x - cx) ** 2 + (y - cy) ** 2 > (rad - 1) ** 2) continue;
+      total++;
+      const who = owner(document.elementFromPoint(x, y));
+      if (!who || who === id) continue;
+      const map = who === 'the HUD' || who === "Wila's card" ? over : by;
+      map.set(who, (map.get(who) || 0) + 1);
+    }
+    if (by.size || over.size) out.push({ id, total, taken: [...by.entries()].map(([k, n]) => `${k} ${Math.round(100 * n / total)}%`), under: [...over.entries()].map(([k, n]) => `${k} ${Math.round(100 * n / total)}%`) });
+  }
   return out;
 };
 
 // ---------- run ----------
 const failures = [];
-const report = { contrast: [], targets: [], tags: [], hover: [] };
+const report = { contrast: [], targets: [], tags: [], neighbours: [], hover: [] };
+const fail = (msg) => { failures.push(msg); };
 async function run() {
   const browser = await chromium.launch({ channel: 'chrome' });
   try {
-    for (const w of WIDTHS) for (const view of VIEWS) for (const phase of PHASES) {
-      const ctx = await contextFor(browser, w);
+    for (const sz of SIZES) for (const view of VIEWS) for (const phase of PHASES) {
+      const ctx = await contextFor(browser, sz);
       const page = await openView(ctx, view, phase);
-      const where = `${view} ${phase} @${w}`;
+      const where = `${view} ${phase} @${sz.w}x${sz.h}`;
       const runs = await contrast(page);
       const low = runs.filter(r => r.worst < MIN_RATIO).sort((a, b) => a.worst - b.worst);
       const worst = runs.reduce((m, r) => (r.worst < m.worst ? r : m), { worst: Infinity });
-      report.contrast.push({ where, runs: runs.length, worst: worst.worst, worstText: worst.text, worstWhere: worst.where, low: low.map(r => ({ text: r.text, where: r.where, ratio: +r.worst.toFixed(2) })) });
-      console.log(`contrast ${where.padEnd(22)} ${String(runs.length).padStart(4)} runs, worst ${worst.worst.toFixed(2)} "${worst.text}" (${worst.where})${low.length ? `  ${low.length} UNDER ${MIN_RATIO}` : ''}`);
-      for (const r of low.slice(0, 8)) { console.log(`    ${r.worst.toFixed(2)}  "${r.text}"  ${r.where}`); failures.push(`contrast ${where}: ${r.worst.toFixed(2)} "${r.text}"`); }
+      report.contrast.push({ where, runs: runs.length, worst: +worst.worst.toFixed(2), worstText: worst.text, worstWhere: worst.where, low: low.map(r => ({ text: r.text, where: r.where, ratio: +r.worst.toFixed(2), scrolledTo: r.at })) });
+      console.log(`contrast ${where.padEnd(30)} ${String(runs.length).padStart(4)} runs, worst ${worst.worst.toFixed(2)} "${worst.text}"${low.length ? `  ${low.length} UNDER ${MIN_RATIO}` : ''}`);
+      for (const r of low.slice(0, 8)) { console.log(`    ${r.worst.toFixed(2)}  "${r.text}"  ${r.where} (scrolled to ${r.at})`); fail(`contrast ${where}: ${r.worst.toFixed(2)} "${r.text}"`); }
       if (phase === PHASES[0]) {
         const t = await page.evaluate(MEASURE_TARGETS, MIN_TARGET);
         const small = t.filter(x => !x.ok);
-        report.targets.push({ where: `${view} @${w}`, total: t.length, small });
-        console.log(`targets  ${`${view} @${w}`.padEnd(22)} ${t.length} controls, ${small.length} where a ${MIN_TARGET}px finger doesn't fit${small.length ? ': ' + small.map(x => `${x.name} (${x.diameter})`).join(', ') : ''}`);
-        for (const x of small) failures.push(`target ${view} @${w}: "${x.name}" fits a ${x.diameter}px circle`);
+        report.targets.push({ where: `${view} @${sz.w}x${sz.h}`, total: t.length, small });
+        console.log(`targets  ${`${view} @${sz.w}x${sz.h}`.padEnd(30)} ${t.length} controls, ${small.length} where a ${MIN_TARGET}px finger doesn't fit${small.length ? ': ' + small.map(x => `${x.name} (${x.diameter})`).join(', ') : ''}`);
+        for (const x of small) fail(`target ${view} @${sz.w}x${sz.h}: "${x.name}" fits a ${x.diameter}px circle`);
       }
-      if (HOVER && w > 760) {
-        const items = await page.evaluate(() => [...document.querySelectorAll('a[href], button, summary')].filter(el => { const r = el.getBoundingClientRect(); return r.width && r.height && el.textContent.trim() && getComputedStyle(el).visibility !== 'hidden'; }).map((el, i) => { el.dataset.auditHover = i; return i; }));
-        for (const i of items) {
+      if (HOVER && !isPhone(sz.w)) {
+        const n = await page.evaluate(() => [...document.querySelectorAll('a[href], button, summary')].filter(el => { const r = el.getBoundingClientRect(); return r.width && r.height && el.textContent.trim() && getComputedStyle(el).visibility !== 'hidden' && !el.closest('details:not([open]) > :not(summary)'); }).map((el, i) => { el.dataset.auditHover = i; return i; }).length);
+        for (let i = 0; i < n; i++) {
           const loc = page.locator(`[data-audit-hover="${i}"]`);
           try { await loc.scrollIntoViewIfNeeded({ timeout: 2000 }); await loc.hover({ timeout: 2000 }); } catch { continue; }
-          await page.evaluate(() => new Promise(r => requestAnimationFrame(r)));
-          const runs = await page.evaluate((idx) => {
-            const el = document.querySelector(`[data-audit-hover="${idx}"]`);
-            const out = [];
-            const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-            for (let n = w.nextNode(); n; n = w.nextNode()) {
-              if (!n.textContent.trim()) continue;
-              const p = n.parentElement, s = getComputedStyle(p);
-              if (s.visibility === 'hidden' || s.display === 'none' || p.closest('.sr')) continue;
-              const m = s.color.match(/[\d.]+/g).map(Number);
-              const range = document.createRange(); range.selectNodeContents(n);
-              let { left, top, right, bottom } = range.getBoundingClientRect();
-              for (let e = p; e && e !== document.body; e = e.parentElement) { // what an ellipsis or a scroller lets show
-                const cs = getComputedStyle(e); if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
-                const c = e.getBoundingClientRect();
-                if (cs.overflowX !== 'visible') { left = Math.max(left, c.left); right = Math.min(right, c.right); }
-                if (cs.overflowY !== 'visible') { top = Math.max(top, c.top); bottom = Math.min(bottom, c.bottom); }
-              }
-              const r = { left, top, width: right - left, height: bottom - top };
-              if (r.width < 1 || r.height < 1) continue;
-              out.push({ text: n.textContent.trim().slice(0, 40), color: [m[0], m[1], m[2], m.length > 3 ? m[3] : 1], box: { x: r.left, y: r.top, w: r.width, h: r.height } });
-            }
-            return out;
-          }, i);
+          await frames(page);
+          const runs = (await page.evaluate(COLLECT_TEXT, `[data-audit-hover="${i}"]`)).filter(r => !r.where.includes('.sr'));
           if (!runs.length) continue;
-          const style = await page.addStyleTag({ content: HIDE_TEXT });
-          const clip = runs.reduce((a, r) => ({ x: Math.min(a.x, r.box.x), y: Math.min(a.y, r.box.y), r: Math.max(a.r, r.box.x + r.box.w), b: Math.max(a.b, r.box.y + r.box.h) }), { x: Infinity, y: Infinity, r: 0, b: 0 });
-          const box = { x: Math.max(0, Math.floor(clip.x)), y: Math.max(0, Math.floor(clip.y)), width: Math.ceil(clip.r - clip.x) + 1, height: Math.ceil(clip.b - clip.y) + 1 };
-          let img = null;
-          try { img = readPng(await page.screenshot({ clip: box, animations: 'disabled' })); } catch { /* off screen */ }
-          await style.evaluate(el => el.remove());
-          if (!img) continue;
+          const { img, mask } = await shotPair(page);
           for (const r of runs) {
-            const res = worstOver(img, { x: r.box.x - box.x, y: r.box.y - box.y, w: r.box.w, h: r.box.h }, r.color, 1);
-            if (res.worst < MIN_RATIO) { report.hover.push({ where, text: r.text, ratio: +res.worst.toFixed(2) }); failures.push(`hover ${where}: ${res.worst.toFixed(2)} "${r.text}"`); console.log(`hover    ${where.padEnd(22)} ${res.worst.toFixed(2)} "${r.text}"`); }
+            let w = Infinity;
+            for (const b of r.boxes) { const g = worstOver(img, b, r.color, mask); w = Math.min(w, Number.isFinite(g) ? g : worstOver(img, b, r.color)); }
+            if (w < MIN_RATIO) { report.hover.push({ where, text: r.text, ratio: +w.toFixed(2) }); fail(`hover ${where}: ${w.toFixed(2)} "${r.text}"`); console.log(`hover    ${where.padEnd(30)} ${w.toFixed(2)} "${r.text}"`); }
           }
         }
         await page.mouse.move(0, 0);
       }
       await ctx.close();
     }
-    // Room tags in each state the TV can show on this Desk: as it loads, then with the banner dismissed
-    // on the News page, then with the top stories read (each step through the TV and Back, as Snow would).
-    if (VIEWS.includes('room')) for (const w of TAG_WIDTHS) {
-      const ctx = await contextFor(browser, w, { isMobile: true, hasTouch: true, viewport: { width: w, height: 844 } });
-      const page = await openView(ctx, 'room', 'morning');
-      const tvState = () => page.evaluate(() => { const b = document.querySelector('.hs.tv'); return b ? `${b.classList.contains('tv-on') ? 'unread' : 'quiet'}${b.classList.contains('tv-breaking') ? '+breaking' : ''}` : 'no TV'; });
-      const check = async () => {
-        const state = await tvState();
-        const tags = await page.evaluate(CHECK_TAGS);
-        const bad = tags.filter(t => t.covered.length || t.off);
-        report.tags.push({ width: w, state, bad });
-        console.log(`tags     room @${w} ${state}`.padEnd(40) + (bad.length ? bad.map(t => `${t.id}${t.covered.length ? ` under ${t.covered.join('+')}` : ''}${t.off ? ` ${t.off}/${t.total} off screen` : ''}`).join('; ') : 'no tag text covered or off screen'));
-        for (const t of bad) failures.push(`tags @${w} ${state}: ${t.id}${t.covered.length ? ` under ${t.covered.join('+')}` : ''}${t.off ? ' off screen' : ''}`);
-      };
-      const viaNews = async (act) => {
-        await page.locator('#hotspots .hs.tv').click();
-        await page.locator('#newsStories .nstory, #newsStories .empty-state').first().waitFor();
-        await act();
-        await page.locator('#newsRail .rb.back').click();
-        await page.locator('#room').waitFor();
-        await page.waitForFunction(() => !document.querySelector('#frame').classList.contains('zoom'));
-        await page.evaluate(() => window.scrollTo(0, 0));
-        await page.waitForLoadState('networkidle');
-      };
-      await check();
-      if (await page.locator('#hotspots .hs.tv').count()) {
-        await viaNews(async () => { if (await page.locator('#newsDismiss').isVisible()) await page.click('#newsDismiss'); });
+
+    // Room tags and neighbours on touch screens, in each state the TV can show; neighbours at 1440 too.
+    if (VIEWS.includes('room')) {
+      for (const sz of TAG_SIZES) {
+        const ctx = await contextFor(browser, sz, true);
+        const page = await openView(ctx, 'room', 'morning');
+        const tvState = () => page.evaluate(() => { const b = document.querySelector('.hs.tv'); return b ? `${b.classList.contains('tv-on') ? 'unread' : 'quiet'}${b.classList.contains('tv-breaking') ? '+breaking' : ''}` : 'no TV'; });
+        const check = async () => {
+          await page.evaluate(() => window.scrollTo(0, 0)); await frames(page);
+          const state = await tvState();
+          const tagsAll = await page.evaluate(CHECK_TAGS);
+          const tags = tagsAll.filter(t => t.covered.length || t.off);
+          const tagsUnder = tagsAll.filter(t => t.under.length);
+          const all = await page.evaluate(CHECK_NEIGHBOURS);
+          const nb = all.filter(n => n.taken.length), under = all.filter(n => n.under.length);
+          report.tags.push({ size: `${sz.w}x${sz.h}`, state, bad: tags, underOverlays: tagsUnder.map(t => t.id) });
+          report.neighbours.push({ size: `${sz.w}x${sz.h}`, state, bad: nb, underOverlays: under });
+          const at = `@${sz.w}x${sz.h} ${state}`;
+          console.log(`tags     room ${at}`.padEnd(46) + (tags.length ? tags.map(t => `${t.id}${t.covered.length ? ` under ${t.covered.join('+')}` : ''}${t.off ? ` ${t.off}/${t.total} clipped` : ''}`).join('; ') : 'every letter lands on its own button, inside the painting') + (tagsUnder.length ? `   (under the HUD or Wila's card: ${tagsUnder.map(t => t.id).join(', ')})` : ''));
+          console.log(`neighbrs room ${at}`.padEnd(46) + (nb.length ? nb.map(n => `${n.id}: ${n.taken.join(', ')}`).join('; ') : 'every painted box is its own') + (under.length ? `   (under the HUD or Wila's card: ${under.map(n => `${n.id} ${n.under.join('+')}`).join(', ')})` : ''));
+          for (const t of tags) fail(`tags ${at}: ${t.id}${t.covered.length ? ` under ${t.covered.join('+')}` : ''}${t.off ? ' clipped' : ''}`);
+          for (const n of nb) fail(`neighbours ${at}: ${n.id} taken by ${n.taken.join(', ')}`);
+        };
+        const viaNews = async (act) => {
+          await page.locator('#hotspots .hs.tv').click();
+          await page.locator('#newsStories .nstory, #newsStories .empty-state').first().waitFor();
+          await act();
+          await page.locator('#newsRail .rb.back').click();
+          await page.locator('#room').waitFor();
+          await page.waitForFunction(() => !document.querySelector('#frame').classList.contains('zoom'));
+          await page.waitForLoadState('networkidle');
+        };
         await check();
-        await viaNews(async () => {
-          for (let i = 0; i < 3; i++) {
-            const b = page.locator(`#newsStories [data-read="t${i}"]`);
-            if ((await b.count()) && (await b.getAttribute('aria-pressed')) !== 'true') { await b.click(); await page.locator(`#newsStories [data-read="t${i}"][aria-pressed="true"]`).waitFor(); }
-          }
-        });
-        await page.waitForFunction(() => !document.querySelector('#toast.on'), null, { timeout: 10000 }).catch(() => {});
-        await check();
+        if (await page.locator('#hotspots .hs.tv').count()) {
+          await viaNews(async () => { if (await page.locator('#newsDismiss').isVisible()) await page.click('#newsDismiss'); });
+          await check();
+          await viaNews(async () => {
+            for (let i = 0; i < 3; i++) {
+              const b = page.locator(`#newsStories [data-read="t${i}"]`);
+              if ((await b.count()) && (await b.getAttribute('aria-pressed')) !== 'true') { await b.click(); await page.locator(`#newsStories [data-read="t${i}"][aria-pressed="true"]`).waitFor(); }
+            }
+          });
+          await page.waitForFunction(() => !document.querySelector('#toast.on'), null, { timeout: 10000 }).catch(() => {});
+          await check();
+        }
+        await ctx.close();
       }
+      const ctx = await contextFor(browser, { w: 1440, h: 900 }, false);
+      const page = await openView(ctx, 'room', 'morning');
+      const nb = (await page.evaluate(CHECK_NEIGHBOURS)).filter(n => n.taken.length);
+      report.neighbours.push({ size: '1440x900', state: 'mouse', bad: nb });
+      console.log(`neighbrs room @1440x900 (mouse)`.padEnd(46) + (nb.length ? nb.map(n => `${n.id}: ${n.taken.join(', ')}`).join('; ') : 'every painted box is its own'));
+      for (const n of nb) fail(`neighbours @1440: ${n.id} taken by ${n.taken.join(', ')}`);
       await ctx.close();
     }
   } finally {

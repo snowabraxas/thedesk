@@ -338,6 +338,7 @@ describe('app/style.css', () => {
 describe('N6: polish at 390 px and contrast', () => {
   const css = () => read('style.css');
   const touch = () => mediaBlock(css(), '(hover:none)');
+  const phoneTouch = () => mediaBlock(css(), '(hover:none) and (max-width:720px)');
   const phone = () => mediaBlock(css(), '(max-width:720px)');
 
   test('room tags on a touch screen are part of their own button and sit above every hotspot', () => {
@@ -351,20 +352,25 @@ describe('N6: polish at 390 px and contrast', () => {
     const objects = [...js.matchAll(/\{ id: '(\w+)', name: '([^']+)'(?:, short: '([^']+)')?/g)].map(([, id, name, short]) => ({ id, name, short }));
     assert.equal(objects.length, 11);
     const shorts = objects.filter((o) => o.short);
-    assert.deepEqual(shorts.map((o) => o.id).sort(), ['astro', 'books', 'workout']);
-    for (const o of shorts) assert.ok(o.name.startsWith(o.short), `${o.short} starts ${o.name}`);
+    assert.deepEqual(shorts.map((o) => o.id).sort(), ['astro', 'workout']);
+    // Whole words: what a voice-control user reads on the tag is the start of the name.
+    for (const o of shorts) assert.ok(o.name.startsWith(`${o.short} `), `${o.short} is the first word of ${o.name}`);
     assert.match(js, /const short = isTv \? tv\.short : locked \? `\$\{o\.short \|\| o\.name\} · level \$\{o\.lock\}` : /);
   });
 
-  test('on a touch screen every hotspot has an invisible hit area of at least 48 x 48 around its object', () => {
-    const before = rulesFor(touch(), '.hs::before').join(';');
+  test('on a phone every hotspot has an invisible hit area of at least 48 x 48 around its object', () => {
+    const before = rulesFor(phoneTouch(), '.hs::before').join(';');
     assert.match(before, /content:""/);
     for (const side of ['left', 'right', 'top', 'bottom']) assert.match(before, new RegExp(`${side}:min\\(0px,calc\\(50% - 24px\\)\\)`), side);
     // The TV and Language share an edge: their boxes grow away from each other.
-    assert.match(rulesFor(touch(), '.hs.tv::before').join(';'), /left:min\(0px,calc\(100% - 48px\)\);right:0/);
-    assert.match(rulesFor(touch(), '.hs[data-id=lang]::before').join(';'), /left:0;right:min\(0px,calc\(100% - 48px\)\)/);
-    const wila = rulesFor(touch(), '.wila::before').join(';');
-    assert.ok(parseFloat(wila.match(/width:(\d+)px/)[1]) >= 44 && parseFloat(wila.match(/height:(\d+)px/)[1]) >= 44, "Wila's orb");
+    assert.match(rulesFor(phoneTouch(), '.hs.tv::before').join(';'), /left:min\(0px,calc\(100% - 48px\)\);right:0/);
+    assert.match(rulesFor(phoneTouch(), '.hs[data-id=lang]::before').join(';'), /left:0;right:min\(0px,calc\(100% - 48px\)\)/);
+    assert.equal(rulesFor(touch(), '.hs::before').length, 0, 'no hit areas on wider touch screens, where the objects are big enough');
+    const wila = rulesFor(phoneTouch(), '.wila::before').join(';');
+    // At most 46 px wide, capped at the gap between Astrology and the Scheduler (14% of the painting, 411.8% of the orb).
+    assert.match(wila, /width:min\(46px,411\.8%\)/);
+    assert.match(wila, /right:-188\.2%/, "its right edge at the Scheduler's left (72% - 62.2% of the painting)");
+    assert.ok(parseFloat(wila.match(/height:(\d+)px/)[1]) >= 44, "Wila's orb");
   });
 
   test("on a phone every desk is also a 44px+ row under Wila, doing what its object does", () => {
@@ -378,8 +384,41 @@ describe('N6: polish at 390 px and contrast', () => {
     // One handler for a hotspot and its row.
     assert.match(js, /\$\('#hotspots'\)\.addEventListener\('click', e => \{ const b = e\.target\.closest\('\.hs'\); if \(b\) pressObject\(b\.dataset\.id\); \}\);/);
     assert.match(js, /\$\('#deskList'\)\.addEventListener\('click', e => \{ const b = e\.target\.closest\('\.dl'\); if \(b\) pressObject\(b\.dataset\.id\); \}\);/);
-    assert.match(js, /row\.setAttribute\('aria-label', `\$\{o\.name\} · \$\{state\}`\);/, "a row's name says what the object's tag says");
+    assert.match(js, /row\.setAttribute\('aria-label', state \? `\$\{o\.name\} · \$\{state\}` : o\.name\);/, "a row's name says what the object's tag says");
     assert.match(js, /buildHotspots\(\);\s*buildDeskList\(\);/);
+  });
+
+  test("no two objects' painted boxes overlap, so no object can take another's taps", () => {
+    const js = read('app.js');
+    const boxes = [...js.matchAll(/\{ id: '(\w+)', name: '[^']+'(?:, short: '[^']+')?, l: ([\d.]+), t: ([\d.]+), w: ([\d.]+), h: ([\d.]+)/g)]
+      .map(([, id, l, t, w, h]) => ({ id, l: +l, t: +t, r: +l + +w, b: +t + +h }));
+    assert.equal(boxes.length, 11);
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i], b = boxes[j];
+      const overlap = Math.min(a.r, b.r) - Math.max(a.l, b.l) > 1e-9 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 1e-9;
+      assert.ok(!overlap, `${a.id} and ${b.id} overlap`);
+    }
+  });
+
+  test("the laptop's badge lets taps through, and the HUD and Wila's card sit above every tag", () => {
+    assert.match(rulesFor(css(), '.hs .badge').join(';'), /pointer-events:none/);
+    const tagZ = Number(rulesFor(touch(), '.hs .tag').join(';').match(/z-index:(\d+)/)[1]);
+    for (const s of ['.hud', '.dialogue']) {
+      const z = Number((rulesFor(css(), s).join(';').match(/z-index:(\d+)/) || [])[1]);
+      assert.ok(z > tagZ, `${s} z-index ${z} is above the tags' ${tagZ}`);
+    }
+  });
+
+  test('the bookshelf keeps its full name on a phone, as a spine label down the shelf', () => {
+    assert.doesNotMatch(read('app.js'), /id: 'books', name: 'Bookstore', short:/);
+    assert.match(rulesFor(phoneTouch(), '.hs[data-id=books] .tag').join(';'), /writing-mode:vertical-rl/);
+  });
+
+  test('a desk row says "All read" only when an edition loaded and every story is read', () => {
+    const js = read('app.js');
+    assert.match(js, /const total = isFeed \? feed\.articles\.length : isTv \? \(signals \? signals\.total : -1\) : 0;/);
+    assert.match(js, /total > 0 \? 'All read' : total < 0 \|\| \(isFeed && !total\) \? 'Not ready yet' : ''/);
+    assert.match(js, /row\.classList\.toggle\('new', !!o\.go && !!fresh\);/, 'coming-soon rows never flip');
   });
 
   test('focus rings are outline only, house-wide: no :focus rule paints a box-shadow', () => {
@@ -489,7 +528,7 @@ describe('app/app.js', () => {
   test('the TV shows the News state: glow, mark and a tag that is also its name', () => {
     const js = read('app.js');
     assert.match(js, /import \{ createRefresher, readSignals, tvLook \} from '\.\/tv-lib\.js';/);
-    assert.match(js, /const tv = tvLook\(readSignals\(news\.signals\)\);/);
+    assert.match(js, /const signals = readSignals\(news\.signals\);\s*const tv = tvLook\(signals\);/);
     assert.match(js, /b\.classList\.toggle\('tv-on', isTv && tv\.on\);/);
     assert.match(js, /b\.classList\.toggle\('tv-breaking', isTv && tv\.breaking\);/);
     // The laptop's "new" glow breathes; the TV has its own, so it never gets a second pulse.
