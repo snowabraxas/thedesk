@@ -6,9 +6,11 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 import { REPO_ROOT } from '../server/config.js';
 import { isHttpsLink } from '../server/schema-common.js';
+import { checkState } from '../server/state-store.js';
 import {
-  articlesFor, autoPhase, awardText, blank, createStateClient, dayKey, esc, fmtDate, fmtDay, freshBadges, level, mentorLine,
-  markArticleRead, mergeFeedState, moon, normalizeState, readArticle, readsThisWeek, safeUrl, streak, sunTimes, themeScores, toggleArticleRead, wilaLine,
+  articlesFor, autoPhase, awardText, blank, createStateClient, feedOps, dayKey, esc, fmtDate, fmtDay, freshBadges, level, mentorLine,
+  markArticleRead, mergeFeedState, moon, newestAnswer, normalizeState, readArticle, readsThisWeek, safeUrl, streak, sunTimes, themeScores, toggleArticleRead, wilaLine,
+  MAX_FOLDERS, MAX_NOTES, isItemId, own, stableId,
 } from '../app/lib.js';
 
 const MIN = 60e3;
@@ -246,6 +248,138 @@ describe('state and progress', () => {
     assert.equal(Object.getPrototypeOf(S), Object.prototype);
   });
 
+  test('normalizeState mends what the server would refuse in its permanent keys, so saving never gets stuck', () => {
+    const now = Date.parse('2026-11-27T15:00:00Z');
+    const S = normalizeState({
+      read: { a1: 1 },
+      awarded: { a1: 'yesterday', a2: 5, ['x'.repeat(201)]: 1 },
+      badges: { curator: true, 'first-read': 7 },
+      days: ['2026-11-26', 'monday', '2026-02-30', '2026-12-25', '2026-11-28'],
+      xp: -4,
+    }, now);
+    assert.deepEqual(S.awarded, { a1: now, a2: 5 });
+    assert.deepEqual(S.badges, { curator: now, 'first-read': 7 });
+    assert.deepEqual(S.days, ['2026-11-26', '2026-11-28']);
+    assert.equal(S.xp, 0);
+    assert.equal(checkState(S, 'product-feed', { now: () => now }).ok, true, 'the server accepts it');
+  });
+
+  test('normalizeState keeps ISO times with a zone, reads a zoneless one as UTC, and gives old notes and folders an id', () => {
+    const now = Date.parse('2026-11-27T15:00:00Z');
+    const S = normalizeState({
+      badges: { a: '2026-11-27T10:00:00-05:00', b: '2026-11-27T10:00:00', c: 'soon' },
+      notes: [{ text: 'no id' }, { id: 'n1', text: 'one' }, { id: 'n1', text: 'same id' }, null],
+      folders: [{ name: 'no id' }],
+    }, now);
+    assert.deepEqual(S.badges, { a: '2026-11-27T10:00:00-05:00', b: '2026-11-27T10:00:00Z', c: now });
+    assert.equal(S.notes.length, 3, 'every note kept');
+    assert.equal(new Set(S.notes.map((n) => n.id)).size, 3, 'each with its own id');
+    assert.equal(S.notes[1].id, 'n1');
+    assert.ok(S.folders[0].id);
+    assert.equal(checkState(S, 'product-feed', { now: () => now }).ok, true);
+  });
+
+  describe('ids from an agent, and caps (closing check)', () => {
+    const PROTO_NAMES = [...Object.getOwnPropertyNames(Object.prototype), 'prototype'];
+    const recorder = () => {
+      const calls = [];
+      return { calls, store: { added: (k, id) => calls.push(['add', k, id]), removed: (k, id) => calls.push(['remove', k, id]), restored: (k, id) => calls.push(['restore', k, id]) } };
+    };
+
+    test('feedOps.read lists nothing for an id the server would refuse, or when nothing changed', () => {
+      const { calls, store } = recorder();
+      feedOps.read(store, '__proto__', false, false);
+      feedOps.read(store, 'x'.repeat(201), true, false);
+      feedOps.read(store, 'a1', true, true); // was read, still read
+      feedOps.read(store, 'a1', false, false);
+      assert.deepEqual(calls, []);
+      feedOps.read(store, 'a1', true, false);
+      feedOps.read(store, 'constructor', false, true);
+      assert.deepEqual(calls, [['add', 'read', 'a1'], ['remove', 'read', 'constructor']]);
+      assert.deepEqual(toggleArticleRead(blank(), '__proto__'), { read: false, award: false }, 'and the read itself changes nothing');
+    });
+
+    test('every Object.prototype name works as an article id: saved, read, shelves, scores and Wila\'s line', () => {
+      for (const name of PROTO_NAMES.filter((n) => n !== '__proto__')) {
+        const { calls, store } = recorder();
+        const S = blank();
+        feedOps.addFolder(S, store, { id: 'f1', name: 'F' });
+        assert.equal(feedOps.setSaved(S, store, name, 'f1', true), 1, name);
+        assert.equal(feedOps.setSaved(S, store, name, 'f1', true), 1, `${name}: no change`);
+        assert.deepEqual(calls.filter((c) => c[1] === 'saved'), [['add', 'saved', [name, 'f1']]], name);
+        assert.equal(toggleArticleRead(S, name).read, true, name);
+        const feed = { themes: [{ id: 't', name: 'T' }], articles: [{ id: name, themes: ['t'], source: 'S' }, { id: 'other', themes: ['t'] }] };
+        assert.deepEqual(articlesFor(feed, S, 'saved').map((a) => a.id), [name], name);
+        assert.deepEqual(articlesFor(feed, S, 'f:f1').map((a) => a.id), [name], name);
+        assert.deepEqual(articlesFor(feed, S, 'unread').map((a) => a.id), ['other'], name);
+        assert.equal(themeScores(feed, S)[0].reads, 1, name);
+        assert.equal(mentorLine(feed, S), 'One pick to read, on T.', name);
+        const fresh = blank();
+        assert.equal(own(fresh.read, name), undefined, `${name} is not inherited`);
+        assert.deepEqual(articlesFor(feed, fresh, 'saved'), [], `${name}: nothing saved on a fresh state`);
+        const undo = feedOps.deleteFolder(S, store, 'f1');
+        assert.deepEqual(undo.pairs, [[name, 'f1']], name);
+      }
+      const { calls, store } = recorder();
+      assert.equal(feedOps.setSaved(blank(), store, '__proto__', 'f1', true), 0);
+      assert.deepEqual(calls, [], '__proto__ is never listed or set');
+    });
+
+    test('normalizeState drops __proto__ keys from reads and saved items', () => {
+      const S = normalizeState(JSON.parse('{"read": {"__proto__": 1, "a1": 2}, "saved": {"__proto__": ["f1"], "a2": ["f1", 7]}}'));
+      assert.deepEqual(Object.keys(S.read), ['a1']);
+      assert.deepEqual(S.saved, { a2: ['f1'] });
+      assert.equal(Object.getPrototypeOf(S.read), Object.prototype);
+    });
+
+    test('notes and folders stop at their caps (the page says so); Undo is listed as a restore, only when it changed', () => {
+      const { calls, store } = recorder();
+      const S = blank();
+      S.folders = Array.from({ length: MAX_FOLDERS }, (_, i) => ({ id: `f${i}`, name: 'x' }));
+      S.notes = Array.from({ length: MAX_NOTES }, (_, i) => ({ id: `n${i}` }));
+      assert.equal(feedOps.addFolder(S, store, { id: 'new', name: 'N' }), null);
+      assert.equal(feedOps.addNote(S, store, { id: 'new', a: 'a1', text: 'x', ts: 1 }), null);
+      assert.deepEqual(calls, []);
+      assert.equal(feedOps.renameFolder(S, store, 'f0', 'x'), false, 'the same name is no change');
+      const gone = feedOps.deleteNote(S, store, 'n0');
+      feedOps.restoreNote(S, store, gone);
+      feedOps.restoreNote(S, store, gone); // already back: nothing to list
+      assert.deepEqual(calls, [['remove', 'notes', 'n0'], ['restore', 'notes', 'n0']]);
+      assert.equal(isItemId('__proto__'), false);
+    });
+
+    test('an old note or folder without an id gets the same stable id in every tab', () => {
+      const raw = { notes: [{ a: 'a1', ts: 1, text: 'x' }], folders: [{ name: 'Evals' }] };
+      const one = normalizeState(structuredClone(raw));
+      const two = normalizeState(structuredClone(raw));
+      assert.equal(one.notes[0].id, stableId('n', 'a1|1|x'));
+      assert.equal(one.notes[0].id, two.notes[0].id);
+      assert.equal(one.folders[0].id, two.folders[0].id);
+    });
+  });
+
+  test('feedOps change the state and list each change for the server', () => {
+    const calls = [];
+    const store = { added: (k, id) => calls.push(['add', k, id]), removed: (k, id) => calls.push(['remove', k, id]), restored: (k, id) => calls.push(['restore', k, id]) };
+    const S = blank();
+    feedOps.addFolder(S, store, { id: 'f1', name: 'Evals' });
+    feedOps.setSaved(S, store, 'a1', 'f1', true);
+    feedOps.renameFolder(S, store, 'f1', 'Evals reading');
+    feedOps.addNote(S, store, { id: 'n1', a: 'a1', text: 'x', ts: 1 });
+    const gone = feedOps.deleteNote(S, store, 'n1');
+    feedOps.restoreNote(S, store, gone);
+    const undo = feedOps.deleteFolder(S, store, 'f1');
+    assert.deepEqual([S.folders, S.saved], [[], {}]);
+    feedOps.restoreFolder(S, store, undo);
+    assert.deepEqual(S.saved, { a1: ['f1'] });
+    feedOps.read(store, 'a1', false);
+    assert.deepEqual(calls, [
+      ['add', 'folders', 'f1'], ['add', 'saved', ['a1', 'f1']], ['add', 'folders', 'f1'], ['add', 'notes', 'n1'], ['remove', 'notes', 'n1'], ['restore', 'notes', 'n1'],
+      ['remove', 'folders', 'f1'], ['remove', 'saved', ['a1', 'f1']], ['restore', 'folders', 'f1'], ['add', 'saved', ['a1', 'f1']], ['remove', 'read', 'a1'],
+    ]);
+    assert.equal(S.folders[0].name, 'Evals reading');
+  });
+
   test('toggleArticleRead pays once per article, ever', () => {
     const S = blank();
     assert.deepEqual(toggleArticleRead(S, 'a1', 1), { read: true, award: true });
@@ -450,6 +584,40 @@ describe("mentorLine (Wila's note on the Product Feed)", () => {
     };
     // The caller sets it with textContent, so the angle brackets show as characters.
     assert.equal(mentorLine(odd, blank()), '2 picks to read, all on <b>Evals</b>. Start with <img src=x onerror=alert(1)> News.');
+  });
+});
+
+describe('newestAnswer (overlapping fetches of the same thing, N5)', () => {
+  test('an older answer arriving after a newer one has been used is dropped', () => {
+    const order = newestAnswer();
+    const first = order.start();
+    const second = order.start();
+    assert.equal(second(), true);
+    assert.equal(first(), false);
+  });
+
+  test('answers arriving in order are all used', () => {
+    const order = newestAnswer();
+    const first = order.start();
+    const second = order.start();
+    assert.equal(first(), true);
+    assert.equal(second(), true);
+  });
+
+  test('an older answer arriving first is used: it is newer than what was there', () => {
+    const order = newestAnswer();
+    const a = order.start(), b = order.start(), c = order.start();
+    assert.equal(b(), true);
+    assert.equal(a(), false);
+    assert.equal(c(), true);
+  });
+
+  test('each list keeps its own order', () => {
+    const edition = newestAnswer(), breaking = newestAnswer();
+    const e1 = edition.start(), b1 = breaking.start(), e2 = edition.start();
+    assert.equal(e2(), true);
+    assert.equal(b1(), true, 'the breaking story has no newer fetch');
+    assert.equal(e1(), false);
   });
 });
 
@@ -742,12 +910,14 @@ describe('createStateClient', () => {
       A.S.xp += 10;
       A.client.save();
       await A.client.flush();
-      assert.deepEqual(srv.puts[0]._sync, { xp: 15 });
+      assert.equal(srv.puts[0]._sync.xp, 15);
+      assert.equal(srv.puts[0]._sync.sent, 25);
+      assert.match(srv.puts[0]._sync.tab, /^[A-Za-z0-9_-]{1,64}$/);
       assert.equal(srv.puts[0].xp, 25);
       A.S.notes.push({ id: 'n1' });
       A.client.save();
       await A.client.flush();
-      assert.deepEqual(srv.puts[1]._sync, { xp: 25 }, 'the next save counts from what the server has added');
+      assert.equal(srv.puts[1]._sync.xp, 25, 'the next save counts from what the server has added');
     });
 
     test('a failed PUT keeps the base, so the retry carries the whole change', async (t) => {
@@ -763,7 +933,7 @@ describe('createStateClient', () => {
       fail = false;
       t.mock.timers.tick(15_000);
       await settle();
-      assert.deepEqual(srv.puts.at(-1)._sync, { xp: 0 });
+      assert.equal(srv.puts.at(-1)._sync.xp, 0);
     });
 
     test('without counters, the body is the state as it is (News)', async () => {
@@ -792,7 +962,7 @@ describe('createStateClient', () => {
       await flushing;
     });
 
-    test('leaving the page while a PUT is on its way counts from what that PUT carries', async () => {
+    test('leaving the page while a PUT is on its way counts from the last confirmed value (the server stops a double count)', async () => {
       const srv = memoryServer({ xp: 0 });
       let release;
       const fetchFn = (url, opts = {}) => (opts.method === 'PUT' && !opts.keepalive ? new Promise((r) => (release = () => r(srv.fetchFn(url, opts)))) : srv.fetchFn(url, opts));
@@ -805,9 +975,28 @@ describe('createStateClient', () => {
       A.client.save();
       assert.equal(A.client.flushOnExit(), true);
       await settle();
-      assert.deepEqual(srv.puts.at(-1)._sync, { xp: 10 }, 'the first PUT will add 10, this one the next 10');
+      const exit = srv.puts.at(-1)._sync;
+      assert.equal(exit.xp, 0, 'counts from the last confirmed value');
+      assert.equal(exit.sent, 20);
       release();
       await flushing;
+      const first = srv.puts.at(-1)._sync;
+      assert.deepEqual([first.xp, first.sent], [0, 10]);
+      assert.equal(exit.tab, first.tab, 'one page load, one tab id: the server sees both as the same tab');
+    });
+
+    test('each page load has its own tab id', async () => {
+      const tabs = [];
+      for (let i = 0; i < 20; i++) {
+        const srv = memoryServer({ xp: 0 });
+        const T = tab(srv);
+        T.S = (await T.client.load()).state;
+        T.client.save();
+        await T.client.flush();
+        tabs.push(srv.puts[0]._sync.tab);
+      }
+      assert.equal(new Set(tabs).size, 20);
+      assert.ok(tabs.every((t) => /^[A-Za-z0-9_-]{1,64}$/.test(t)));
     });
 
     test('peek reads the server copy without changing what will be saved', async () => {
@@ -820,7 +1009,7 @@ describe('createStateClient', () => {
       assert.equal(A.S.xp, 5);
       A.client.save();
       await A.client.flush();
-      assert.deepEqual(srv.puts[0]._sync, { xp: 5 }, 'peek did not move the base');
+      assert.equal(srv.puts[0]._sync.xp, 5, 'peek did not move the base');
     });
 
     test('reload applies the fresh copy (and its XP as the base) only when nothing is waiting, before and after the GET', async () => {
@@ -838,7 +1027,7 @@ describe('createStateClient', () => {
       assert.equal(A.S.xp, 40);
       A.client.save();
       await A.client.flush();
-      assert.deepEqual(srv.puts.at(-1)._sync, { xp: 40 });
+      assert.equal(srv.puts.at(-1)._sync.xp, 40);
       // The refresh race: a change made while the GET is out wins over the fresh copy.
       hold = true;
       srv.value = { ...srv.value, xp: 99 };
@@ -849,6 +1038,171 @@ describe('createStateClient', () => {
       hold();
       assert.deepEqual(await pending, { ok: false });
       assert.deepEqual(A.S.notes, [{ id: 'mine' }], 'not replaced');
+    });
+
+    // GETs held until released one by one, so their answers can arrive in any order.
+    function heldGets(srv) {
+      const held = [];
+      const fetchFn = (url, opts = {}) => {
+        if (opts.method) return srv.fetchFn(url, opts);
+        const value = structuredClone(srv.value); // what the server had when the GET arrived
+        return new Promise((resolve) => held.push(() => resolve({ ok: true, status: 200, json: async () => value })));
+      };
+      return { held, fetchFn };
+    }
+
+    test('N5: a change made while the GET was out still wins even if its save has already landed', async () => {
+      // The answer was read before the change, so applying it would undo the change here (a dismissed
+      // breaking story coming back on the TV) until the next reload.
+      const srv = memoryServer({ xp: 0, notes: [] });
+      const gets = heldGets(srv);
+      const A = tab(srv, { fetchFn: gets.fetchFn });
+      const loading = A.client.load();
+      gets.held.shift()();
+      A.S = (await loading).state;
+      const pending = A.client.reload((fresh) => { A.S = fresh; });
+      await settle();
+      A.S.notes.push({ id: 'mine' });
+      A.client.save();
+      await A.client.flush(); // the PUT lands: the client is idle again before the GET answers
+      assert.equal(A.client.dirty, false);
+      gets.held.shift()(); // the old answer, read before the note
+      assert.deepEqual(await pending, { ok: false });
+      assert.deepEqual(A.S.notes.map((n) => n.id), ['mine'], 'the change made while the GET was out stays');
+    });
+
+    test('N5: two overlapping reloads: an older answer arriving last never replaces a newer one', async () => {
+      const srv = memoryServer({ xp: 0, notes: [] });
+      const gets = heldGets(srv);
+      const A = tab(srv, { fetchFn: gets.fetchFn });
+      const loading = A.client.load();
+      gets.held.shift()();
+      A.S = (await loading).state;
+      const apply = (fresh) => { A.S = fresh; };
+      const older = A.client.reload(apply); // the server has no notes yet
+      srv.value = { ...srv.value, notes: [{ id: 'from-the-other-tab' }] };
+      const newer = A.client.reload(apply);
+      await settle();
+      gets.held[1](); // the newer answer first
+      assert.equal((await newer).ok, true);
+      assert.deepEqual(A.S.notes.map((n) => n.id), ['from-the-other-tab']);
+      gets.held[0](); // then the older one
+      assert.deepEqual(await older, { ok: false });
+      assert.deepEqual(A.S.notes.map((n) => n.id), ['from-the-other-tab'], 'not set back');
+    });
+
+    test('N5 closing check: catchUp after a failed first load loads the state, hands it over and starts saving', async () => {
+      // The page opened while the server was down: everything after must not work from a blank state.
+      const srv = memoryServer({ xp: 30, notes: [{ id: 'kept' }] });
+      srv.down = true;
+      const A = tab(srv);
+      const first = await A.client.load();
+      A.S = first.state;
+      assert.equal(first.ok, false);
+      assert.equal(A.client.canSave, false);
+      const apply = (fresh) => { A.S = fresh; };
+      assert.deepEqual(await A.client.catchUp(apply), { ok: false }, 'still down: nothing handed over');
+      assert.deepEqual(A.S.notes, []);
+      srv.down = false;
+      const r = await A.client.catchUp(apply);
+      assert.equal(r.ok, true);
+      assert.equal(r.loaded, true);
+      assert.deepEqual(A.S.notes.map((n) => n.id), ['kept']);
+      assert.equal(A.client.canSave, true);
+      A.S.xp += 10;
+      A.client.save();
+      await A.client.flush();
+      assert.equal(srv.puts.at(-1)._sync.xp, 30, 'counts from the XP it loaded');
+      srv.value = { ...srv.value, notes: [{ id: 'kept' }, { id: 'later' }] };
+      await A.client.catchUp(apply);
+      assert.deepEqual(A.S.notes.map((n) => n.id), ['kept', 'later'], 'from then on catchUp is reload');
+    });
+
+    test('N5 closing check: a disposed client never comes back to life through catchUp', async () => {
+      const srv = memoryServer({ xp: 0 });
+      srv.down = true;
+      const A = tab(srv);
+      await A.client.load();
+      A.client.dispose();
+      srv.down = false;
+      let applied = false;
+      assert.deepEqual(await A.client.catchUp(() => { applied = true; }), { ok: false });
+      assert.equal(applied, false);
+      assert.equal(A.client.canSave, false);
+    });
+
+    test('N5 closing check: a GET that never answers fails after the timeout, so a catch-up round ends', async () => {
+      let gets = 0;
+      // A server that never answers, but stops when the request is aborted, as fetch does.
+      const fetchFn = (url, opts = {}) => {
+        gets++;
+        return new Promise((resolve, reject) => opts.signal?.addEventListener('abort', () => reject(opts.signal.reason)));
+      };
+      const A = tab(memoryServer(), { fetchFn, timeout: 40 });
+      const started = Date.now();
+      const r = await A.client.load();
+      assert.equal(r.ok, false);
+      assert.ok(Date.now() - started < 2000, 'gave up quickly');
+      assert.deepEqual(await A.client.catchUp(() => {}), { ok: false });
+      assert.equal(gets, 2);
+    });
+
+    test('N5 closing check: a reload skipped or dropped because of a change here is marked missed until one applies', async () => {
+      const srv = memoryServer({ xp: 0, notes: [] });
+      const A = tab(srv);
+      A.S = (await A.client.load()).state;
+      const apply = (fresh) => { A.S = fresh; };
+      assert.equal(A.client.missed, false);
+      A.S.notes.push({ id: 'mine' });
+      A.client.save();
+      assert.deepEqual(await A.client.reload(apply), { ok: false });
+      assert.equal(A.client.missed, true, 'skipped: a change was waiting');
+      let woke = false;
+      const idle = A.client.whenIdle().then(() => { woke = true; });
+      await settle();
+      assert.equal(woke, false, 'not idle while the change waits');
+      await A.client.flush();
+      await idle;
+      assert.equal(woke, true, 'idle once the PUT has landed');
+      srv.value = { ...srv.value, notes: [{ id: 'mine' }, { id: 'other-tab' }] };
+      assert.equal((await A.client.reload(apply)).ok, true);
+      assert.equal(A.client.missed, false, 'the retry applied');
+      assert.deepEqual(A.S.notes.map((n) => n.id), ['mine', 'other-tab']);
+      // Dropped after the GET: also missed.
+      const gets = heldGets(srv);
+      const B = tab(srv, { fetchFn: gets.fetchFn });
+      const loading = B.client.load();
+      gets.held.shift()();
+      B.S = (await loading).state;
+      const pending = B.client.reload((fresh) => { B.S = fresh; });
+      await settle();
+      B.S.notes.push({ id: 'b' });
+      B.client.save();
+      await B.client.flush();
+      gets.held.shift()();
+      await pending;
+      assert.equal(B.client.missed, true);
+      assert.equal(await Promise.race([B.client.whenIdle().then(() => 'idle'), settle().then(() => 'waiting')]), 'idle', 'already idle: resolves at once');
+    });
+
+    test('N5: overlapping reloads answering in order both apply, the newer last', async () => {
+      const srv = memoryServer({ xp: 0, notes: [] });
+      const gets = heldGets(srv);
+      const A = tab(srv, { fetchFn: gets.fetchFn });
+      const loading = A.client.load();
+      gets.held.shift()();
+      A.S = (await loading).state;
+      const seen = [];
+      const apply = (fresh) => { A.S = fresh; seen.push(fresh.notes.length); };
+      const older = A.client.reload(apply);
+      srv.value = { ...srv.value, notes: [{ id: 'n1' }] };
+      const newer = A.client.reload(apply);
+      await settle();
+      gets.held[0]();
+      assert.equal((await older).ok, true);
+      gets.held[1]();
+      assert.equal((await newer).ok, true);
+      assert.deepEqual(seen, [0, 1]);
     });
 
     test('after a failed read, leaving the page sends nothing and keeps the change waiting', async () => {
@@ -908,6 +1262,129 @@ describe('createStateClient', () => {
       assert.equal(A.client.flushOnExit(), false);
       assert.equal(srv.puts.length, 0);
       assert.equal(A.client.canSave, false);
+    });
+
+    test('each PUT lists the items added and removed since the last save that landed, then clears them', async () => {
+      const srv = memoryServer({ xp: 0 });
+      const A = tab(srv);
+      A.S = (await A.client.load()).state;
+      A.client.added('read', 'a1');
+      A.client.removed('notes', 'n1');
+      A.client.added('saved', ['a1', 'f1']);
+      A.client.removed('read', 'a2');
+      A.client.added('read', 'a2'); // the latest change to an item wins
+      A.client.save();
+      await A.client.flush();
+      assert.deepEqual(srv.puts[0]._added, { read: ['a1', 'a2'], saved: [['a1', 'f1']] });
+      assert.deepEqual(srv.puts[0]._removed, { notes: ['n1'] });
+      assert.equal(A.client.changesWaiting, 0);
+      A.client.save();
+      await A.client.flush();
+      assert.equal('_added' in srv.puts[1] || '_removed' in srv.puts[1], false, 'nothing listed twice');
+    });
+
+    test('a change made while a PUT is out waits for the next one; a failed PUT keeps its lists', async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const srv = memoryServer({ xp: 0 });
+      let release;
+      let fail = true;
+      const fetchFn = (url, opts = {}) => {
+        if (opts.method === 'PUT' && fail) return new Promise((r) => (release = () => r({ ok: false, status: 500, text: async () => '' })));
+        return srv.fetchFn(url, opts);
+      };
+      const A = tab(srv, { fetchFn });
+      A.S = (await A.client.load()).state;
+      A.client.removed('notes', 'n1');
+      A.client.save();
+      const flushing = A.client.flush();
+      A.client.added('notes', 'n2'); // while the PUT is out
+      release();
+      await flushing;
+      assert.equal(A.client.changesWaiting, 2, 'the failed PUT kept n1, and n2 waits');
+      fail = false;
+      t.mock.timers.tick(15_000);
+      await settle();
+      const last = srv.puts.at(-1);
+      assert.deepEqual([last._removed, last._added], [{ notes: ['n1'] }, { notes: ['n2'] }]);
+      assert.equal(A.client.changesWaiting, 0);
+    });
+
+    test('leaving the page sends the lists too', async () => {
+      const srv = memoryServer({ xp: 0 });
+      const A = tab(srv);
+      A.S = (await A.client.load()).state;
+      A.client.removed('folders', 'f1');
+      A.client.save();
+      assert.equal(A.client.flushOnExit(), true);
+      await settle();
+      assert.deepEqual(srv.puts[0]._removed, { folders: ['f1'] });
+    });
+
+    test('a window switch while a PUT is out (nothing new waiting) does not send it again when it fails', async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const srv = memoryServer({ xp: 0 });
+      let puts = 0;
+      let release;
+      const failed = { ok: false, status: 500, text: async () => '' };
+      const fetchFn = (url, opts = {}) => {
+        if (opts.method === 'PUT') {
+          puts++;
+          if (puts === 1) return new Promise((r) => (release = () => r(failed))); // the first is held, then fails
+          return Promise.resolve(failed); // any other fails at once
+        }
+        return srv.fetchFn(url, opts);
+      };
+      const A = tab(srv, { fetchFn });
+      A.S = (await A.client.load()).state;
+      A.client.save();
+      const flushing = A.client.flush();
+      A.client.flush(); // blur: nothing new
+      A.client.flush(); // visibilitychange: nothing new
+      release();
+      await flushing;
+      await settle();
+      assert.equal(puts, 1, 'no second PUT straight away');
+      t.mock.timers.tick(15_000);
+      await settle();
+      assert.equal(puts, 2, 'just the usual retry');
+      A.client.dispose();
+    });
+
+    test('a late first load (catchUp) drops the lists made while nothing could be saved', async () => {
+      const srv = memoryServer({ xp: 0, notes: [{ id: 'kept' }] });
+      srv.down = true;
+      const A = tab(srv);
+      A.S = (await A.client.load()).state; // the server was down as the page opened
+      A.client.removed('notes', 'kept'); // a change made on the blank state
+      srv.down = false;
+      const r = await A.client.catchUp((fresh) => { A.S = fresh; });
+      assert.equal(r.loaded, true);
+      assert.equal(A.client.changesWaiting, 0, 'the blank-state removal is gone');
+      A.client.save();
+      await A.client.flush();
+      assert.equal('_removed' in srv.puts[0], false, 'so it can never delete the note another tab has');
+    });
+
+    test('a 413 is permanent: one clear message, no retry every 15 s; the next change tries once more', async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const srv = memoryServer({ xp: 0 });
+      let puts = 0;
+      let tooLarge = 0;
+      let failed = 0;
+      const fetchFn = (url, opts = {}) => (opts.method === 'PUT' ? (puts++, Promise.resolve({ ok: false, status: 413, text: async () => '' })) : srv.fetchFn(url, opts));
+      const A = tab(srv, { fetchFn, onTooLarge: () => tooLarge++, onSaveFail: () => failed++ });
+      A.S = (await A.client.load()).state;
+      A.client.save();
+      await A.client.flush();
+      t.mock.timers.tick(120_000);
+      await settle();
+      assert.deepEqual([puts, tooLarge, failed], [1, 1, 0], 'no retries, one message, not the "keep trying" one');
+      assert.equal(A.client.tooLarge, true);
+      A.client.save(); // Snow deletes a note to make room
+      await A.client.flush();
+      assert.equal(puts, 2, 'the next change tries again');
+      assert.equal(tooLarge, 1, 'without a second message');
+      A.client.dispose();
     });
 
     test('a client whose first GET failed never reads, reloads or saves', async (t) => {

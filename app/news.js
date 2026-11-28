@@ -8,20 +8,23 @@
 // Snow keeps The Desk open in more than one place (the Claude app's pane and a browser), and each
 // save sends the whole state. So: the server merges every save into the file as it is now (the
 // union of `awarded` and `dismissed`: server/state-store.js); opening #news, and the tab coming
-// back into view or focus (sync, from app.js), reload both states when nothing is waiting to be
-// saved; and before paying for a read, the server's `awarded` is checked, so another tab's payment
-// for the same story counts. Mark read clicks made while a check is out wait their turn.
+// back into view or focus (app.js's catch-up round: refresh, or sync on the Product Feed), reload
+// both states when nothing is waiting to be saved; and before paying for a read, the server's
+// `awarded` is checked, so another tab's payment for the same story counts. Mark read clicks made
+// while a check is out wait their turn.
 //
 // Friendly states (N7): editionState in news-lib.js says whether the edition is today's, late, the
 // sample, or couldn't be fetched, from the edition and the Toronto clock. The page then shows one
 // calm line in the status panel; never a blank page or error text. "Late" and "can't reach" are only
-// said after asking the server: coming back to the tab asks first when the state would change (sync),
-// and while the desk is on screen it asks again at midnight and every 5 minutes from 5:30 to 6:30.
-import { createStateClient } from './lib.js';
+// said after asking the server: every redraw keeps the last answered state when only the clock has
+// moved it on (shownStateNow), the tab coming back asks (app.js's round calls refresh outside the
+// Product Feed), and while the desk is on screen it asks again at midnight and every 5 minutes from
+// 5:30 to 6:30.
+import { GET_TIMEOUT, createStateClient, newestAnswer, timeoutSignal } from './lib.js';
 import {
-  READ_XP, answerOrder, blankNewsState, breakingView, buildNewsView, dismissBreaking, editionLine, editionState, greeting,
+  READ_XP, blankNewsState, breakingView, buildNewsView, dismissBreaking, editionLine, editionState, greeting,
   isBreakingToday, isBreakingVisible, keepEdition, looksLikeEdition, newsLine, newsSource, nextCheckAt, normalizeNewsState,
-  readStory, shouldAskServer, singleFlight, tvSignals,
+  readStory, singleFlight, tvSignals,
 } from './news-lib.js';
 import { breakingHtml, glanceHtml, shelfItemHtml, statusHtml, topStoriesHtml } from './news-html.js';
 
@@ -37,8 +40,11 @@ export const STATUS_REVEAL_MS = 150;
 const $ = (s) => document.querySelector(s);
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+// A GET that hasn't answered in 10 s counts as failed (lib.js's GET_TIMEOUT), so a stuck one can't
+// keep a catch-up round running.
+const getResponse = async (url) => fetch(url, { cache: 'no-store', signal: timeoutSignal(GET_TIMEOUT) });
 async function getJson(url) {
-  const r = await fetch(url, { cache: 'no-store' });
+  const r = await getResponse(url);
   if (!r.ok) throw new Error(`GET ${url} answered ${r.status}`);
   return r.json();
 }
@@ -55,12 +61,10 @@ async function getJson(url) {
 export function createNewsPage({ award, toast, isReady, canAward, reloadXpState = async () => {} }) {
   let news = null; // the edition, or null when it couldn't be loaded
   let source = ''; // where the server took it from (X-Desk-News-Source): live, last-good, edition:<file> or sample
-  let fetchFailed = false; // the last GET /api/news failed: network, an error status or junk
+  let fetchFailed = false; // the last GET /api/news failed: network, an error status, junk or no answer in 10 s
   let answeredAt = null; // when the server last answered GET /api/news (or failed to): ms
   let shownState = ''; // the friendly state last drawn
   let breaking = null; // today's breaking story, or null
-  const editionAnswers = answerOrder(); // an older answer arriving after a newer one is dropped
-  const breakingAnswers = answerOrder();
   let N = blankNewsState();
   let view = buildNewsView(null, N);
   const openItems = new Set(); // shelf items opened in this visit ("m0"); not saved
@@ -74,6 +78,7 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
     empty: blankNewsState,
     getState: () => N,
     onSaveFail: () => toast("I couldn't save that just now. I'll keep it here and keep trying."),
+    onTooLarge: () => toast("Your saved News reads have reached The Desk's 1 MB limit, so this change isn't saved."),
   });
   window.addEventListener('pagehide', () => store.flushOnExit());
 
@@ -85,12 +90,17 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
   // A failed fetch keeps what was already there (nothing, on the first load) and says so on the page;
   // the next ask tries again (opening #news, coming back to the tab, the timer). The error itself is
   // never shown. The sample never replaces a real edition this page has shown (keepEdition).
+  // Two fetches can overlap (the tab coming back while #news or the room opens): each takes a number
+  // (lib.js's newestAnswer), and an answer is used only if no newer fetch's answer has been used, so a
+  // slow older answer can never bring back yesterday's edition or a breaking story that has gone.
+  const editionAnswers = newestAnswer();
+  const breakingAnswers = newestAnswer();
   async function loadEdition() {
-    const ticket = editionAnswers.ask();
+    const take = editionAnswers.start();
     let answer = null;
     let from = '';
     try {
-      const r = await fetch(NEWS_URL, { cache: 'no-store' });
+      const r = await getResponse(NEWS_URL);
       if (!r.ok) throw new Error(`GET ${NEWS_URL} answered ${r.status}`);
       const d = await r.json();
       if (!looksLikeEdition(d)) throw new Error(`GET ${NEWS_URL} answered something that isn't an edition`);
@@ -99,7 +109,7 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
     } catch {
       answer = null;
     }
-    if (!editionAnswers.isNewest(ticket)) return; // a newer answer is already in
+    if (!take()) return; // a newer answer is already in
     answeredAt = Date.now();
     fetchFailed = !answer;
     if (answer && keepEdition(news, answer) === answer) {
@@ -108,56 +118,52 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
     }
   }
   async function loadBreaking() {
-    const ticket = breakingAnswers.ask();
+    const take = breakingAnswers.start();
     let d;
     try {
       d = await getJson(BREAKING_URL);
     } catch {
       return; // keep the breaking story we had (it hides itself after midnight: todaysBreaking)
     }
-    if (!breakingAnswers.isNewest(ticket)) return;
-    breaking = d && typeof d === 'object' && d.breaking && typeof d.breaking === 'object' ? d.breaking : null;
+    if (take()) breaking = d && typeof d === 'object' && d.breaking && typeof d.breaking === 'object' ? d.breaking : null;
   }
   // One request out at a time: asking again while one is out waits for that one.
   const askServer = singleFlight(() => Promise.all([loadEdition(), loadBreaking()]));
-  const askBreaking = singleFlight(loadBreaking);
 
   /** The first load: Snow's News state, the edition and the breaking story. */
   const load = () => Promise.all([loadState(), askServer()]);
   /**
-   * Opening the page again (later in the day, or after using another tab), and the timer: fetch the
-   * edition and breaking story again, and both states when nothing is waiting to be saved, then
-   * redraw. One at a time: a second call while one is out gets the same one.
+   * Opening the page again (later in the day, or after using another tab), the tab coming back
+   * outside the Product Feed (app.js's catch-up round), and the timer: fetch the edition and breaking
+   * story again, and both states when nothing is waiting to be saved, then redraw. One at a time: a
+   * call while one is out gets that one (with its options).
+   * xp: false leaves Product Feed's state to the caller (app.js's catch-up reloads it itself).
    */
-  const refresh = singleFlight(async () => {
+  const refresh = singleFlight(async ({ xp = true } = {}) => {
     if (!isReady()) return;
     const before = news?.edition;
     // reload hands over the fresh state only if nothing changed here while it was out (applyState).
-    await Promise.all([store.reload(applyState), reloadXpState(), askServer()]);
+    await Promise.all([freshState(), xp ? reloadXpState() : null, askServer()]);
     if (news?.edition !== before) openItems.clear(); // opened items are by position: a new edition starts closed
     if (!$('#news').hidden) render();
   });
   function applyState(fresh) {
     N = fresh;
   }
+  // Snow's News state, fresh: reloaded, or, if the first load failed (the server was down as the page
+  // opened), loaded now, so the TV and the page stop reading the edition against a blank state.
+  const freshState = () => store.catchUp(applyState);
   /**
-   * The tab came back into view or focus: reload the News state when nothing is waiting to be saved,
-   * and the breaking story; and, before saying anything new about the edition (the state would
-   * change, it isn't today's, or the last fetch failed), ask the server for it. So a tab left open
-   * overnight shows the 5:30 edition, not "late", and "can't reach" retries. Redraws if anything
-   * changed. Returns whether the News state changed.
+   * The tab came back while the Product Feed shows (app.js's catch-up round): reload the News state
+   * when nothing is waiting to be saved, and redraw if it changed. The edition and breaking story are
+   * left for when the room or #news opens (they ask then). Returns whether the News state changed.
    */
   async function sync() {
     if (!isReady()) return false;
     const before = JSON.stringify(N);
-    const seen = JSON.stringify([news, fetchFailed, breaking]);
-    const edition = news?.edition;
-    const ask = shouldAskServer({ news, fetchFailed, shownState, now: new Date() });
-    await Promise.all([store.reload(applyState), ask ? askServer() : askBreaking()]);
-    if (news?.edition !== edition) openItems.clear();
+    await freshState();
     const changed = JSON.stringify(N) !== before;
-    const moved = JSON.stringify([news, fetchFailed, breaking]) !== seen || shownStateNow().state !== shownState;
-    if ((changed || moved) && !$('#news').hidden) render();
+    if (changed && !$('#news').hidden) render();
     return changed;
   }
 
@@ -328,7 +334,11 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
     // paid twice after a reload. Before paying, readStory checks the server's copy (another tab may
     // have paid for it already) while the latest XP is picked up.
     const canPay = !sample && store.canSave && canAward();
+    const wasRead = Object.hasOwn(N.read, key);
     const r = await readStory(() => N, key, { canPay, peek: () => store.peek(), also: reloadXpState });
+    // The server merges reads by item: a read is an addition, an un-mark a removal it passes on to every
+    // tab. Listed only when something changed.
+    if (r.read !== wasRead) store[r.read ? 'added' : 'removed']('read', key);
     store.save();
     if (r.award) award(READ_XP, 'story read');
     else if (r.read && sample) toast('Sample story: marked read, no XP.');
@@ -380,8 +390,19 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
     load,
     refresh,
     sync,
+    /** Sends what is waiting now (the tab is being left). */
+    flush: () => store.flush(),
     render,
-    /** For the TV in the room (N5): { unread, total, breaking, sample } from the edition, breaking story and News state. */
-    signals: () => tvSignals(news, todaysBreaking(), N),
+    /**
+     * For the TV in the room (N5): { unread, total, breaking, sample } from the edition, breaking story
+     * and News state; null (a quiet TV) until Snow's News state has loaded, so a page that opened while
+     * the server was down never shows stories she has read or a banner she has dismissed as new. A
+     * breaking story counts only on its own Toronto day (todaysBreaking), like the banner.
+     */
+    signals: () => (store.canSave ? tvSignals(news, todaysBreaking(), N) : null),
+    /** The last reload of the News state was skipped or dropped because of a change here. */
+    missed: () => store.missed,
+    /** Resolves once the News state has nothing waiting to be saved. */
+    whenIdle: () => store.whenIdle(),
   };
 }

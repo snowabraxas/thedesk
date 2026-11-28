@@ -9,10 +9,10 @@ import { torontoDate as serverTorontoDate } from '../server/news.js';
 import { DATE_TIME_PARTS as SERVER_DATE_TIME_PARTS, isCalendarDate as serverIsCalendarDate, isDateTime as serverIsDateTime } from '../server/schema-common.js';
 import { checkState } from '../server/state-store.js';
 import {
-  CHECK_TIMES, DATE_TIME_PARTS, KIND_LABEL, MAX_MORE, READ_XP, REGION_LABEL, answerOrder, blankNewsState, breakingTime, breakingView, buildNewsView,
+  CHECK_TIMES, DATE_TIME_PARTS, KIND_LABEL, MAX_MORE, READ_XP, REGION_LABEL, blankNewsState, breakingTime, breakingView, buildNewsView,
   daysBetween, dismissBreaking, editionLine, editionState, greeting, isBreakingToday, isBreakingVisible, isCalendarDate, isDateTime, isStoryKey,
   keepEdition, kindLabel, looksLikeEdition, mergeNewsState, newsLine, newsSource, nextCheckAt, normalizeNewsState, readingMinutes, readStory, regionOf,
-  shouldAskServer, singleFlight, sourcesOf, storyKey, text, toggleRead, torontoDate, tvSignals,
+  singleFlight, sourcesOf, storyKey, text, toggleRead, torontoDate, tvSignals,
 } from '../app/news-lib.js';
 import {
   breakingHtml, deskNoteHtml, glanceHtml, noStoriesHtml, shelfItemHtml, sourceLinksHtml, statusHtml, storyCardHtml, topStoriesHtml,
@@ -905,23 +905,9 @@ describe('what the page gets from the server', () => {
   });
 });
 
-describe('asking the server again (a tab left open, a desk left on screen)', () => {
+describe('asking the server again (a desk left on screen)', () => {
   const at = (iso) => new Date(iso);
   const ed = (date, extra = {}) => ({ desk: 'news', edition: date, note: '', stories: [story(), story({ id: 's2' }), story({ id: 's3' })], ...extra });
-
-  test("coming back asks first unless today's edition is showing and nothing would change", () => {
-    const now = at('2026-11-27T10:00:00-05:00');
-    assert.equal(shouldAskServer({ news: ed('2026-11-27'), shownState: 'fresh', now }), false, 'today’s, as shown');
-    assert.equal(shouldAskServer({ news: ed('2026-11-27'), shownState: 'late', now }), true, 'the state would change');
-    assert.equal(shouldAskServer({ news: ed('2026-11-26'), shownState: 'late', now }), true, 'older than today: maybe it landed');
-    assert.equal(shouldAskServer({ news: ed('2026-11-26'), shownState: 'early', now: at('2026-11-27T05:40:00-05:00') }), true, 'early: due any minute');
-    assert.equal(shouldAskServer({ news: ed('2026-11-27'), fetchFailed: true, shownState: 'unreachable', now }), true, 'the last fetch failed: retry');
-    assert.equal(shouldAskServer({ news: null, shownState: 'unreachable', now }), true, 'nothing at all');
-    assert.equal(shouldAskServer({ news: { ...SAMPLE, sample: true }, shownState: 'sample', now }), true, 'the sample: the first edition may have landed');
-    // A tab left open overnight: today's edition at 23:00 is yesterday's at 7:00.
-    assert.equal(shouldAskServer({ news: ed('2026-11-26'), shownState: 'fresh', now: at('2026-11-27T07:00:00-05:00') }), true);
-    assert.equal(shouldAskServer({ news: ed('2026-11-28'), shownState: 'fresh', now }), false, 'a day ahead counts as today');
-  });
 
   test('the check times: midnight, and every 5 minutes from 5:30 to 6:30', () => {
     assert.deepEqual(CHECK_TIMES, ['00:00', '05:30', '05:35', '05:40', '05:45', '05:50', '05:55', '06:00', '06:05', '06:10', '06:15', '06:20', '06:25', '06:30']);
@@ -991,24 +977,15 @@ describe('asking the server again (a tab left open, a desk left on screen)', () 
     assert.equal(runs, 2);
     release();
     await c;
+    const seen = [];
+    const withOptions = singleFlight(async (options) => { seen.push(options); });
+    await Promise.all([withOptions({ xp: false }), withOptions({ xp: true })]);
+    assert.deepEqual(seen, [{ xp: false }], 'the run gets the starting call\'s options; a joining call doesn\'t start another');
+    await withOptions({ xp: true });
+    assert.deepEqual(seen, [{ xp: false }, { xp: true }]);
     const failing = singleFlight(async () => { throw new Error('no'); });
     await assert.rejects(failing());
     await assert.rejects(failing(), 'a failed run does not stick');
   });
 
-  test('answerOrder: an answer older than one already used is dropped', () => {
-    const o = answerOrder();
-    const first = o.ask();
-    const second = o.ask();
-    assert.equal(o.isNewest(second), true);
-    assert.equal(o.isNewest(first), false, 'arrived late');
-    const third = o.ask();
-    assert.equal(o.isNewest(third), true);
-    assert.equal(o.isNewest(third), false, 'used once');
-    const p = answerOrder();
-    const x = p.ask();
-    const y = p.ask();
-    assert.equal(p.isNewest(x), true, 'in order: both used');
-    assert.equal(p.isNewest(y), true);
-  });
 });

@@ -2,6 +2,9 @@
 // a tab left open overnight, coming back to the tab, a desk left on screen through 5:30, one request
 // at a time, the status region, and the friendly states as the page draws them. npm test runs with
 // TZ=America/Toronto, but every time here carries its offset.
+//
+// Coming back to the tab is app.js's one catch-up round (N5); for News it calls refresh({ xp: false })
+// outside the Product Feed and sync() on it (test/app.test.js checks that wiring). comeBack() does the same.
 import assert from 'node:assert/strict';
 import { afterEach, describe, mock, test } from 'node:test';
 import { STATUS_REVEAL_MS, createNewsPage } from '../app/news.js';
@@ -28,6 +31,8 @@ function open(nowIso, setup = () => {}) {
   };
 }
 const state = () => page.$('#news').dataset.state;
+/** What app.js's catch-up round does for News when the tab comes back (N5). */
+const comeBack = (p, { onFeed = false } = {}) => (onFeed ? p.news.sync() : p.news.refresh({ xp: false }));
 const saidLate = () => page.statusWrites().some((t) => /still being written|No new edition/.test(t));
 /** Moves the clock forward in steps (so each wake-up's follow-up runs), letting fetches answer. */
 async function wait(ms, step = MIN) {
@@ -43,7 +48,7 @@ afterEach(() => {
   mock.timers.reset();
 });
 
-describe('a tab left open overnight (sync, when Snow comes back to it)', () => {
+describe('a tab left open overnight (when Snow comes back to it)', () => {
   test('shows the 5:30 edition, asking the server first, and never says "late"', async () => {
     const p = open('2026-11-26T23:00:00-05:00', (s) => { s.edition = edition('2026-11-26'); });
     await p.start();
@@ -51,7 +56,7 @@ describe('a tab left open overnight (sync, when Snow comes back to it)', () => {
     mock.timers.setTime(at('2026-11-27T07:10:00-05:00'));
     page.server.edition = edition('2026-11-27');
     const asked = page.server.calls.news;
-    await p.news.sync();
+    await comeBack(p);
     assert.equal(page.server.calls.news, asked + 1, 'asked for the edition before deciding');
     assert.equal(state(), 'fresh');
     assert.equal(page.$('#newsTopTitle').textContent, 'Today’s top 3');
@@ -63,7 +68,7 @@ describe('a tab left open overnight (sync, when Snow comes back to it)', () => {
     await p.start();
     mock.timers.setTime(at('2026-11-27T07:10:00-05:00'));
     const from = page.doc.log.length;
-    await p.news.sync();
+    await comeBack(p);
     assert.equal(state(), 'late');
     const log = page.doc.log.slice(from);
     const lateAt = log.findIndex((l) => l.startsWith('#newsStatus') && l.includes('still being written'));
@@ -85,17 +90,25 @@ describe('a tab left open overnight (sync, when Snow comes back to it)', () => {
     assert.equal(saidLate(), false);
   });
 
-  test('a fresh edition and nothing new: no edition request, but the breaking story is checked', async () => {
+  test('coming back asks once each for the edition and the breaking story; on the Product Feed, for neither', async () => {
     const p = open('2026-11-27T10:00:00-05:00', (s) => { s.edition = edition('2026-11-27'); });
     await p.start();
     const { news, breaking } = page.server.calls;
     page.server.breaking = { id: 'b1', rank: 1, headline: 'A big vote', at: '2026-11-27T12:04:00-05:00', sources: [] };
     mock.timers.setTime(at('2026-11-27T12:30:00-05:00'));
-    await p.news.sync();
-    assert.equal(page.server.calls.news, news);
+    await comeBack(p);
+    assert.equal(page.server.calls.news, news + 1);
     assert.equal(page.server.calls.breaking, breaking + 1);
     assert.equal(page.$('#newsBreaking').hidden, false);
     assert.match(page.$('#newsBreaking').innerHTML, /A big vote/);
+    page.$('#news').hidden = true; // on the Product Feed
+    await flush();
+    const writes = page.$('#newsStatus').htmlWrites.length;
+    mock.timers.setTime(at('2026-11-28T07:00:00-05:00')); // the edition is yesterday's now
+    await comeBack(p, { onFeed: true });
+    assert.equal(page.server.calls.news, news + 1, 'no edition request from the feed');
+    assert.equal(page.server.calls.breaking, breaking + 1);
+    assert.equal(page.$('#newsStatus').htmlWrites.length, writes, 'and nothing said on the hidden News page');
   });
 
   test("yesterday's breaking story hides itself after midnight, before the server is asked again", async () => {
@@ -122,12 +135,12 @@ describe("\"I'll try again when you come back\"", () => {
       assert.equal(page.status(), 'I can’t reach the News desk right now. I’ll try again when you come back.');
       assert.equal(page.$('#newsTop').hidden, true, 'no empty heading');
       const asked = page.server.calls.news;
-      await p.news.sync(); // still down
+      await comeBack(p); // still down
       assert.equal(page.server.calls.news, asked + 1);
       assert.equal(state(), 'unreachable');
       page.server.fail = null;
       page.server.edition = edition('2026-11-27');
-      await p.news.sync(); // back
+      await comeBack(p); // back
       assert.equal(page.server.calls.news, asked + 2);
       assert.equal(state(), 'fresh');
       assert.equal(page.status(), '');
@@ -205,7 +218,9 @@ describe('a desk left on screen asks again at midnight and every 5 minutes from 
   });
 });
 
-describe('one request at a time, newest answer wins', () => {
+// (Answers can't overlap through the page now: one refresh and one request at a time. The newest-answer
+// rule behind them is lib.js's newestAnswer, tested in lib.test.js; app.test.js checks news.js uses it.)
+describe('one request at a time', () => {
   test('a second refresh while one is out waits for it: one request', async () => {
     const p = open('2026-11-27T10:00:00-05:00', (s) => { s.edition = edition('2026-11-27'); });
     await p.start();
@@ -228,33 +243,14 @@ describe('one request at a time, newest answer wins', () => {
     page.server.hold = true;
     const refreshing = p.news.refresh();
     await flush();
-    const syncing = p.news.sync();
+    const returning = comeBack(p);
     await flush();
     assert.equal(page.server.calls.news, asked + 1);
     page.server.release();
-    await Promise.all([refreshing, syncing]);
+    await Promise.all([refreshing, returning]);
     assert.equal(page.server.calls.news, asked + 1);
   });
 
-  test('an older answer arriving after a newer one is dropped', async () => {
-    const story = (headline) => ({ id: 'b1', rank: 1, headline, at: '2026-11-27T12:04:00-05:00', sources: [] });
-    const p = open('2026-11-27T13:00:00-05:00', (s) => { s.edition = edition('2026-11-27'); });
-    await p.start();
-    page.server.breaking = story('Older answer');
-    page.server.holdBreaking = true;
-    const refreshing = p.news.refresh(); // asks for breaking (held)
-    await flush();
-    page.server.breaking = story('Newer answer');
-    page.server.holdBreaking = true;
-    const syncing = p.news.sync(); // asks for breaking again (held)
-    await flush();
-    page.server.release(1); // the newer answer first
-    await syncing;
-    page.server.release(0); // then the older one
-    await refreshing;
-    assert.match(page.$('#newsBreaking').innerHTML, /Newer answer/);
-    assert.doesNotMatch(page.$('#newsBreaking').innerHTML, /Older answer/);
-  });
 });
 
 describe('the sample, decided by the body only', () => {
@@ -264,7 +260,7 @@ describe('the sample, decided by the body only', () => {
     assert.equal(state(), 'late');
     page.server.edition = edition('2026-12-07', { sample: true });
     page.server.source = 'sample';
-    await p.news.sync();
+    await comeBack(p);
     assert.equal(state(), 'late');
     assert.equal(page.$('#newsSample').hidden, true);
     assert.equal(page.$('#newsTopTitle').textContent, 'Yesterday’s top 3');
@@ -278,7 +274,7 @@ describe('the sample, decided by the body only', () => {
     assert.equal(page.$('#news').dataset.source, 'sample');
     page.server.edition = edition('2026-11-27');
     page.server.source = 'sample'; // a wrong header on a real edition
-    await p.news.sync(); // the sample always asks: the first edition may have landed
+    await comeBack(p); // the first edition may have landed
     assert.equal(state(), 'fresh');
   });
 });
@@ -290,10 +286,10 @@ describe('the status region', () => {
     assert.equal(page.$('#newsStatus').htmlWrites.length, 1);
     for (let i = 0; i < 3; i++) page.click({ id: 'newsMoreBtn', dataset: {} });
     p.news.render();
-    await p.news.sync();
+    await comeBack(p);
     assert.equal(page.$('#newsStatus').htmlWrites.length, 1);
     page.server.fail = 500;
-    await p.news.sync();
+    await comeBack(p);
     assert.equal(page.$('#newsStatus').htmlWrites.length, 2, 'new words: written once');
   });
 
