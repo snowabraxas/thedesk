@@ -5,41 +5,63 @@ one stop per weekday (solved moss, today glowing, later ones dashed and waiting;
 the weekend island), the rail, the top capsule, the "This week's path" card, and the play view:
 the game window beside the progress panel. Tokens come from app/style.css (:root). Only Lotus
 colours plus the Games accent (sky, as in games.css); no amber or yellow anywhere.
+
+Contrast: Lotus glass is specified over the room veil, but a map you read can't be veiled, so here
+the veil travels with the glass (a room-veil layer inside every Games panel) and the world is only
+dimmed where panels sit: a band under the capsule, the corner behind the week's card, and the right
+third while playing. Measured at 4.5:1 or better for every text over the real plates, the brightest
+clouds included (docs/design/games/world-review.md).
 */
 .view.games{--games-sky:#9FD0DA;--games-glow:159,208,218;color:var(--beige)}
 #games button{font:inherit}
 
 /* ---- the world: the plate for the current light, sized to cover the screen at 1672:941 and anchored
-   top left, so the stops (placed in per cent of the plate) sit where the picture has them ---- */
+   top left (as the design is), so the stops (placed in per cent of the plate) sit where the picture
+   has them. On a 16:10 screen the right tenth of the plate is off screen; the Castle stays on. ---- */
 .gworld{position:fixed;inset:0;z-index:0;overflow:hidden;background:var(--dark-green)}
 .gstage{position:absolute;left:0;top:0;width:max(100%,calc(100vh * 1672 / 941));height:max(100%,calc(100vw * 941 / 1672))}
 .gstage .plate{transition:opacity 1.2s ease}
-.gveil{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(10,51,35,.3) 0%,rgba(10,51,35,0) 16%)}
+/* the veil, only where the glass is. The stage starts at the screen's top left corner, so 100vw and
+   100vh mark the screen's edges whatever the plate's overhang. */
+.gveil{position:absolute;inset:0;pointer-events:none;background:
+  radial-gradient(660px 560px at calc(100vw - 216px) calc(100vh - 172px),rgba(10,51,35,.45),rgba(10,51,35,.3) 45%,rgba(10,51,35,0) 100%),
+  linear-gradient(180deg,rgba(10,51,35,.42) 0,rgba(10,51,35,.16) 120px,rgba(10,51,35,0) 220px)}
+[data-games-view=play] .gveil{background:
+  linear-gradient(90deg,rgba(10,51,35,0) calc(100vw - 660px),rgba(10,51,35,.42) 100vw),
+  linear-gradient(180deg,rgba(10,51,35,.42) 0,rgba(10,51,35,.16) 120px,rgba(10,51,35,0) 220px)}
 .gpath{position:absolute;inset:0;width:100%;height:100%;color:var(--beige);pointer-events:none}
 .gstops{position:absolute;inset:0}
 [data-games-view=play] .gpath,[data-games-view=play] .gstops{display:none}
 
-/* ---- the stops: a dot with its mark and a glass label, placed by its centre ---- */
+/* the Lotus veil travels with the glass: every panel carries the study's daylight stack (the veil and
+   its daytime boost, then the glass), so it reads exactly as the News desk's glass does */
+.view.games .glass{background:linear-gradient(var(--veil-boost),var(--veil-boost)),linear-gradient(var(--room-veil),var(--room-veil)),var(--glass-tint)}
+
+/* ---- the stops: a dot with its mark and a label, placed by its centre ---- */
 .gstop{position:absolute;transform:translate(-50%,-50%);border:0;background:none;padding:0;margin:0;display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;color:var(--beige);-webkit-tap-highlight-color:transparent}
-.gdot{box-sizing:border-box;width:48px;height:48px;border-radius:50%;display:grid;place-items:center;font:700 18px/1 var(--font-display);transition:transform .2s ease,box-shadow .3s ease}
+.gdot{position:relative;box-sizing:border-box;width:48px;height:48px;border-radius:50%;display:grid;place-items:center;font:700 18px/1 var(--font-display);transition:transform .2s ease,box-shadow .3s ease}
 .gstop.big .gdot{width:58px;height:58px;font-size:22px}
 /* waiting: dashed; the Tower and the Castle in rosy */
-.gstop.ahead .gdot,.gstop.missed .gdot{background:rgba(16,86,102,.6);color:var(--beige);border:2px dashed rgba(252,251,243,.85)}
+.gstop.ahead .gdot{background:rgba(16,86,102,.6);color:var(--beige);border:2px dashed rgba(252,251,243,.85)}
 .gstop.big.ahead .gdot{border-color:var(--rosy-brown)}
-/* a past day that went by: dotted and dimmer, still readable */
-.gstop.missed .gdot{border-style:dotted;background:rgba(16,86,102,.45)}
+/* a past day that went by: smaller, dotted and dim, a footprint rather than a stop still waiting */
+.gstop.missed .gdot{width:40px;height:40px;background:rgba(10,51,35,.38);color:var(--on-glass-muted);border:2px dotted rgba(252,251,243,.6)}
+.gstop.big.missed .gdot{width:48px;height:48px;font-size:18px;border-color:rgba(211,150,140,.65)}
 .gstop.missed .glabel{color:var(--on-glass-muted)}
 /* solved: moss, with a beige ring */
 .gstop.solved .gdot{background:var(--moss-green);color:var(--dark-green);border:3px solid var(--beige)}
-/* today: beige, ringed in sky, glowing */
+/* today: beige, ringed in sky, glowing; once solved, moss under the same glow */
 .gstop.today .gdot,.gstop.today-solved .gdot{background:var(--beige);color:var(--midnight-green);border:3px solid var(--games-sky);box-shadow:0 0 0 6px rgba(var(--games-glow),.45),0 0 26px 8px rgba(var(--games-glow),.6)}
-.gstop.today .gdot{animation:gglow 3.2s ease-in-out infinite}
 .gstop.today-solved .gdot{background:var(--moss-green);color:var(--dark-green)}
-@keyframes gglow{0%,100%{box-shadow:0 0 0 6px rgba(var(--games-glow),.45),0 0 26px 8px rgba(var(--games-glow),.6)}50%{box-shadow:0 0 0 8px rgba(var(--games-glow),.55),0 0 34px 12px rgba(var(--games-glow),.75)}}
-.glabel{font:600 13px/1 var(--font-display);padding:6px 11px;border-radius:var(--radius-pill);white-space:nowrap;box-shadow:none}
+/* the desk's one ambient motion: today's stop pings once as the map is drawn (under a second) */
+.gstop.today .gdot::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:3px solid rgba(var(--games-glow),.9);opacity:0;pointer-events:none;animation:gping .9s ease-out 1 both}
+@keyframes gping{0%{transform:scale(.9);opacity:.9}100%{transform:scale(2.2);opacity:0}}
+/* the label: the room's deep glass (the tags on the hotspots), so it reads over the brightest sky */
+.gstop .glabel{font:600 13px/1 var(--font-display);padding:6px 11px;border-radius:var(--radius-pill);white-space:nowrap;background:var(--glass-deep);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid var(--glass-edge);box-shadow:0 6px 16px rgba(6,30,24,.25)}
 .gstop:hover .gdot{transform:scale(1.06)}
-.gstop:focus-visible{outline:none}
-.gstop:focus-visible .gdot{outline:3px solid var(--beige);outline-offset:4px}
+.gstop:focus-visible{outline:none;box-shadow:none}
+.gstop:focus-visible .gdot{outline:3px solid var(--beige);outline-offset:3px;box-shadow:0 0 0 3px var(--midnight-green)}
+.gstop.today:focus-visible .gdot,.gstop.today-solved:focus-visible .gdot{box-shadow:0 0 0 3px var(--midnight-green),0 0 0 6px rgba(var(--games-glow),.45),0 0 26px 8px rgba(var(--games-glow),.6)}
 
 /* ---- the glass over the world: the rail and the capsule in the house's grid; the empty space
    between them lets taps through to the stops ---- */
@@ -48,10 +70,15 @@ colours plus the Games accent (sky, as in games.css); no amber or yellow anywher
 .gwrap .fmain{pointer-events:none}
 #gamesRail .rb[aria-current]{background:var(--games-sky);color:var(--dark-green)}
 #gamesRail .rb[aria-current]:hover{background:var(--beige)}
-#games :focus-visible{outline:3px solid var(--beige);outline-offset:3px;box-shadow:none}
-#games .frost :focus-visible,#games .gw :focus-visible{outline-color:var(--midnight-green)}
+/* keyboard focus on the glass: a beige ring with a midnight halo, so it shows over the bright sky
+   and over the night alike. The game window keeps its own midnight ring (games.css). */
+:where(#games) :focus-visible:not(:where(.gw) *){outline:3px solid var(--beige);outline-offset:3px;box-shadow:0 0 0 3px var(--midnight-green)}
+:where(#games) .gw :where(:focus-visible){box-shadow:none}
 
-/* the capsule's pieces: the day line, Wila's pill, the rank pill with its XP bar, the streak pill and the toggle */
+/* the capsule's pieces: the day line, Wila's pill, the rank pill with its XP bar, the streak pill and the toggle.
+   The title keeps its natural width and Wila's pill takes the room, so her line stays on one line. */
+#games .ftitle{flex:0 1 auto;min-width:0}
+#games .mentor{flex:1 1 280px}
 #gamesTitle{margin:0;font:600 20px/1.2 var(--font-display)}
 #gamesDay{margin:0;font-size:13px;color:var(--on-glass-muted)}
 #games .mentor strong{color:var(--rosy-light)}
@@ -88,8 +115,10 @@ colours plus the Games accent (sky, as in games.css); no amber or yellow anywher
 .gswitch button[aria-pressed=true]{background:var(--beige);color:var(--midnight-green)}
 .gswitch button[aria-disabled=true]{cursor:default;opacity:.7}
 
-/* the progress panel's cards */
+/* the progress panel's cards (the design's spacing: the skills a touch tighter, the week's dots lower) */
 .gcard{border-radius:var(--radius-lg);padding:20px 22px;display:flex;flex-direction:column;gap:12px}
+.gaside .gcard:nth-child(2){gap:10px}
+.gaside .gcard:nth-child(3){padding:18px 22px;gap:10px}
 .gcard h2{margin:0;font:600 17px var(--font-display);color:var(--rosy-light)}
 .grankrow{display:flex;align-items:center;gap:14px}
 .gbig{flex:none;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:var(--games-sky);color:var(--dark-green);font:700 22px/1 var(--font-display)}
@@ -117,6 +146,7 @@ colours plus the Games accent (sky, as in games.css); no amber or yellow anywher
 @media (max-width:1199px){
   .gaside{flex:1 1 100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
   .gaside>section:first-child{grid-column:1/-1}
+  [data-games-view=play] .gveil{background:linear-gradient(180deg,rgba(10,51,35,.42) 0,rgba(10,51,35,.16) 120px,rgba(10,51,35,0) 220px)}
 }
 @media (max-width:760px){
   html:has(#games:not([hidden])){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))}
@@ -125,7 +155,9 @@ colours plus the Games accent (sky, as in games.css); no amber or yellow anywher
   .gweek{position:static;width:auto;margin:0 12px}
   .gwin{margin-left:0}
   .gaside{display:flex}
+  .gveil{background:linear-gradient(180deg,rgba(10,51,35,.42) 0,rgba(10,51,35,.16) 120px,rgba(10,51,35,0) 220px)}
 }
 @media (prefers-reduced-motion:reduce){
   .gstop.today .gdot{animation:none}
+  .gstop.today .gdot::after{animation:none}
 }
