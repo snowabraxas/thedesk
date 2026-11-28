@@ -223,7 +223,14 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
    and the laptop's inside the top of its box, clear of the record player and the monitor above them. */
 @media (hover:none) and (min-width:721px){
   .hs[data-id=workout] .tag{top:4px;bottom:auto;transform:translate(-50%,0)}
-  .hs[data-id=feed] .tag{top:8%;bottom:auto;transform:translate(-50%,0)}
+  .hs[data-id=feed] .tag{top:20px;bottom:auto;transform:translate(-50%,0)} /* under the count badge (24px, 6px above the box) */
+}
+/* From 1024px the HUD lies over the top of the painting again (a tablet held sideways): the tags of the
+   objects under it move clear, Opportunities' and the Scheduler's under their objects, the bookshelf's down
+   the shelf below the chips (44px tall, as high as the shelf's top). */
+@media (hover:none) and (min-width:1024px){
+  .hs[data-id=opps] .tag,.hs[data-id=sched] .tag{bottom:auto;top:100%;transform:translate(-50%,4px)}
+  .hs[data-id=books] .tag{top:64px}
 }
 /* A phone (the painting above the HUD and Wila's card, so nothing here can lie over them). Each tag has its
    own place, clear of every other tag and of every other object's painted box, on screen and inside the

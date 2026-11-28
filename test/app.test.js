@@ -420,6 +420,12 @@ describe('N6: polish at 390 px and contrast', () => {
       const z = Number((rulesFor(css(), s).join(';').match(/z-index:(\d+)/) || [])[1]);
       assert.ok(z > tagZ, `${s} z-index ${z} is above the tags' ${tagZ}`);
     }
+    // From 1024px the HUD lies over the painting's top again: the tags there move out from under it.
+    const wide = mediaBlock(css(), '(hover:none) and (min-width:1024px)');
+    for (const id of ['opps', 'sched']) assert.match(rulesFor(wide, `.hs[data-id=${id}] .tag`).join(';'), /top:100%/, `${id} under its object`);
+    assert.ok(pxOf(rulesFor(wide, '.hs[data-id=books] .tag').join(';'), 'top') >= 56, 'the bookshelf tag below the 44px chips');
+    // And the laptop's sits under its count badge (24px tall, 6px above the box).
+    assert.ok(pxOf(rulesFor(mediaBlock(css(), '(hover:none) and (min-width:721px)'), '.hs[data-id=feed] .tag').join(';'), 'top') >= 18);
   });
 
   test('the bookshelf keeps its full name on a phone, as a spine label down the shelf', () => {
