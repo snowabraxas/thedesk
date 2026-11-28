@@ -75,6 +75,8 @@ TYPE: Fredoka for names, headings and numbers; Inter for reading; Caveat for Sno
 
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
+/* Keyboard focus scrolled into view keeps its ring on screen (3px outline, 3px out). */
+html{scroll-padding-block:12px}
 body{margin:0;background:var(--dark-green);color:var(--beige);font:15px/1.55 var(--font-sans);overflow-x:clip}
 button,input,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
@@ -117,7 +119,6 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
    width, so text on its side tiles keeps 4.5:1 in morning and golden light, and at night too (the
    lamp-lit desk is behind the badge tiles at tablet widths). */
 .backdrop[data-view=feed]{--veil-boost:rgba(16,86,102,.5)}
-.backdrop[data-view=feed][data-phase=night] .veil{background:linear-gradient(180deg,rgba(10,51,35,.28),rgba(10,51,35,0) 55%),linear-gradient(var(--veil-boost),var(--veil-boost)),var(--room-veil)}
 .veil{position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,51,35,.28),rgba(10,51,35,0) 55%),var(--room-veil)}
 .backdrop[data-view=feed][data-phase=morning] .veil,.backdrop[data-view=feed][data-phase=golden] .veil,.backdrop[data-view=news][data-phase=morning] .veil,.backdrop[data-view=news][data-phase=golden] .veil{background:linear-gradient(180deg,rgba(10,51,35,.28),rgba(10,51,35,0) 55%),linear-gradient(var(--veil-boost),var(--veil-boost)),var(--room-veil)}
 .view{position:relative;z-index:1}
@@ -149,12 +150,24 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .hs:focus-visible,.wila:focus-visible{outline-offset:2px}
 .hs:focus-visible::after,.wila:focus-visible::after{content:"";position:absolute;inset:-7px;border:2px solid var(--midnight-green);border-radius:21px;pointer-events:none}
 .wila:focus-visible::after{border-radius:50%}
+/* The bookshelf touches the painting's right edge, which clips: its ring is drawn inside its box. */
+.hs[data-id=books]:focus-visible{outline-offset:-5px}
+.hs[data-id=books]:focus-visible::after{inset:0;border-radius:14px}
 .hs.new .glow{opacity:.55;animation:breathe 3.2s ease-in-out infinite}
 .hs .tag{position:absolute;left:50%;bottom:100%;transform:translate(-50%,6px);white-space:nowrap;font:600 clamp(11px,1.05vw,14px)/1 var(--font-display);letter-spacing:.01em;padding:.5em .85em;border-radius:var(--radius-pill);background:var(--glass-deep);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);color:var(--beige);border:1px solid var(--glass-edge);box-shadow:0 6px 16px rgba(6,30,24,.25);opacity:0;transition:opacity .25s,transform .25s;pointer-events:none}
 .hs:hover .tag,.hs:focus-visible .tag,.labels .hs .tag{opacity:1;transform:translate(-50%,-4px)}
 .hs.locked .tag{border:1px dashed rgba(243,205,198,.75);color:var(--on-glass-muted)}
 /* The bookshelf is as tall as the room: its tag sits inside it, near the top. */
 .hs .tag.in{bottom:auto;top:6%}
+/* From 1024px the HUD lies over the top of the painting (a laptop, a tablet held sideways), so the tags of
+   the objects under it show clear of it, with a mouse, a keyboard or a finger: Opportunities' under its box,
+   the Scheduler's inside the foot of its board, the bookshelf's down the shelf below the chips (44px tall,
+   level with the shelf's top). */
+@media (min-width:1024px){
+  .hs[data-id=opps] .tag{bottom:auto;top:100%}
+  .hs[data-id=sched] .tag{bottom:12px}
+  .hs[data-id=books] .tag{top:64px}
+}
 .hs .badge{position:absolute;right:-6px;top:-6px;pointer-events:none;min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:var(--rosy-brown);color:var(--dark-green);font:600 13px/24px var(--font-display);text-align:center;box-shadow:0 0 0 2px rgba(252,251,243,.85),0 2px 6px rgba(6,30,24,.3);animation:hop 1.6s ease-in-out infinite}
 @keyframes breathe{0%,100%{opacity:.25}50%{opacity:.75}}
 @keyframes hop{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
@@ -225,13 +238,6 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
   .hs[data-id=workout] .tag{top:4px;bottom:auto;transform:translate(-50%,0)}
   .hs[data-id=feed] .tag{top:20px;bottom:auto;transform:translate(-50%,0)} /* under the count badge (24px, 6px above the box) */
 }
-/* From 1024px the HUD lies over the top of the painting again (a tablet held sideways): the tags of the
-   objects under it move clear, Opportunities' and the Scheduler's under their objects, the bookshelf's down
-   the shelf below the chips (44px tall, as high as the shelf's top). */
-@media (hover:none) and (min-width:1024px){
-  .hs[data-id=opps] .tag,.hs[data-id=sched] .tag{bottom:auto;top:100%;transform:translate(-50%,4px)}
-  .hs[data-id=books] .tag{top:64px}
-}
 /* A phone (the painting above the HUD and Wila's card, so nothing here can lie over them). Each tag has its
    own place, clear of every other tag and of every other object's painted box, on screen and inside the
    painting from 320 to 430 px (scripts/audit.js checks). The bookshelf's is a spine label down the shelf. */
@@ -271,7 +277,7 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
    lies over an object (on a 900px window they hid the typewriter and Opportunities). */
 @media (max-width:1023px){
   .room{place-items:start center;align-content:start;padding-bottom:24px}
-  .frame{width:100vw;aspect-ratio:auto;box-shadow:none}
+  .frame{width:100%;aspect-ratio:auto;box-shadow:none}
   .stage{position:relative;aspect-ratio:1672/941}
   .hud,.dialogue{position:static;width:auto;margin:10px 12px 0}
   /* The brand on its own row, the chips sharing the row under it (two by two on a phone). */
@@ -642,6 +648,18 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .art h3,.art p,.art .meta,.tagchip,.drawer h3,.dsrc,.notes li p,.notecard p,.notecard .on,.mentor,.ftitle p,.listhead h2,.nstory h3,.nstory p,.nitem p,.nitemtitle,.ntag,.nbhead,.nnote,.nsrcs a,.nsrc-plain,.nkinds li,.nrname{overflow-wrap:anywhere}
 
 /* ---------- smaller screens ---------- */
+/* The Product Feed at night: its badge captions fell under 4.5:1 over the lamp-lit desk up to about 1365px
+   wide (3.89 to 4.47 at 768 to 1100), so the deeper veil there; wider, the lamp light stays. */
+/* On big screens (from about 1700px) the lamp sits behind the badge card at night: that card glass, and the
+   others, go deeper instead of the whole study, so the lamp light stays. */
+@media (min-width:1700px){
+  .backdrop[data-view=feed][data-phase=night] ~ #feed .glass{--glass-tint:rgba(16,86,102,.62)}
+  .backdrop[data-view=feed][data-phase=night] ~ #feed .badges li:not(.got){background:rgba(10,51,35,.16)}
+  .backdrop[data-view=feed][data-phase=night] ~ #feed .badges li.got{background:rgba(79,104,52,.42)}
+}
+@media (max-width:1365px){
+  .backdrop[data-view=feed][data-phase=night] .veil{background:linear-gradient(180deg,rgba(10,51,35,.28),rgba(10,51,35,0) 55%),linear-gradient(var(--veil-boost),var(--veil-boost)),var(--room-veil)}
+}
 @media (max-width:1199px){
   .capsule{border-radius:var(--radius-lg)}
   /* Here the News desk's glance tiles sit under the stories, and scrolling takes them over the bright TV

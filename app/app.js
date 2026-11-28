@@ -245,8 +245,9 @@ function renderRoom() {
     const row = document.querySelector(`.dl[data-id="${o.id}"]`);
     if (row) {
       // "All read" only when there is an edition and every story in it is read; nothing loaded yet
-      // (Wila says the Product Feed is still being set up) says so; an edition with no stories says nothing.
-      const total = isFeed ? feed.articles.length : isTv ? (signals ? signals.total : -1) : 0;
+      // (Wila says the Product Feed is still being set up; the News edition or state couldn't be fetched)
+      // says so; an edition with no stories says nothing.
+      const total = isFeed ? feed.articles.length : isTv ? (signals && signals.loaded !== false ? signals.total : -1) : 0;
       const fresh = label.startsWith(`${o.name} · `) ? label.slice(o.name.length + 3) : '';
       const state = o.go ? (fresh || (total > 0 ? 'All read' : total < 0 || (isFeed && !total) ? 'Not ready yet' : '')) : locked ? `level ${o.lock}` : 'coming soon';
       row.querySelector('.dlstate').textContent = o.go ? state : locked ? `· level ${o.lock}` : '';

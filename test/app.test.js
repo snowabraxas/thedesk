@@ -429,9 +429,12 @@ describe('N6: polish at 390 px and contrast', () => {
       const z = Number((rulesFor(css(), s).join(';').match(/z-index:(\d+)/) || [])[1]);
       assert.ok(z > tagZ, `${s} z-index ${z} is above the tags' ${tagZ}`);
     }
-    // From 1024px the HUD lies over the painting's top again: the tags there move out from under it.
-    const wide = mediaBlock(css(), '(hover:none) and (min-width:1024px)');
-    for (const id of ['opps', 'sched']) assert.match(rulesFor(wide, `.hs[data-id=${id}] .tag`).join(';'), /top:100%/, `${id} under its object`);
+    // From 1024px the HUD lies over the painting's top: the tags there show clear of it with any pointer
+    // (a mouse or keyboard too, not only touch: the bookshelf's hover tag was under the Preview chip).
+    const wide = mediaBlock(css(), '(min-width:1024px)');
+    assert.equal(mediaBlock(css(), '(hover:none) and (min-width:1024px)'), '', 'not a touch-only block');
+    assert.match(rulesFor(wide, '.hs[data-id=opps] .tag').join(';'), /bottom:auto;top:100%/, 'Opportunities under its box');
+    assert.ok(pxOf(rulesFor(wide, '.hs[data-id=sched] .tag').join(';'), 'bottom') >= 8, "the Scheduler's inside the foot of its board");
     assert.ok(pxOf(rulesFor(wide, '.hs[data-id=books] .tag').join(';'), 'top') >= 56, 'the bookshelf tag below the 44px chips');
     // And the laptop's sits under its count badge (24px tall, 6px above the box).
     assert.ok(pxOf(rulesFor(mediaBlock(css(), '(hover:none) and (min-width:721px)'), '.hs[data-id=feed] .tag').join(';'), 'top') >= 18);
@@ -444,7 +447,8 @@ describe('N6: polish at 390 px and contrast', () => {
 
   test('a desk row says "All read" only when an edition loaded and every story is read', () => {
     const js = read('app.js');
-    assert.match(js, /const total = isFeed \? feed\.articles\.length : isTv \? \(signals \? signals\.total : -1\) : 0;/);
+    // The News edition or state that couldn't be fetched (no signals, or signals with no edition) is "Not ready yet".
+    assert.match(js, /const total = isFeed \? feed\.articles\.length : isTv \? \(signals && signals\.loaded !== false \? signals\.total : -1\) : 0;/);
     assert.match(js, /total > 0 \? 'All read' : total < 0 \|\| \(isFeed && !total\) \? 'Not ready yet' : ''/);
     assert.match(js, /row\.classList\.toggle\('new', !!o\.go && !!fresh\);/, 'coming-soon rows never flip');
   });
