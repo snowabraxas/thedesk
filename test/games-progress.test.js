@@ -353,6 +353,11 @@ describe('checkHistoryLine', () => {
     assert.equal(bad({ solved: 2 }), `history["${KEY}"].solved: must be a whole number from 0 to 1 (got 2)`);
     assert.equal(bad({ puzzles: 3, solved: 4 }), `history["${KEY}"].solved: must be a whole number from 0 to 3 (got 4)`);
     assert.equal(bad({ solved: -1 }), `history["${KEY}"].solved: must be a whole number from 0 to 1 (got -1)`);
+    // Clean and assisted mean every puzzle solved; the other results may have solved any number.
+    assert.equal(bad({ puzzles: 3, solved: 2, result: 'clean' }), `history["${KEY}"].solved: must equal puzzles (3) when the result is "clean" (got 2)`);
+    assert.equal(bad({ solved: 0, result: 'assisted' }), `history["${KEY}"].solved: must equal puzzles (1) when the result is "assisted" (got 0)`);
+    assert.equal(bad({ puzzles: 3, solved: 2, result: 'gave-up' }), null);
+    assert.equal(bad({ solved: 1, result: 'revealed' }), null);
     for (const at of ['2026-12-02T13:05:00', '2026-12-02', 'yesterday', 1764250000000, undefined]) assert.match(bad({ at }), /\.at: must be an ISO time with a zone, like "2026-12-02T13:05:00-05:00" \(got /);
   });
 

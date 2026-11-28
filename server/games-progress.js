@@ -145,6 +145,9 @@ export function checkHistoryLine(key, line) {
     whole('time_s', 0, MAX_TIME_S) ||
     (line.puzzles === 1 || line.puzzles === 3 ? null : `${at('puzzles')}: must be 1 or 3 ${got('puzzles')}`) ||
     whole('solved', 0, line.puzzles) ||
+    // Clean and assisted mean every puzzle was solved (the note's definitions), so a line can't say
+    // "clean" and pay for 2 of 3 grids, or "assisted" with nothing solved and move the dial up.
+    ((line.result === 'clean' || line.result === 'assisted') && line.solved !== line.puzzles ? `${at('solved')}: must equal puzzles (${line.puzzles}) when the result is ${show(line.result)} ${got('solved')}` : null) ||
     (isDateTime(line.at) ? null : `${at('at')}: must be an ISO time with a zone, like "2026-12-02T13:05:00-05:00" ${got('at')}`)
   );
 }
@@ -202,7 +205,7 @@ export const isClean = (line) => line.result === 'clean' && allSolved(line);
 /** Every puzzle solved, clean or assisted. */
 export const isSolved = (line) => (line.result === 'clean' || line.result === 'assisted') && allSolved(line);
 // For the difficulty walk: a clean or assisted result is a win (the note's words), anything else a miss.
-const isWin = (line) => line.result === 'clean' || line.result === 'assisted';
+const isWin = (line) => (line.result === 'clean' || line.result === 'assisted') && allSolved(line);
 
 // Date order: by date, then by when the round was played (`at`), then slot (day before long).
 const byPlay = (a, b) => a.date.localeCompare(b.date) || Date.parse(a.at) - Date.parse(b.at) || a.slot.localeCompare(b.slot);
