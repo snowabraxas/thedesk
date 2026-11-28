@@ -406,7 +406,7 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .card{border-radius:var(--radius-lg);padding:18px 20px;display:flex;flex-direction:column;gap:6px;scroll-margin-top:24px}
 /* A faint shade at the top of the Product Feed's tiles, behind their rosy headings, which sit where the
    golden window is brightest. */
-.card,.shelves{background-image:linear-gradient(rgba(10,51,35,.16),rgba(10,51,35,0) 64px)}
+#feed .card,#feed .shelves{background-image:linear-gradient(rgba(10,51,35,.16),rgba(10,51,35,0) 64px)}
 .cardhead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 8px}
 .hint{font-size:12px;color:var(--on-glass-muted)}
 .fig{position:relative;height:260px}

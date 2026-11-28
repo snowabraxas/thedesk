@@ -421,8 +421,10 @@ describe('N6: polish at 390 px and contrast', () => {
     assert.match(rulesFor(css(), '#newsMoreBtn:hover .nmorelabel').join(';'), /background:var\(--midnight-green\)/);
   });
 
-  test("the Product Feed's corner gets the deeper veil at every width", () => {
+  test("the Product Feed's corner gets the deeper veil at every width, and its tiles (not News's) a shade under their headings", () => {
     assert.match(rulesFor(css(), '.backdrop[data-view=feed]').join(';'), /--veil-boost:rgba\(16,86,102,\.5\)/);
+    assert.match(rulesFor(css(), '#feed .card').join(';'), /background-image:linear-gradient/);
+    assert.equal(rulesFor(css(), '.card').some((b) => /background-image/.test(b)), false, "News's glance tiles (also .card) stay as N4 made them");
   });
 });
 
