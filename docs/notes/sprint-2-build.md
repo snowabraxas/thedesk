@@ -469,8 +469,9 @@ The TV's tag holds both (`.tfull`, `.tshort`) and the CSS shows one. Every hotsp
 
 | Check | Before (main) | After (n6-polish) |
 | --- | --- | --- |
-| Text under 4.5:1 (room, Product Feed, News; morning, golden, night; 1440 and 390) | fresh 24 runs, used 33 runs, all on the Product Feed. Worst: "How teams operate 2/2" 2.60, "you" 2.73 (theme map, used, phone night); the folder placeholder 3.21; "Level 1 · 100 XP to next" 4.14; "Badges" 4.07; "Shelves", "Theme map" 4.42 to 4.48; badge captions 4.13 to 4.49 | none. Worst per page: room 4.77 ("All read" in the desk list, phone), Product Feed 4.55 ("Write your first note", used, golden 1440), News 4.78 (unchanged) |
+| Text under 4.5:1 (room, Product Feed, News; morning, golden, night; 1440 and 390) | fresh 24 runs, used 33 runs, all on the Product Feed. Worst: "How teams operate 2/2" 2.60, "you" 2.73 (theme map, used, phone night); the folder placeholder 3.21; "Level 1 · 100 XP to next" 4.14; "Badges" 4.07; "Shelves", "Theme map" 4.42 to 4.48; badge captions 4.13 to 4.49 | none. Worst per page: room 4.85 ("All read" in the desk list, phone, golden), Product Feed 4.55 ("Write your first note", used, golden 1440), News 4.78 (unchanged) |
 | Hover under 4.5:1 | News banner "Read" 4.47, shelf "Open" 4.49, room "Bookstore" tag 4.497 (golden) | none |
+| News page, still shots | | pixel-identical to main at 1440; on a phone only the bottom bar's glass is deeper (`--glass-deep`, at most 5 of 255) |
 | Controls a 44 px finger doesn't fit | room @390: 10 hotspots + Wila's orb (13 px); feed: every article title (26 at 1440, 22 at 390) | none (room @390: 26 controls with the desk list; 15 at 1440) |
 | Room tag text covered or off screen | Bookstore off the right edge at every width (10 of 115 points at 390); Typewriter under Product Feed at 360; Workout Coach's letters under Language's hotspot (a tap opened Language) | none, at 360, 375, 390 and 430, in every TV state |
 
