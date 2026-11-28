@@ -50,6 +50,13 @@ import path from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 
+// In every page shot: writes sent with keepalive (or as beacons) never leave it.
+const NO_EXIT_WRITES = () => {
+  const real = window.fetch.bind(window);
+  window.fetch = (url, opts) => (opts && opts.keepalive && opts.method && opts.method !== 'GET' ? Promise.resolve(new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } })) : real(url, opts));
+  if (navigator.sendBeacon) navigator.sendBeacon = () => true;
+};
+
 const USAGE = 'Usage: node scripts/screens.js <baseUrl> <outDir> [label] [--now=<ISO>|--now=real] [--only=<room,feed,news,tv>]';
 const VIEWPORTS = [
   { width: 1440, height: 900, isMobile: false, hasTouch: false },
@@ -503,6 +510,9 @@ async function run() {
   try {
     for (const vp of VIEWPORTS) {
       const context = await browser.newContext(contextOptions(vp));
+      // The stores' flush on exit (a keepalive PUT) leaves through the browser, past the save mocks: answered
+      // in the page instead, so the shots never change the Desk they look at.
+      await context.addInitScript(NO_EXIT_WRITES);
       context.setDefaultTimeout(STEP_TIMEOUT);
       if (frozenNow) await context.clock.setFixedTime(frozenNow);
       console.log(`${vp.width}x${vp.height}`);
@@ -576,6 +586,7 @@ async function run() {
       if (hasNews && only.has('tv')) {
         const closeups = vp === VIEWPORTS[0];
         const tvContext = closeups ? await browser.newContext({ ...contextOptions(vp), deviceScaleFactor: 2 }) : context;
+        if (closeups) await tvContext.addInitScript(NO_EXIT_WRITES);
         tvContext.setDefaultTimeout(STEP_TIMEOUT);
         if (frozenNow) await tvContext.clock.setFixedTime(frozenNow);
         for (const phase of PHASES) written.push(...await shootTv(tvContext, vp, phase, closeups));

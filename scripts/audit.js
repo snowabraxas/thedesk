@@ -162,6 +162,12 @@ async function keepDataUntouched(page, xp = null) {
   });
 }
 const OPEN = new Set();
+// In every audited page: writes sent with keepalive (or as beacons) never leave it.
+const NO_EXIT_WRITES = () => {
+  const real = window.fetch.bind(window);
+  window.fetch = (url, opts) => (opts && opts.keepalive && opts.method && opts.method !== 'GET' ? Promise.resolve(new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } })) : real(url, opts));
+  if (navigator.sendBeacon) navigator.sendBeacon = () => true;
+};
 const contextFor = async (browser, { w, h }, touch = isTouch({ w, h })) => {
   const ctx = await browser.newContext({
     viewport: { width: w, height: h }, deviceScaleFactor: 1, isMobile: touch, hasTouch: touch,
@@ -169,6 +175,19 @@ const contextFor = async (browser, { w, h }, touch = isTouch({ w, h })) => {
   });
   ctx.setDefaultTimeout(20000);
   ctx.setDefaultNavigationTimeout(30000);
+  // Nothing written ever reaches the Desk: any write the pages' own mocks don't answer is answered here, and
+  // each page leaves through about:blank before its context closes, so the save it sends as it goes (a
+  // keepalive PUT on pagehide, which a closing context doesn't route) is answered by its mock too. (A
+  // folder deleted in the states pass once reached the used test Desk that way.)
+  await ctx.route(url => url.origin === base.origin && url.pathname.startsWith('/api/'), route => (route.request().method() === 'GET' ? route.fallback() : route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' })));
+  // A keepalive fetch sent as a page goes (the stores' flush on exit) leaves through the browser, past any
+  // route: here it is answered in the page instead, and beacons are dropped.
+  await ctx.addInitScript(NO_EXIT_WRITES);
+  const close = ctx.close.bind(ctx);
+  ctx.close = async () => {
+    for (const pg of ctx.pages()) await Promise.race([pg.goto('about:blank').catch(() => {}), new Promise(r => setTimeout(r, 5000))]);
+    return close();
+  };
   OPEN.add(ctx); ctx.on('close', () => OPEN.delete(ctx));
   return ctx;
 };
