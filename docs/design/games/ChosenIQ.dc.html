@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Games desk, game open: IQ patterns</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0A3323}
+</style>
+</helmet>
+<div style="min-height: 100vh">
+<dc-import name="Chosen" start="play" light="{{ light }}" today="{{ today }}" game="{{ game }}" hint-size="100%,1000px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"light":{"editor":"enum","options":["day","golden","night"],"default":"day"},"today":{"editor":"enum","options":["Wednesday","Friday","Saturday"],"default":"Wednesday"},"game":{"editor":"enum","options":["Mini grid","Nonogram","IQ patterns"],"default":"IQ patterns"},"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { light: this.props.light ?? 'day', today: this.props.today ?? 'Wednesday', game: this.props.game ?? 'IQ patterns' };
+  }
+}
+</script>
+</body>
+</html>

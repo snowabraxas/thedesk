@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Games desk, game HUD</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&amp;family=Inter:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0;background:#0A3323}
+a{color:#FCFBF3}a:hover{color:#F3CDC6}
+button{font:inherit}
+.world{position:absolute;inset:0;background:url(/_blob/57820d1041a557e3c8677feac6348b6a) center 72%/cover no-repeat}
+.hud{background:linear-gradient(180deg,rgba(16,86,102,.92),rgba(10,51,35,.92));border:3px solid #FCFBF3;box-shadow:0 0 0 3px rgba(16,86,102,.85),0 14px 30px rgba(4,20,16,.45)}
+</style>
+</helmet>
+<div style="position: relative; min-height: 100vh; overflow: hidden; color: #FCFBF3; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.5">
+<div class="world" aria-hidden="true"></div>
+<div aria-hidden="true" style="position: absolute; inset: 0; background: radial-gradient(ellipse 46% 60% at 50% 52%, rgba(4,20,16,0) 40%, rgba(4,20,16,.55) 100%)"></div>
+
+<div style="position: relative; min-height: 100vh; box-sizing: border-box; padding: 22px clamp(14px, 2.2vw, 32px); display: flex; flex-direction: column; gap: 18px">
+
+<header style="display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; justify-content: space-between">
+<div class="hud" style="border-radius: 22px; padding: 10px 16px 12px 10px; display: flex; gap: 12px; align-items: center; flex: 0 1 380px">
+<span aria-hidden="true" style="flex: 0 0 auto; width: 58px; height: 58px; border-radius: 16px; background: #FCFBF3; color: #105666; display: grid; place-items: center; font: 700 26px/1 Fredoka, sans-serif; box-shadow: inset 0 -4px 0 rgba(0,0,0,.15)">7</span>
+<div style="flex: 1; min-width: 0">
+<p style="margin: 0; font: 700 18px/1.2 Fredoka, sans-serif">Snow <span style="font-weight: 500; color: #F3CDC6">· Puzzle Apprentice</span></p>
+<div aria-hidden="true" style="margin-top: 6px; height: 14px; border-radius: 8px; background: rgba(4,20,16,.6); border: 2px solid rgba(252,251,243,.5); overflow: hidden"><div style="height: 100%; width: 68%; background: linear-gradient(180deg, #c3e4ea, #9FD0DA); border-right: 2px solid #FCFBF3"></div></div>
+<p style="margin: 4px 0 0; font-size: 12px; color: #dfe3c8">340 / 500 XP to Strategist</p>
+</div>
+</div>
+
+<div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center">
+<span class="hud" style="border-radius: 999px; min-height: 44px; padding: 0 16px; display: inline-flex; align-items: center; gap: 8px; font: 700 18px/1 Fredoka, sans-serif">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="#D3968C" stroke="#FCFBF3" stroke-width="1.5" aria-hidden="true"><path d="M12 3c1 4 5 5 5 10a5 5 0 01-10 0c0-3 2-4 2-6 1 1 2 2 3 2 0-2-1-4 0-6z"></path></svg>
+6 <span style="font: 500 12px Inter, sans-serif; color: #dfe3c8">day streak</span></span>
+<span class="hud" style="border-radius: 999px; min-height: 44px; padding: 0 16px; display: inline-flex; align-items: center; gap: 8px; font: 700 18px/1 Fredoka, sans-serif">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="#9FD0DA" stroke="#FCFBF3" stroke-width="1.5" aria-hidden="true"><path d="M12 2l3 6 6 1-4.5 4.5L18 20l-6-3-6 3 1.5-6.5L3 9l6-1z"></path></svg>
+12 <span style="font: 500 12px Inter, sans-serif; color: #dfe3c8">clean solves</span></span>
+<span class="hud" style="border-radius: 999px; min-height: 44px; padding: 0 16px; display: inline-flex; align-items: center; gap: 8px; font: 700 18px/1 Fredoka, sans-serif">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="#839958" stroke="#FCFBF3" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="9" r="6"></circle><path d="M9 14l-2 8 5-3 5 3-2-8"></path></svg>
+5 <span style="font: 500 12px Inter, sans-serif; color: #dfe3c8">badges</span></span>
+<a href="#" class="hud" aria-label="Back to the room" style="width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FCFBF3" stroke-width="2" aria-hidden="true"><path d="M4 11l8-7 8 7v9H4z"></path><path d="M10 20v-5h4v5"></path></svg></a>
+</div>
+</header>
+
+<div style="flex: 1; display: flex; justify-content: center; align-items: center; padding: 8px 0">
+<div style="width: 100%; max-width: 480px">
+<dc-import name="Puzzle" skin="hud" long="{{ long }}" hint-size="100%,660px"></dc-import>
+</div>
+</div>
+
+<footer style="display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; justify-content: space-between">
+<div class="hud" style="border-radius: 20px; padding: 14px 18px; display: flex; gap: 14px; align-items: flex-start; flex: 0 1 460px">
+<span aria-hidden="true" style="flex: 0 0 auto; width: 48px; height: 48px; border-radius: 50%; background: radial-gradient(circle at 38% 35%, #fffbe9, #f3d2cb 45%, #D3968C 100%); box-shadow: 0 0 18px 6px rgba(211,150,140,.55)"></span>
+<div>
+<p style="margin: 0; font: 700 15px/1.2 Fredoka, sans-serif; color: #F3CDC6; letter-spacing: .04em">WILA</p>
+<p style="margin: 4px 0 0; font-size: 15px">{{ wilaLine }}</p>
+</div>
+</div>
+
+<section class="hud" aria-label="Quest log" style="border-radius: 20px; padding: 14px 18px; flex: 0 1 340px; display: flex; flex-direction: column; gap: 10px">
+<p style="margin: 0; font: 700 13px/1 Fredoka, sans-serif; letter-spacing: .14em; color: #F3CDC6">QUEST LOG</p>
+<p style="margin: 0; font-size: 14px">{{ quest }}</p>
+<div style="display: flex; gap: 6px; align-items: center">
+<sc-for list="{{ week }}" as="d" hint-placeholder-count="5">
+<span title="{{ d.name }}" style="flex: 1; height: 12px; border-radius: 6px; {{ d.style }}"></span>
+</sc-for>
+</div>
+<p style="margin: 0; font-size: 12px; color: #dfe3c8">Mon to Fri · the last bar is Friday’s long game</p>
+</section>
+</footer>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"long":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const long = this.props.long ?? false;
+    const done = 'background: #839958; border: 2px solid #FCFBF3;';
+    const today = 'background: #9FD0DA; border: 2px solid #FCFBF3; box-shadow: 0 0 10px 2px rgba(159,208,218,.8);';
+    const ahead = 'background: rgba(4,20,16,.5); border: 2px solid rgba(252,251,243,.4);';
+    const fri = 'background: rgba(211,150,140,.35); border: 2px solid #D3968C;';
+    const w = long
+      ? [['Mon', done], ['Tue', done], ['Wed', done], ['Thu', done], ['Fri', today]]
+      : [['Mon', done], ['Tue', done], ['Wed', today], ['Thu', ahead], ['Fri', fri]];
+    return {
+      long,
+      week: w.map(([name, style]) => ({ name, style })),
+      wilaLine: long ? 'The long game is open. Three grids, 25 minutes. Race me, or team up?' : 'New day, new puzzle. It’s a logic one. Pick solo, team up, or race me.',
+      quest: long ? 'Friday: clear the Tower, 3 grids in a row. Reward: +120 XP and the Tower badge.' : 'Today: solve the mini grid. Clean solve: +40 XP.'
+    };
+  }
+}
+</script>
+</body>
+</html>
