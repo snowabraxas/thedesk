@@ -234,12 +234,33 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
   /* Wila's orb: a box rising from the orb toward the empty wall, clear of Astrology and the TV's tag. */
   .wila::before{content:"";position:absolute;left:0;top:auto;bottom:0;width:46px;height:48px}
 }
+/* The phone's desk list (hidden on wider screens, where the objects themselves are big enough). */
+.desklist{display:none}
+.frame.zoom .desklist{opacity:0}
 @media (max-width:720px){
   .room{place-items:start center;align-content:start;padding-bottom:24px}
   .frame{width:100vw;aspect-ratio:auto;box-shadow:none}
   .stage{position:relative;aspect-ratio:1672/941}
   .hud,.dialogue{position:static;width:auto;margin:10px 12px 0}
   .brand{flex:1;border-radius:var(--radius-lg)}
+  /* The four chips in a tidy two-by-two grid under the brand. */
+  .chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+  .chip{justify-content:center}
+  .desklist{display:flex;flex-direction:column;gap:10px;margin:12px 12px 0;padding:16px 14px 14px;border-radius:var(--radius-lg);transition:opacity .4s ease}
+  .desklist h2{margin:0 0 2px 6px;font:600 17px/1.2 var(--font-display);color:var(--rosy-light)}
+  .dlsub{margin:6px 0 0 6px;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--on-glass-muted)}
+  .desklist ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+  .desklist .dlsoon{display:flex;flex-wrap:wrap;gap:8px}
+  .dl{width:100%;min-height:48px;display:flex;align-items:center;gap:12px;padding:8px 14px;border-radius:var(--radius-md);border:1px solid var(--glass-edge);background:var(--pill-tint);color:var(--beige);text-align:left}
+  .dl:hover{background:var(--midnight-green)}
+  .dl.open{min-height:58px;padding:10px 16px}
+  .dl.open .dlname{font:600 16px/1.2 var(--font-display)}
+  .dl .dlstate{margin-left:auto;font-size:13px;color:var(--on-glass-muted);text-align:right}
+  .dl.open.new .dlstate{color:var(--beige);font-weight:600}
+  .dlsoon .dl{width:auto;min-height:44px;gap:5px;padding:0 15px;border-radius:var(--radius-pill)}
+  .dlsoon .dlname{font-weight:600;font-size:14px}
+  .dlsoon .dl .dlstate{margin-left:0;font-size:13px}
+  .dlsoon .dl .dlstate:empty{display:none}
 }
 
 /* ---------- the toast (one, for the room and the feed) ---------- */
@@ -316,9 +337,12 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .newfolder label{margin:2px 0 0 10px;font-size:13px;color:var(--on-glass-muted)}
 .row{display:flex;gap:8px;align-items:center}
 .row.end{justify-content:flex-end}
-.newfolder input{flex:1 1 auto;min-height:44px;border-radius:var(--radius-pill);padding:0 14px;background:rgba(10,51,35,.3);border:1px solid var(--glass-edge);color:var(--beige);font-size:16px}
+/* The field never shrinks below its placeholder: in the 264px shelf column it takes the whole row and
+   Add sits under it, on the right; wider (a phone, stacked) they share one row. */
+.newfolder .row{flex-wrap:wrap}
+.newfolder input{flex:1 1 168px;min-height:44px;border-radius:var(--radius-pill);padding:0 14px;background:rgba(10,51,35,.3);border:1px solid var(--glass-edge);color:var(--beige);font-size:16px}
 .newfolder input::placeholder{color:var(--on-glass-muted);opacity:1}
-.addbtn{flex:none;min-height:44px;padding:0 18px;border-radius:var(--radius-pill);border:0;background:var(--moss-light);color:var(--dark-green);font-weight:600}
+.addbtn{flex:none;margin-left:auto;min-height:44px;padding:0 18px;border-radius:var(--radius-pill);border:0;background:var(--moss-light);color:var(--dark-green);font-weight:600}
 .addbtn:hover{background:var(--beige)}
 
 /* the edition */

@@ -38,6 +38,9 @@ const ICON = {
   pencil: icon('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'),
   trash: icon('<path d="M4 7h16"/><path d="M9.5 7V4.5h5V7"/><path d="M6.5 7l1 13h9l1-13"/>'),
   star: icon('<path d="M12 3l2.6 5.5 6 .8-4.4 4.2 1.1 6L12 16.6 6.7 19.5l1.1-6L3.4 9.3l6-.8z"/>'),
+  // The two open desks in the phone's desk list: the laptop and the TV.
+  laptop: icon('<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>'),
+  tv: icon('<rect x="3" y="7" width="15" height="12" rx="2"/><path d="M8 3.5l3 3.5 3-3.5"/><path d="M21 10v1M21 14v1"/>'),
   // On air: the TV's breaking mark.
   onAir: icon('<circle cx="12" cy="12" r="1.6"/><path d="M8.6 8.6a4.8 4.8 0 0 0 0 6.8M15.4 8.6a4.8 4.8 0 0 1 0 6.8M5.8 5.8a8.8 8.8 0 0 0 0 12.4M18.2 5.8a8.8 8.8 0 0 1 0 12.4"/>'),
 };
@@ -175,14 +178,27 @@ function buildHotspots() {
   $('#hotspots').innerHTML = OBJECTS.map(o =>
     `<button class="hs${o.id === 'news' ? ' tv' : ''}" data-id="${o.id}" style="left:${o.l}%;top:${o.t}%;width:${o.w}%;height:${o.h}%" aria-label="${esc(o.name)}">
       <span class="glow"></span>${o.id === 'news' ? TV_SCREEN : ''}<span class="tag${o.tagIn ? ' in' : ''}">${TAG_PARTS}</span>${o.id === 'news' ? TV_MARK : ''}</button>`).join('');
-  $('#hotspots').addEventListener('click', e => {
-    const b = e.target.closest('.hs'); if (!b) return;
-    const o = OBJECTS.find(x => x.id === b.dataset.id);
-    if (o.go) return openDesk(o.go);
-    if (!ready) return;
-    if (o.lock && level() < o.lock) return toast(`${o.name} unlocks at level ${o.lock}. You're level ${level()}, so keep going.`);
-    toast(`${o.name} is desk ${o.desk} in the build order. It opens once it's built.`);
-  });
+  $('#hotspots').addEventListener('click', e => { const b = e.target.closest('.hs'); if (b) pressObject(b.dataset.id); });
+}
+// An object in the room, pressed (its hotspot, or its row in the phone's desk list).
+function pressObject(id) {
+  const o = OBJECTS.find(x => x.id === id); if (!o) return;
+  if (o.go) return openDesk(o.go);
+  if (!ready) return;
+  if (o.lock && level() < o.lock) return toast(`${o.name} unlocks at level ${o.lock}. You're level ${level()}, so keep going.`);
+  toast(`${o.name} is desk ${o.desk} in the build order. It opens once it's built.`);
+}
+// On a phone the objects in the painting are small, so every desk is also a row under Wila (style.css
+// shows the list only there): the open desks first, with their state, then the others in build order.
+// Each row does what its object does; its name says what the object's tag says.
+const DESK_ICON = { feed: ICON.laptop, news: ICON.tv };
+const buildOrder = o => (o.go === 'feed' ? 0 : o.go ? 1 : o.lock ? 100 + o.lock : o.desk);
+function buildDeskList() {
+  const sorted = [...OBJECTS].sort((a, b) => buildOrder(a) - buildOrder(b));
+  const row = o => `<li><button type="button" class="dl${o.go ? ' open' : ''}" data-id="${o.id}">${o.go ? DESK_ICON[o.id] || '' : ''}<span class="dlname">${esc(o.name)}</span><span class="dlstate"></span></button></li>`;
+  $('#deskOpen').innerHTML = sorted.filter(o => o.go).map(row).join('');
+  $('#deskSoon').innerHTML = sorted.filter(o => !o.go).map(row).join('');
+  $('#deskList').addEventListener('click', e => { const b = e.target.closest('.dl'); if (b) pressObject(b.dataset.id); });
 }
 // The light, the date and the moon don't depend on Snow's state, so they show straight away.
 // The blurred study behind every page follows the same light.
@@ -219,6 +235,14 @@ function renderRoom() {
     tag.querySelector('.tfull').textContent = label;
     tag.querySelector('.tshort').textContent = short;
     b.setAttribute('aria-label', label);
+    // Its row in the phone's desk list: the same words.
+    const row = document.querySelector(`.dl[data-id="${o.id}"]`);
+    if (row) {
+      const state = o.go ? (label.startsWith(`${o.name} · `) ? label.slice(o.name.length + 3) : 'All read') : locked ? `level ${o.lock}` : 'coming soon';
+      row.querySelector('.dlstate').textContent = o.go ? state : locked ? `· level ${o.lock}` : '';
+      row.setAttribute('aria-label', `${o.name} · ${state}`);
+      row.classList.toggle('new', o.go && state !== 'All read');
+    }
     let badge = b.querySelector('.badge');
     if (isFeed && unread) { if (!badge) { badge = document.createElement('span'); badge.className = 'badge'; b.appendChild(badge); } badge.textContent = unread; }
     else if (badge) badge.remove();
@@ -532,6 +556,7 @@ const news = createNewsPage({ award, toast, isReady: () => ready, canAward: () =
 
 /* ================= start ================= */
 buildHotspots();
+buildDeskList();
 route();
 // The backdrop changes light with a soft fade, but not on the first paint: opening the page shows the
 // study straight away, so the caret stays the desk's one opening motion.
