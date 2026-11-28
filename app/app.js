@@ -412,17 +412,19 @@ function drawMap() {
 // check of what was drawn, so a label the measure got wrong is left out rather than touching anything.
 // getBBox leaves out the halo, so 3px is kept clear.
 const SVG_NS = 'http://www.w3.org/2000/svg';
-let measureCanvas = null;
 function drawLabels(T, nodes, you, W, H) {
   const group = mapSvg.querySelector('.labels');
+  // Measured as drawn: a hidden label in the map itself (its font, the count's weight).
   const probe = document.createElementNS(SVG_NS, 'text');
-  probe.setAttribute('x', '0'); probe.setAttribute('y', '0'); probe.textContent = 'Hg';
+  probe.setAttribute('x', '0'); probe.setAttribute('y', '0'); probe.setAttribute('visibility', 'hidden'); probe.textContent = 'Hg';
   group.appendChild(probe);
-  const bb = probe.getBBox(), cs = getComputedStyle(probe);
-  probe.remove();
-  const ctx = (measureCanvas ||= document.createElement('canvas').getContext('2d'));
-  const font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`, bold = `600 ${cs.fontSize} ${cs.fontFamily}`;
-  const measure = (text) => { ctx.font = /^ \d+\/\d+$/.test(text) ? bold : font; return ctx.measureText(text).width; };
+  const bb = probe.getBBox();
+  const sizes = new Map();
+  const widthOf = (name, count) => { probe.textContent = name; if (count) { const c = document.createElementNS(SVG_NS, 'tspan'); c.setAttribute('class', 'cnt'); c.textContent = ` ${count}`; probe.appendChild(c); } return probe.getComputedTextLength(); };
+  const measure = (text) => {
+    if (!sizes.has(text)) { const m = /^ (\d+\/\d+)$/.exec(text); sizes.set(text, m ? widthOf('x', m[1]) - widthOf('x', '') : widthOf(text, '')); }
+    return sizes.get(text);
+  };
   const order = T.map((t, i) => i).sort((a, b) => T[b].score - T[a].score || T[b].total - T[a].total || a - b);
   const rank = new Map(order.map((i, k) => [i, k]));
   const items = T.map((t, i) => {
@@ -431,6 +433,7 @@ function drawLabels(T, nodes, you, W, H) {
   });
   const circles = [...nodes, you];
   const placed = layoutLabels(items, circles, W, H, { measure, h: bb.height, oy: bb.y });
+  probe.remove();
   const els = [];
   placed.forEach((p, i) => {
     if (!p) return;

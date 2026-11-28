@@ -474,7 +474,7 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .savebox summary::-webkit-details-marker{display:none}
 .savebox[open] summary svg.ic{transform:rotate(180deg)}
 .savebox .menu{position:absolute;z-index:5;top:calc(100% + 6px);left:0;min-width:240px;max-width:min(320px,80vw);padding:8px;border-radius:var(--radius-md);background:var(--beige);border:1px solid var(--frost-edge);box-shadow:var(--shadow-frost),0 2px 0 rgba(10,51,35,.06);color:var(--dark-green)}
-.savebox .menu label{display:flex;gap:10px;align-items:center;min-height:44px;padding:0 10px;border-radius:var(--radius-sm);font-size:15px;overflow-wrap:anywhere}
+.savebox .menu label{display:flex;gap:10px;align-items:center;min-height:46px;padding:0 10px;border-radius:var(--radius-sm);font-size:15px;overflow-wrap:anywhere}
 .savebox .menu label:hover{background:var(--chip)}
 .savebox .menu input{flex:none;width:20px;height:20px;margin:0;accent-color:var(--midnight-green)}
 .savebox .empty{font-size:14px;color:var(--ink-muted);padding:8px 10px}
@@ -703,15 +703,17 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
   .backdrop[data-view=feed][data-phase=night] ~ #feed .badges li.got{background:rgba(79,104,52,.42)}
 }
 @media (max-width:1365px){
+  /* The News desk up to 1365px wide: the Product Feed's deeper boost, at night too ("Today's top 3" sat on
+     the lamp-lit wall at night at 1200 to 1365; under 1200 the glance tiles sit under the stories and scroll
+     over the bright TV corner), and its glance tiles a faint shade at the top behind their rosy headings.
+     At 1440 they sit beside the stories and keep 4.5:1 without either, so News there is unchanged. */
+  .backdrop[data-view=news]{--veil-boost:rgba(16,86,102,.5)}
+  .backdrop[data-view=news][data-phase=night] .veil{background:linear-gradient(180deg,rgba(10,51,35,.28),rgba(10,51,35,0) 55%),linear-gradient(var(--veil-boost),var(--veil-boost)),var(--room-veil)}
+  #news .nside .card{background-image:linear-gradient(rgba(10,51,35,.18),rgba(10,51,35,0) 64px)}
   .backdrop[data-view=feed][data-phase=night] .veil{background:linear-gradient(180deg,rgba(10,51,35,.28),rgba(10,51,35,0) 55%),linear-gradient(var(--veil-boost),var(--veil-boost)),var(--room-veil)}
 }
 @media (max-width:1199px){
   .capsule{border-radius:var(--radius-lg)}
-  /* Here the News desk's glance tiles sit under the stories, and scrolling takes them over the bright TV
-     corner of the study: the Product Feed's deeper boost, at night too. (At 1440 they sit beside the
-     stories and keep 4.5:1 without it.) */
-  .backdrop[data-view=news]{--veil-boost:rgba(16,86,102,.5)}
-  .backdrop[data-view=news][data-phase=night] .veil{background:linear-gradient(180deg,rgba(10,51,35,.28),rgba(10,51,35,0) 55%),linear-gradient(var(--veil-boost),var(--veil-boost)),var(--room-veil)}
   .ncols{grid-template-columns:minmax(0,1fr)}
   /* Under the edition, the glance tiles sit two by two. */
   .nside{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}

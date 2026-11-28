@@ -506,9 +506,13 @@ describe('N6: polish at 390 px and contrast', () => {
     assert.equal(rulesFor(top, '.backdrop[data-view=feed][data-phase=night] .veil').length, 0, 'not at every width');
     assert.match(rulesFor(mediaBlock(css(), '(max-width:1365px)'), '.backdrop[data-view=feed][data-phase=night] .veil').join(';'), /var\(--veil-boost\)/);
     assert.match(rulesFor(mediaBlock(css(), '(min-width:1700px)'), '.backdrop[data-view=feed][data-phase=night] ~ #feed .glass').join(';'), /--glass-tint:rgba\(16,86,102,\.62\)/);
-    const narrow = mediaBlock(css(), '(max-width:1199px)');
+    // News: the same boost and night veil up to 1365px ("Today's top 3" on the lamp-lit wall at 1200 to 1365),
+    // and its glance tiles a top shade; nothing of it at 1440, where News stays as Snow liked it.
+    const narrow = mediaBlock(css(), '(max-width:1365px)');
     assert.match(rulesFor(narrow, '.backdrop[data-view=news][data-phase=night] .veil').join(';'), /var\(--veil-boost\)/);
     assert.match(rulesFor(narrow, '.backdrop[data-view=news]').join(';'), /--veil-boost:rgba\(16,86,102,\.5\)/);
+    assert.match(rulesFor(narrow, '#news .nside .card').join(';'), /background-image:linear-gradient/);
+    assert.equal(rulesFor(top, '.backdrop[data-view=news]').length, 0);
   });
 
   test('theme map labels are drawn after every node and spread apart, and the night halo never touches "you"', () => {

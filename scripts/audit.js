@@ -50,7 +50,7 @@ const list = (name, dflt) => flag(name, dflt).split(',').filter(Boolean);
 const size = s => { const [w, h] = s.split('x').map(Number); return { w, h: h || (w <= 760 ? 844 : 900) }; };
 const base = new URL(argv.find(a => !a.startsWith('--')));
 const VIEWS = list('views', 'room,feed,news');
-const SIZES = list('sizes', '1440x900,1100x800,900x800,768x1024,390x844,430x740,390x700,375x667,360x740').map(size);
+const SIZES = list('sizes', '1440x900,1366x768,1300x760,1100x800,1024x768,980x600,900x800,768x1024,844x390,390x844,430x740,390x700,375x667,360x740').map(size);
 const PHASES = list('phases', 'morning,golden,night');
 const TAG_SIZES = list('tags', '320x700,360x740,375x667,390x844,430x740,768x1024,820x1180,1024x768,1180x820,844x390,932x430').map(size);
 const STEP = Number(flag('step', '60'));
@@ -61,8 +61,16 @@ const PHASE_HOURS = { morning: 0, golden: 6, night: 10.5 };
 const MIN_RATIO = 4.5;
 const MIN_TARGET = 44;
 const isPhone = w => w <= 760;
+// A phone either way up: touch, no hover.
+const isTouch = ({ w, h }) => w <= 760 || (h <= 500 && w <= 950);
+// The widest HUD: a golden-hour preview on a long date ("Wednesday, September 30 · Golden hour (preview)"),
+// at level 12. Room runs add it as a light of its own.
+const LONG = { at: new Date('2026-09-30T18:00:00-04:00'), xp: 1150 };
 const ART = JSON.parse(readFileSync(new URL('../data/room-art.json', import.meta.url), 'utf8'));
-const MOUSE_TAG_SIZES = [{ w: 1024, h: 768 }, { w: 1280, h: 800 }, { w: 1440, h: 900 }];
+// A mouse: a desktop window zoomed to 400% (320 CSS px), a narrow window, and the laptop layout.
+const MOUSE_TAG_SIZES = [{ w: 320, h: 568 }, { w: 768, h: 1024 }, { w: 980, h: 600 }, { w: 1024, h: 768 }, { w: 1280, h: 800 }, { w: 1440, h: 900 }];
+// Under the HUD or Wila's card, an object may lose at most this share of its art (the top of the bookcase).
+const UNDER_ALLOWED = 10;
 const SCROLLBAR_SIZES = [{ w: 1440, h: 900 }, { w: 1100, h: 800 }, { w: 900, h: 800 }, { w: 768, h: 1024 }, { w: 390, h: 844 }];
 
 // ---------- PNG (8-bit RGB or RGBA, no interlace: what Chrome's screenshots are) ----------
@@ -128,26 +136,36 @@ function glyphMask(a, b) {
 
 // ---------- page helpers ----------
 const SAVE_PATH = /^\/api\/(news\/)?state$/;
-async function keepDataUntouched(page) {
+async function keepDataUntouched(page, xp = null) {
   const saved = new Map();
-  await page.route(url => url.origin === base.origin && SAVE_PATH.test(url.pathname), route => {
+  await page.route(url => url.origin === base.origin && SAVE_PATH.test(url.pathname), async route => {
     const { pathname } = new URL(route.request().url());
     if (route.request().method() === 'PUT') {
       try { const { _sync, ...state } = JSON.parse(route.request().postData() || '{}'); saved.set(pathname, JSON.stringify(state)); } catch { /* keep */ }
       return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
     }
-    return saved.has(pathname) ? route.fulfill({ status: 200, contentType: 'application/json', body: saved.get(pathname) }) : route.continue();
+    if (saved.has(pathname)) return route.fulfill({ status: 200, contentType: 'application/json', body: saved.get(pathname) });
+    if (xp === null || pathname !== '/api/state') return route.continue();
+    const res = await route.fetch(); const state = await res.json();
+    return route.fulfill({ response: res, json: { ...state, xp } });
   });
 }
-const contextFor = (browser, { w, h }, touch = isPhone(w)) => browser.newContext({
+const contextFor = (browser, { w, h }, touch = isTouch({ w, h })) => browser.newContext({
   viewport: { width: w, height: h }, deviceScaleFactor: 1, isMobile: touch, hasTouch: touch,
   reducedMotion: 'reduce', locale: 'en-CA', timezoneId: 'America/Toronto', colorScheme: 'dark',
 });
 const frames = page => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
-async function openView(context, view, phase) {
-  await context.clock.setFixedTime(new Date(NOW.getTime() + (view === 'room' ? 0 : PHASE_HOURS[phase]) * 3600e3));
+// A toast stays up while it is measured (it would hide itself after a few seconds).
+const holdToast = page => page.evaluate(() => new Promise((done, fail) => {
+  const t = document.querySelector('#toast'); const t0 = performance.now();
+  const wait = () => { if (t.classList.contains('on')) { new MutationObserver(() => t.classList.add('on')).observe(t, { attributes: true }); done(); } else if (performance.now() - t0 > 5000) fail(new Error('no toast')); else requestAnimationFrame(wait); };
+  wait();
+}));
+async function openView(context, view, light) {
+  const long = light === 'golden-long', phase = long ? 'golden' : light;
+  await context.clock.setFixedTime(long ? LONG.at : new Date(NOW.getTime() + (view === 'room' ? 0 : PHASE_HOURS[phase]) * 3600e3));
   const page = await context.newPage();
-  await keepDataUntouched(page);
+  await keepDataUntouched(page, long ? LONG.xp : null);
   await page.goto(base.href, { waitUntil: 'networkidle' });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForFunction(() => document.querySelector('#streakChip')?.textContent.trim() !== '');
@@ -206,6 +224,10 @@ const COLLECT_TEXT = (root) => {
   const cutOff = (el, b) => {
     for (const { e, r } of occluders) {
       if (e.contains(el) || r.right <= b.x || r.left >= b.x + b.w || r.bottom <= b.y || r.top >= b.y + b.h) continue;
+      // Only where it is on top of this text (a dialogue above a full-screen scrim isn't cut by the scrim).
+      const mx = (Math.max(r.left, b.x) + Math.min(r.right, b.x + b.w)) / 2, my = (Math.max(r.top, b.y) + Math.min(r.bottom, b.y + b.h)) / 2;
+      const top = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, mx)), Math.min(innerHeight - 1, Math.max(0, my)));
+      if (top && !e.contains(top)) continue;
       if (r.top > b.y) b = { ...b, h: r.top - b.y };
       else if (r.bottom < b.y + b.h) b = { ...b, y: r.bottom, h: b.y + b.h - r.bottom };
       else b = { ...b, h: 0 };
@@ -276,7 +298,7 @@ async function shotPair(page) {
 }
 
 // Contrast down the whole page at the real screen size, in steps.
-async function contrast(page) {
+async function contrast(page, root = null) {
   const { height, inner } = await page.evaluate(() => ({ height: document.documentElement.scrollHeight, inner: innerHeight }));
   const stops = [];
   for (let y = 0; y < height - inner; y += STEP) stops.push(y);
@@ -285,7 +307,7 @@ async function contrast(page) {
   for (const y of stops) {
     await page.evaluate(top => window.scrollTo(0, top), y);
     await frames(page);
-    const runs = await page.evaluate(COLLECT_TEXT, null);
+    const runs = await page.evaluate(COLLECT_TEXT, root);
     const { img, mask } = await shotPair(page);
     for (const run of runs) {
       if (run.covered) { best.set(run.key, { text: run.text, where: `${run.where}, covered by ${run.covered}`, worst: 0, at: y }); continue; }
@@ -307,7 +329,8 @@ async function contrast(page) {
 // distance transform finds the point farthest from anything else; the circle's diameter is twice that
 // distance less the grid's own step (strict: a band exactly 44 px tall reads 43 on a 1 px grid). A control
 // within a pixel of the line is measured again on a 0.5 px grid, which is exact to a quarter pixel.
-const MEASURE_TARGETS = async (min) => {
+const MEASURE_TARGETS = async (arg) => {
+  const [min, root] = Array.isArray(arg) ? arg : [arg, null];
   const sel = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [tabindex]:not([tabindex="-1"])';
   const out = [];
   const visible = el => { for (let e = el; e && e.nodeType === 1; e = e.parentElement) { const s = getComputedStyle(e); if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) < 0.01) return false; } const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
@@ -333,7 +356,7 @@ const MEASURE_TARGETS = async (min) => {
     for (const v of d) if (v > best) best = v;
     return { diameter: Math.max(0, 2 * best - step), hits: Number.isFinite(hl) ? { left: hl, top: ht, right: hr, bottom: hb } : r };
   };
-  for (const el of document.querySelectorAll(sel)) {
+  for (const el of (root ? document.querySelector(root) : document).querySelectorAll(sel)) {
     if (!visible(el) || el.closest('[inert]') || el.closest('details:not([open]) > :not(summary)')) continue;
     el.scrollIntoView({ block: 'center', inline: 'center' });
     await new Promise(r => requestAnimationFrame(r));
@@ -353,19 +376,36 @@ const MEASURE_TARGETS = async (min) => {
   window.scrollTo(0, 0);
   // A hotspot under the line whose desk has a row in the phone's desk list that fits a finger is reachable
   // through that row (WCAG 2.5.5's equivalent control): it passes, listed apart.
-  for (const t of out) if (!t.ok && t.id) { const row = out.find(x => x.row === t.id); if (row && row.ok) { t.ok = true; t.equivalent = row.diameter; } }
+  // Only the objects whose art leaves no room on a phone (data/room-art.json: the record player and the mat;
+  // at 320 the bookcase and the monitor too), and never under 24px (WCAG 2.5.8's floor).
+  const allowed = new Set(['lang', 'workout', ...(innerWidth <= 340 ? ['books', 'projects'] : [])]);
+  for (const t of out) if (!t.ok && t.id && allowed.has(t.id) && t.diameter >= 24) { const row = out.find(x => x.row === t.id); if (row && row.ok) { t.ok = true; t.equivalent = row.diameter; } }
   return out;
 };
 
-// Room tags, with the hotspots live: whose button each letter lands on. Each tag is scrolled into view
-// first (a stacked room can be taller than the screen). only: just that object's tag (a mouse hovering it).
+// Room tags: every tag that should show is there, visible, and each of its letters is its own on top: no
+// other tag, hotspot, badge, mark, Wila, the HUD or Wila's card paints over it (things that let taps through,
+// pointer-events:none, count too: for the test everything in the painting takes the hit), and it is inside
+// the painting's clip. Each tag is scrolled into view first (a stacked room can be taller than the screen).
+// only: just that object's tag (a mouse hovering it). Only the record player's tag on a phone touch screen
+// may be missing (it has no room; its name is in the desk list).
 const CHECK_TAGS = (only) => {
   const out = [];
+  const touchPhone = matchMedia('(hover:none) and (max-width:720px)').matches;
   const owner = el => el && (el.closest('.hs')?.dataset.id || (el.closest('.wila') && 'Wila') || (el.closest('.hud') && 'the HUD') || (el.closest('.dialogue') && "Wila's card") || el.tagName.toLowerCase());
-  for (const tag of document.querySelectorAll('#hotspots .hs .tag')) {
+  const shown = el => { let o = 1; for (let e = el; e && e.nodeType === 1; e = e.parentElement) { const st = getComputedStyle(e); if (st.visibility === 'hidden' || st.display === 'none') return 0; o *= Number(st.opacity); } return o; };
+  const force = document.createElement('style');
+  force.textContent = '#stage *,.wila,.wila *{pointer-events:auto!important}';
+  document.head.appendChild(force);
+  const tags = [...document.querySelectorAll('#hotspots .hs .tag')];
+  let expected = 0;
+  for (const tag of tags) {
     const own = tag.closest('.hs').dataset.id;
     if (only && own !== only) continue;
-    if (getComputedStyle(tag).display === 'none') continue;
+    const exempt = touchPhone && own === 'lang';
+    if (!exempt) expected++;
+    if (getComputedStyle(tag).display === 'none') { if (!exempt) out.push({ id: own, text: own, covered: ['hidden (display:none)'], under: [], off: 0, total: 0 }); continue; }
+    const opacity = shown(tag);
     const tr = tag.getBoundingClientRect();
     if (tr.top < 0 || tr.bottom > innerHeight) window.scrollBy(0, tr.top + tr.height / 2 - innerHeight / 2);
     const stage = document.querySelector('#stage').getBoundingClientRect();
@@ -375,20 +415,27 @@ const CHECK_TAGS = (only) => {
     for (const b of boxes) for (let y = b.top + 1; y < b.bottom - 1; y += 2) for (let x = b.left + 1; x < b.right - 1; x += 2) {
       total++;
       if (x < Math.max(0, stage.left) || y < Math.max(0, stage.top) || x >= Math.min(innerWidth, stage.right) || y >= Math.min(innerHeight, stage.bottom)) { off++; continue; }
-      const who = owner(document.elementFromPoint(x, y));
+      // The topmost thing that shows at this point (a fully transparent glow doesn't).
+      const top = document.elementsFromPoint(x, y).find(e => tag.contains(e) || shown(e) >= 0.05);
+      if (!top || tag.contains(top)) continue;
+      const who = owner(top);
       if (who === 'the HUD' || who === "Wila's card") under.set(who, (under.get(who) || 0) + 1);
-      else if (who !== own && !(only && document.elementFromPoint(x, y)?.closest('.hs'))) by.set(who, (by.get(who) || 0) + 1);
+      else by.set(who === own ? `its own ${top.className || top.tagName.toLowerCase()}` : who, (by.get(who) || 0) + 1);
     }
-    out.push({ id: own, text: tag.innerText.trim(), covered: [...by.entries()].map(([k, n]) => `${k} (${n})`), under: [...under.entries()].map(([k, n]) => `${k} (${n})`), off, total });
+    const covered = [...by.entries()].map(([k, n]) => `${k} (${n})`);
+    if (opacity < 0.9) covered.push(`opacity ${opacity.toFixed(2)}`);
+    out.push({ id: own, text: tag.innerText.trim(), covered, under: [...under.entries()].map(([k, n]) => `${k} (${n})`), off, total });
   }
+  force.remove();
   window.scrollTo(0, 0);
-  return out;
+  return { tags: out, expected, measured: out.filter(t => t.total > 0).length };
 };
 // Every part of each object's art (data/room-art.json, measured from the painting) and Wila's orb must open
-// that object: no other hotspot's hit area or tag, and not Wila, takes it, and no more than 2% opens nothing
-// (the measure is by eye). Each region is scrolled into view first. What the HUD or Wila's card covers (the
-// laptop layout lays them over the painting) is listed apart.
-const CHECK_NEIGHBOURS = (art) => {
+// that object: no other hotspot's hit area or tag, and not Wila, takes it (the laptop's badge, painted in
+// front of the monitor, is the laptop's), no more than 2% opens nothing (the measure is by eye) and no dead
+// patch is bigger than 8 x 8px. Each region is scrolled into view first. What the HUD or Wila's card covers
+// (the laptop layout lays them over the painting) is listed, and fails past UNDER_ALLOWED percent.
+const CHECK_NEIGHBOURS = ([art, under_allowed]) => {
   const owner = el => el && (el.closest('.hs')?.dataset.id || (el.closest('.wila') && 'Wila') || (el.closest('.hud') && 'the HUD') || (el.closest('.dialogue') && "Wila's card") || null);
   const stageEl = document.querySelector('#stage');
   const regions = [];
@@ -403,18 +450,32 @@ const CHECK_NEIGHBOURS = (art) => {
   for (const g of regions) {
     let r = rectOf(g);
     if (r.top < 0 || r.bottom > innerHeight) { window.scrollBy(0, r.top + r.height / 2 - innerHeight / 2); r = rectOf(g); }
-    const t = tally.get(g.id) || { total: 0, none: 0, by: new Map(), over: new Map() };
+    const t = tally.get(g.id) || { total: 0, none: 0, by: new Map(), over: new Map(), patch: 0 };
     const cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2, rad = Math.min(r.width, r.height) / 2;
+    const dead = new Set();
     // 1.5 px in from the edge: two objects sharing an edge snap that column of pixels to the later one.
-    for (let y = r.top + 1.5; y < r.bottom - 1.5; y += 2) for (let x = r.left + 1.5; x < r.right - 1.5; x += 2) {
+    for (let j = 0, y = r.top + 1.5; y < r.bottom - 1.5; y += 2, j++) for (let i = 0, x = r.left + 1.5; x < r.right - 1.5; x += 2, i++) {
       if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
       if (g.round && (x - cx) ** 2 + (y - cy) ** 2 > (rad - 1) ** 2) continue;
       t.total++;
-      const who = owner(document.elementFromPoint(x, y));
-      if (who === g.id) continue;
-      if (!who) { t.none++; continue; }
+      const hit = document.elementFromPoint(x, y), who = owner(hit);
+      if (who === g.id || (hit && hit.closest('.badge'))) continue;
+      if (!who) { t.none++; dead.add(`${i},${j}`); continue; }
       const map = who === 'the HUD' || who === "Wila's card" ? t.over : t.by;
       map.set(who, (map.get(who) || 0) + 1);
+    }
+    // The biggest patch that opens nothing, by its bounding box on the 2 px grid.
+    const seen = new Set();
+    for (const k of dead) {
+      if (seen.has(k)) continue;
+      let [x0, y0] = k.split(',').map(Number), x1 = x0, y1 = y0;
+      const stack = [k]; seen.add(k);
+      while (stack.length) {
+        const [i, j] = stack.pop().split(',').map(Number);
+        x0 = Math.min(x0, i); x1 = Math.max(x1, i); y0 = Math.min(y0, j); y1 = Math.max(y1, j);
+        for (const n of [`${i + 1},${j}`, `${i - 1},${j}`, `${i},${j + 1}`, `${i},${j - 1}`]) if (dead.has(n) && !seen.has(n)) { seen.add(n); stack.push(n); }
+      }
+      t.patch = Math.max(t.patch, Math.min((x1 - x0 + 1) * 2, (y1 - y0 + 1) * 2));
     }
     tally.set(g.id, t);
   }
@@ -424,29 +485,37 @@ const CHECK_NEIGHBOURS = (art) => {
     const pc = n => Math.round((1000 * n) / Math.max(1, t.total)) / 10;
     const taken = [...t.by.entries()].map(([k, n]) => `${k} ${pc(n)}%`);
     if (pc(t.none) > 2) taken.push(`nothing ${pc(t.none)}%`);
+    if (t.patch > 8) taken.push(`a dead patch ${t.patch}px across`);
     const under = [...t.over.entries()].map(([k, n]) => `${k} ${pc(n)}%`);
+    const underPc = pc([...t.over.values()].reduce((a, b) => a + b, 0));
+    if (underPc > under_allowed) taken.push(`under the HUD or Wila's card ${underPc}%`);
     if (taken.length || under.length) out.push({ id, total: t.total, taken, under });
   }
   return out;
 };
-// The theme map: no label touches another label or a node (true circles), and every label is inside the map.
+// The theme map: there, with the labels it wants (one per theme up to the map's limit; drawMap records the
+// numbers), and no label within 2.5px of another label or a node (true circles), every label inside the map.
 const CHECK_MAP = () => {
   const svg = document.querySelector('#mapSvg');
-  if (!svg || !svg.clientWidth) return { labels: 0, problems: [] };
+  if (!svg || !svg.clientWidth) return { labels: 0, problems: ['the map is missing'] };
   svg.scrollIntoView({ block: 'center' });
   const sr = svg.getBoundingClientRect();
   const labels = [...svg.querySelectorAll('.labels text')].map(t => ({ t: t.textContent.trim(), r: t.getBoundingClientRect() }));
   const k = sr.width / svg.clientWidth;
   const circles = [...svg.querySelectorAll('.node .node-ring, circle.you-ring')].map(c => ({ x: sr.left + Number(c.getAttribute('cx')) * k, y: sr.top + Number(c.getAttribute('cy')) * k, r: Number(c.getAttribute('r')) * k }));
   const problems = [];
+  const themes = Number(svg.dataset.themes), wanted = Number(svg.dataset.wanted);
+  if (themes > 0 && !labels.length) problems.push('no labels');
+  if (labels.length !== wanted) problems.push(`${labels.length} labels for ${themes} themes (wants ${wanted})`);
+  const GAP = 2.5;
   labels.forEach((a, i) => {
     const r = a.r;
     if (r.left < sr.left - 0.5 || r.top < sr.top - 0.5 || r.right > sr.right + 0.5 || r.bottom > sr.bottom + 0.5) problems.push(`"${a.t}" leaves the map`);
     for (const c of circles) {
       const nx = Math.max(r.left, Math.min(c.x, r.right)), ny = Math.max(r.top, Math.min(c.y, r.bottom));
-      if (Math.hypot(nx - c.x, ny - c.y) < c.r - 0.5) { problems.push(`"${a.t}" on a node`); break; }
+      if (Math.hypot(nx - c.x, ny - c.y) < c.r + GAP - 0.01) { problems.push(`"${a.t}" within ${GAP}px of a node`); break; }
     }
-    labels.forEach((b, j) => { if (j > i && Math.min(r.right, b.r.right) - Math.max(r.left, b.r.left) > 0.5 && Math.min(r.bottom, b.r.bottom) - Math.max(r.top, b.r.top) > 0.5) problems.push(`"${a.t}" on "${b.t}"`); });
+    labels.forEach((b, j) => { if (j > i && Math.min(r.right, b.r.right) - Math.max(r.left, b.r.left) > -GAP + 0.01 && Math.min(r.bottom, b.r.bottom) - Math.max(r.top, b.r.top) > -GAP + 0.01) problems.push(`"${a.t}" within ${GAP}px of "${b.t}"`); });
   });
   window.scrollTo(0, 0);
   return { labels: labels.length, problems };
@@ -482,7 +551,8 @@ function mapCheck({ labels, problems }, where) {
 async function run() {
   const browser = await chromium.launch({ channel: 'chrome' });
   try {
-    for (const sz of SIZES) for (const view of VIEWS) for (const phase of PHASES) {
+    const lightsFor = view => (view === 'room' && PHASES.includes('golden') ? [...PHASES, 'golden-long'] : PHASES);
+    for (const sz of SIZES) for (const view of VIEWS) for (const phase of lightsFor(view)) {
       const ctx = await contextFor(browser, sz);
       const page = await openView(ctx, view, phase);
       const where = `${view} ${phase} @${sz.w}x${sz.h}`;
@@ -504,14 +574,19 @@ async function run() {
         for (const x of small) fail(`target ${tw}: "${x.name}" fits a ${x.diameter}px circle`);
         if (view === 'feed' && phase === PHASES[0]) mapCheck(await page.evaluate(CHECK_MAP), `feed @${sz.w}x${sz.h}`);
       }
-      if (HOVER && !isPhone(sz.w)) {
-        const n = await page.evaluate(() => [...document.querySelectorAll('a[href], button, summary')].filter(el => { const r = el.getBoundingClientRect(); return r.width && r.height && el.textContent.trim() && getComputedStyle(el).visibility !== 'hidden' && !el.closest('details:not([open]) > :not(summary)'); }).map((el, i) => { el.dataset.auditHover = i; return i; }).length);
+      if (HOVER && !isTouch(sz)) {
+        // Every control with words on it, hovered; one that can't be hovered, or whose words aren't measured
+        // (hidden, or covered), fails.
+        const n = await page.evaluate(() => [...document.querySelectorAll('a[href], button, summary')].filter(el => { const r = el.getBoundingClientRect(); return r.width && r.height && el.textContent.trim() && getComputedStyle(el).visibility !== 'hidden' && !el.closest('details:not([open]) > :not(summary)') && !el.closest('[inert]'); }).map((el, i) => { el.dataset.auditHover = i; return i; }).length);
+        let hovered = 0, skipped = 0;
         for (let i = 0; i < n; i++) {
           const loc = page.locator(`[data-audit-hover="${i}"]`);
-          try { await loc.scrollIntoViewIfNeeded({ timeout: 2000 }); await loc.hover({ timeout: 2000 }); } catch { continue; }
+          try { await loc.scrollIntoViewIfNeeded({ timeout: 2000 }); await loc.hover({ timeout: 2000 }); } catch { skipped++; fail(`hover ${where}: control ${i} couldn't be hovered`); continue; }
+          hovered++;
           await frames(page);
           const runs = (await page.evaluate(COLLECT_TEXT, `[data-audit-hover="${i}"]`)).filter(r => !r.where.includes('.sr'));
-          if (!runs.length) continue;
+          const words = await page.evaluate(i => { const el = document.querySelector(`[data-audit-hover="${i}"]`); const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); for (let t = w.nextNode(); t; t = w.nextNode()) if (t.textContent.trim() && !t.parentElement.closest('.sr,[aria-hidden="true"]') && t.parentElement.getClientRects().length) return t.textContent.trim().slice(0, 40); return ''; }, i);
+          if (!runs.length) { if (words) { report.hover.push({ where, text: words, ratio: 0, unmeasured: true }); fail(`hover ${where}: "${words}" shows no measurable text when hovered`); console.log(`hover    ${where.padEnd(30)} "${words}" shows no measurable text`); } continue; }
           const { img, mask } = await shotPair(page);
           for (const r of runs) {
             if (r.covered) { report.hover.push({ where, text: r.text, ratio: 0, covered: r.covered }); fail(`hover ${where}: "${r.text}" covered by ${r.covered}`); console.log(`hover    ${where.padEnd(30)} "${r.text}" covered by ${r.covered}`); continue; }
@@ -521,30 +596,34 @@ async function run() {
           }
         }
         await page.mouse.move(0, 0);
+        console.log(`hover    ${where.padEnd(30)} ${hovered} controls hovered, ${skipped} skipped`);
       }
       await ctx.close();
     }
 
-    // Room tags and neighbours on touch screens, in each state the TV can show; with a mouse too.
+    // Room tags and the art on touch screens, in each state the TV can show and with the widest HUD (the
+    // long-date golden preview); with a mouse too, each object hovered.
+    const roomCheck = async (page, at, sizeKey, state) => {
+      await page.evaluate(() => window.scrollTo(0, 0)); await frames(page);
+      const { tags: all, expected, measured } = await page.evaluate(CHECK_TAGS, null);
+      const tags = all.filter(t => t.covered.length || t.under.length || t.off);
+      const nbAll = await page.evaluate(CHECK_NEIGHBOURS, [ART, UNDER_ALLOWED]);
+      const nb = nbAll.filter(n => n.taken.length), under = nbAll.filter(n => n.under.length);
+      report.tags.push({ size: sizeKey, state, bad: tags, expected, measured });
+      report.neighbours.push({ size: sizeKey, state, bad: nb, underOverlays: under });
+      const count = measured === expected ? '' : `  only ${measured} of ${expected} tags measured`;
+      console.log(`tags     room ${at}`.padEnd(46) + (tags.length ? tags.map(tagText).join('; ') : `all ${measured} tags show, each letter its own, inside the painting`) + count);
+      console.log(`neighbrs room ${at}`.padEnd(46) + (nb.length ? nb.map(n => `${n.id}: ${n.taken.join(', ')}`).join('; ') : "every part of each object's art opens it") + (under.length ? `   (under the HUD or Wila's card: ${under.map(n => `${n.id} ${n.under.join('+')}`).join(', ')})` : ''));
+      if (count) fail(`tags ${at}:${count}`);
+      for (const t of tags) fail(`tags ${at}: ${tagText(t)}`);
+      for (const n of nb) fail(`neighbours ${at}: ${n.id}: ${n.taken.join(', ')}`);
+    };
     if (VIEWS.includes('room')) {
       for (const sz of TAG_SIZES) {
         const ctx = await contextFor(browser, sz, true);
         const page = await openView(ctx, 'room', 'morning');
         const tvState = () => page.evaluate(() => { const b = document.querySelector('.hs.tv'); return b ? `${b.classList.contains('tv-on') ? 'unread' : 'quiet'}${b.classList.contains('tv-breaking') ? '+breaking' : ''}` : 'no TV'; });
-        const check = async () => {
-          await page.evaluate(() => window.scrollTo(0, 0)); await frames(page);
-          const state = await tvState();
-          const tags = (await page.evaluate(CHECK_TAGS, null)).filter(t => t.covered.length || t.under.length || t.off);
-          const all = await page.evaluate(CHECK_NEIGHBOURS, ART);
-          const nb = all.filter(n => n.taken.length), under = all.filter(n => n.under.length);
-          report.tags.push({ size: `${sz.w}x${sz.h}`, state, bad: tags });
-          report.neighbours.push({ size: `${sz.w}x${sz.h}`, state, bad: nb, underOverlays: under });
-          const at = `@${sz.w}x${sz.h} ${state}`;
-          console.log(`tags     room ${at}`.padEnd(46) + (tags.length ? tags.map(tagText).join('; ') : 'every letter lands on its own button, inside the painting'));
-          console.log(`neighbrs room ${at}`.padEnd(46) + (nb.length ? nb.map(n => `${n.id}: ${n.taken.join(', ')}`).join('; ') : "every part of each object's art opens it") + (under.length ? `   (under the HUD or Wila's card: ${under.map(n => `${n.id} ${n.under.join('+')}`).join(', ')})` : ''));
-          for (const t of tags) fail(`tags ${at}: ${tagText(t)}`);
-          for (const n of nb) fail(`neighbours ${at}: ${n.id}: ${n.taken.join(', ')}`);
-        };
+        const check = async () => { const state = await tvState(); await roomCheck(page, `@${sz.w}x${sz.h} ${state}`, `${sz.w}x${sz.h}`, state); };
         const viaNews = async (act) => {
           await page.locator('#hotspots .hs.tv').click();
           await page.locator('#newsStories .nstory, #newsStories .empty-state').first().waitFor();
@@ -568,50 +647,105 @@ async function run() {
           await check();
         }
         await ctx.close();
+        const wide = await contextFor(browser, sz, true);
+        const wpage = await openView(wide, 'room', 'golden-long');
+        await roomCheck(wpage, `@${sz.w}x${sz.h} golden, long date`, `${sz.w}x${sz.h}`, 'golden, long date');
+        await wide.close();
       }
-      // With a mouse: the art at 1440, and each tag hovered where the HUD lies over the painting.
-      for (const sz of MOUSE_TAG_SIZES) {
+      for (const sz of MOUSE_TAG_SIZES) for (const light of ['morning', 'golden-long']) {
         const ctx = await contextFor(browser, sz, false);
-        const page = await openView(ctx, 'room', 'morning');
-        const at = `@${sz.w}x${sz.h} (mouse)`;
-        const all = await page.evaluate(CHECK_NEIGHBOURS, ART);
-        const nb = all.filter(n => n.taken.length), under = all.filter(n => n.under.length);
-        report.neighbours.push({ size: `${sz.w}x${sz.h}`, state: 'mouse', bad: nb, underOverlays: under });
+        const page = await openView(ctx, 'room', light);
+        const at = `@${sz.w}x${sz.h} (mouse${light === 'golden-long' ? ', golden, long date' : ''})`;
+        const nbAll = await page.evaluate(CHECK_NEIGHBOURS, [ART, UNDER_ALLOWED]);
+        const nb = nbAll.filter(n => n.taken.length), under = nbAll.filter(n => n.under.length);
+        report.neighbours.push({ size: `${sz.w}x${sz.h}`, state: `mouse ${light}`, bad: nb, underOverlays: under });
         console.log(`neighbrs room ${at}`.padEnd(46) + (nb.length ? nb.map(n => `${n.id}: ${n.taken.join(', ')}`).join('; ') : "every part of each object's art opens it") + (under.length ? `   (under the HUD or Wila's card: ${under.map(n => `${n.id} ${n.under.join('+')}`).join(', ')})` : ''));
         for (const n of nb) fail(`neighbours ${at}: ${n.id}: ${n.taken.join(', ')}`);
-        // A hovered tag is the same rule as a focused one (.hs:hover .tag, .hs:focus-visible .tag).
+        // Each object hovered at a point of its own (the same rule shows a focused one: .hs:hover .tag,
+        // .hs:focus-visible .tag); its tag must show, fully, each letter on top, inside the painting.
         const ids = await page.evaluate(() => [...document.querySelectorAll('#hotspots .hs')].map(b => b.dataset.id));
-        const bad = [];
-        const css = await page.addStyleTag({ content: '#hotspots .hs .tag{pointer-events:auto!important}' });
+        const bad = []; let hovered = 0, skipped = 0;
         for (const id of ids) {
-          // Hover a point of the object that is its own (not under the HUD).
-          const pt = await page.evaluate(id => { const b = document.querySelector(`.hs[data-id="${id}"]`), r = b.getBoundingClientRect(); for (let fy = 0.5; fy < 1; fy += 0.1) for (const fx of [0.5, 0.3, 0.7]) { const x = r.left + r.width * fx, y = r.top + r.height * fy; if (document.elementFromPoint(x, y)?.closest('.hs') === b) return { x, y }; } return null; }, id);
-          if (!pt) { bad.push({ id, text: id, covered: ['no point of its own to hover'], under: [], off: 0 }); continue; }
+          const pt = await page.evaluate(id => { const b = document.querySelector(`.hs[data-id="${id}"]`); b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); for (let fy = 0.5; fy < 1; fy += 0.1) for (const fx of [0.5, 0.3, 0.7]) { const x = r.left + r.width * fx, y = r.top + r.height * fy; if (document.elementFromPoint(x, y)?.closest('.hs') === b) return { x, y }; } return null; }, id);
+          if (!pt) { skipped++; bad.push({ id, text: id, covered: ['no point of its own to hover'], under: [], off: 0 }); continue; }
           await page.mouse.move(pt.x, pt.y); await frames(page);
-          const [t] = await page.evaluate(CHECK_TAGS, id);
-          if (t && (t.under.length || t.covered.length || t.off)) bad.push(t);
+          hovered++;
+          const { tags: [t], expected, measured } = await page.evaluate(CHECK_TAGS, id);
+          if (expected && !measured) bad.push({ id, text: id, covered: ['its tag shows no letters'], under: [], off: 0 });
+          else if (t && (t.under.length || t.covered.length || t.off)) bad.push(t);
+          await page.mouse.move(0, 0);
         }
-        await css.evaluate(el => el.remove());
-        report.tags.push({ size: `${sz.w}x${sz.h}`, state: 'mouse', bad });
-        console.log(`tags     room ${at}`.padEnd(46) + (bad.length ? bad.map(tagText).join('; ') : 'each tag, hovered, shows clear of the HUD and Wila\'s card'));
+        report.tags.push({ size: `${sz.w}x${sz.h}`, state: `mouse ${light}`, bad, hovered, skipped });
+        console.log(`tags     room ${at}`.padEnd(46) + (bad.length ? bad.map(tagText).join('; ') : `each of ${hovered} tags, hovered, shows clear and whole`) + (skipped ? `  ${skipped} skipped` : ''));
         for (const t of bad) fail(`tags ${at}: ${tagText(t)}`);
         await ctx.close();
       }
     }
-    // The theme map with three more themes than the test Desk has (long names), at a few sizes.
+    // The theme map with more themes than the test Desk has: three more, twelve in all, and twelve named at
+    // the feed's 40-character limit, at a few sizes.
     if (VIEWS.includes('feed')) {
-      for (const sz of [{ w: 1440, h: 900 }, { w: 1100, h: 800 }, { w: 900, h: 800 }, { w: 390, h: 844 }]) {
+      const extra = [['Product strategy'], ['Research operations'], ['Design systems'], ['Infrastructure costs'], ['Pricing'], ['Hiring and teams']];
+      const stress = [
+        { name: '3 more themes', themes: f => [...f, ...extra.slice(0, 3).map(([n], i) => ({ id: `n6-x${i}`, name: n }))] },
+        { name: '12 themes', themes: f => [...f, ...extra.map(([n], i) => ({ id: `n6-x${i}`, name: n }))].slice(0, 12) },
+        { name: '12 themes, 40-character names', themes: f => [...f, ...extra.map(([n], i) => ({ id: `n6-x${i}`, name: n }))].slice(0, 12).map((t, i) => ({ ...t, name: `Responsible AI governance in large org ${String(i).padStart(2, '0')}`.slice(0, 40) })) },
+      ];
+      for (const sz of [{ w: 1440, h: 900 }, { w: 1100, h: 800 }, { w: 900, h: 800 }, { w: 390, h: 844 }, { w: 320, h: 568 }]) for (const st of stress) {
         const ctx = await contextFor(browser, sz);
         await ctx.route(url => url.origin === base.origin && url.pathname === '/api/feed', async route => {
           const res = await route.fetch(); const feed = await res.json();
-          feed.themes = [...(feed.themes || []), { id: 'n6-strategy', name: 'Product strategy' }, { id: 'n6-research', name: 'Research operations' }, { id: 'n6-design', name: 'Design systems' }];
-          if (feed.articles?.[0]) feed.articles[0].themes = [...(feed.articles[0].themes || []), 'n6-strategy'];
+          feed.themes = st.themes(feed.themes || []);
+          if (feed.articles?.[0]) feed.articles[0].themes = [...new Set([...(feed.articles[0].themes || []), feed.themes[feed.themes.length - 1].id])];
           return route.fulfill({ response: res, json: feed });
         });
         const page = await openView(ctx, 'feed', 'morning');
-        mapCheck(await page.evaluate(CHECK_MAP), `feed @${sz.w}x${sz.h}, 3 more themes`);
+        mapCheck(await page.evaluate(CHECK_MAP), `feed @${sz.w}x${sz.h}, ${st.name}`);
         await ctx.close();
       }
+    }
+    // The states a page can be in, each measured like the page: contrast in every light and the targets.
+    const STATES = {
+      room: [
+        { name: "Wila's line after Not now", root: '#dialogue', act: async p => { await p.click('#hideDialogue'); await p.click('#wilaOrb'); await p.locator('#dialogue:not([hidden])').waitFor(); } },
+        { name: 'a toast', root: '#toast', act: async p => { await p.locator('#hotspots .hs[data-id=opps]').click({ force: true }); await holdToast(p); } },
+      ],
+      feed: [
+        { name: 'a Save menu', root: '#list details.savebox[open]', act: async p => { await p.locator('#list details.savebox summary').first().click(); } },
+        { name: 'the notes drawer', root: '#drawer', act: async p => { await p.locator('#list [data-notes]').first().click(); await p.locator('#drawer:not([hidden])').waitFor(); } },
+        // The field opens with its name selected; measured with the caret at the end (selected text takes the
+        // system's selection colours, not the field's).
+        { name: 'a folder rename field', root: '#shelfList', when: p => p.locator('#shelfList [data-edit]').count(), act: async p => { await p.locator('#shelfList [data-edit]').first().click(); await p.evaluate(() => { const i = document.querySelector('#shelfList input'); i?.setSelectionRange(i.value.length, i.value.length); }); } },
+        { name: 'a toast', root: '#toast', act: async p => { const unread = p.locator('#list [data-read][aria-pressed="false"]'); if (await unread.count()) await unread.first().click(); else { await p.locator('#shelfList [data-del]').first().click(); await p.locator('#shelfList [data-del-yes]').click(); } await holdToast(p); } },
+      ],
+      news: [
+        { name: 'the more shelf', root: '#newsShelf', act: async p => { await p.click('#newsMoreBtn'); } },
+        { name: 'a toast', root: '#toast', act: async p => { await p.locator('#newsStories [data-read][aria-pressed="false"]').first().click(); await holdToast(p); } },
+      ],
+    };
+    for (const sz of [{ w: 1440, h: 900 }, { w: 390, h: 844 }, { w: 844, h: 390 }]) for (const view of VIEWS) for (const st of STATES[view] || []) for (const phase of PHASES) {
+      if (sz.h < 500 && st.name !== 'the notes drawer') continue; // the landscape phone: the drawer's case
+      const ctx = await contextFor(browser, sz);
+      const page = await openView(ctx, view, phase);
+      const where = `${view} ${phase} @${sz.w}x${sz.h}, ${st.name}`;
+      if (st.when && !(await st.when(page))) { console.log(`state    ${where.padEnd(30)} not on this Desk`); await ctx.close(); continue; }
+      try { await st.act(page); } catch (e) { fail(`state ${where}: couldn't open it (${String(e.message || e).split('\n')[0]})`); console.log(`state    ${where.padEnd(30)} couldn't open it`); await ctx.close(); continue; }
+      await frames(page);
+      const runs = await contrast(page, st.root);
+      const low = runs.filter(r => r.worst < MIN_RATIO).sort((a, b) => a.worst - b.worst);
+      const worst = runs.reduce((m, r) => (r.worst < m.worst ? r : m), { worst: Infinity });
+      report.contrast.push({ where, runs: runs.length, worst: +worst.worst.toFixed(2), worstText: worst.text, worstWhere: worst.where, low: low.map(r => ({ text: r.text, where: r.where, ratio: +r.worst.toFixed(2), scrolledTo: r.at })) });
+      console.log(`state    ${where.padEnd(30)} ${runs.length} runs, worst ${worst.worst.toFixed(2)} "${worst.text}"${low.length ? `  ${low.length} UNDER ${MIN_RATIO}` : ''}`);
+      if (!runs.length) fail(`state ${where}: no text measured in ${st.root}`);
+      for (const r of low.slice(0, 8)) { console.log(`    ${r.worst.toFixed(2)}  "${r.text}"  ${r.where} (scrolled to ${r.at})`); fail(`contrast ${where}: ${r.worst.toFixed(2)} "${r.text}"`); }
+      if (phase === PHASES[0]) {
+        const t = await page.evaluate(MEASURE_TARGETS, [MIN_TARGET, st.root]);
+        const small = t.filter(x => !x.ok);
+        if (!t.length) fail(`target ${where}: no controls found in ${st.root}`);
+        report.targets.push({ where, total: t.length, small, viaRow: t.filter(x => x.equivalent) });
+        console.log(`targets  ${where.padEnd(30)} ${t.length} controls, ${small.length} where a ${MIN_TARGET}px finger doesn't fit${small.length ? ': ' + small.map(x => `${x.name} (${x.diameter})`).join(', ') : ''}`);
+        for (const x of small) fail(`target ${where}: "${x.name}" fits a ${x.diameter}px circle`);
+      }
+      await ctx.close();
     }
     // Classic scrollbars (Windows, or macOS set to always show them): 15px less window than 100vw. Headless
     // Chrome hides scrollbars unless told not to, so this pass has a browser of its own.
