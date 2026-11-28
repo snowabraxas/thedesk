@@ -169,5 +169,6 @@ its cells.
 }
 @media (prefers-reduced-motion:reduce){
   .gw *,.gw *::before,.gw *::after{transition:none!important;animation:none!important}
-  .gw-cell:active,.gw-opt:active,.gw .act:active{transform:none}
+  /* the same selectors as the press squashes above, so these outrank them */
+  .gw-cell:not(.given):not([aria-disabled=true]):active,.gw-opt:not([aria-disabled=true]):active,.gw .act:active{transform:none}
 }

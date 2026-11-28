@@ -5,7 +5,7 @@ import { describe, test } from 'node:test';
 import { makeDay } from '../server/games-engine.js';
 import { checkHistoryLine } from '../server/games-progress.js';
 import {
-  LOW_SECS, MODES, NO_HINT_MSG, XP, boardView, check, clockText, cycleCell, dims, giveUp, nextTip, optionText, pickOption, pieceText, resultOf, retry, reveal,
+  LAST_CELL_MSG, LOW_SECS, MODES, NO_HINT_MSG, XP, boardView, check, clockText, cycleCell, dims, giveUp, nextTip, optionText, pickOption, pieceText, resultOf, retry, reveal,
   rewardText, roundView, setCell, setMode, shortClock, startRound, teamTip, tick, useHint, weekdayOf, wilaRace, xpOf,
 } from '../app/desks/games/round-lib.js';
 
@@ -369,6 +369,66 @@ describe('round-lib: hints', () => {
     giveUp(st, T0 + s(5));
     assert.equal(useHint(st), '');
     assert.equal(st.hints, 0);
+  });
+
+  test('mini grid: a hint that would fill the last square is refused, not counted and not used up', () => {
+    const h = MINI4.puzzles[0].hints[0];
+    const last = h.reveals.row * 4 + h.reveals.col;
+    const st = startRound(MINI4, { now: T0 });
+    fillGrid(st, { leave: [last] });
+    assert.equal(useHint(st), LAST_CELL_MSG);
+    assert.equal(st.msg, LAST_CELL_MSG);
+    assert.equal(st.hints, 0);
+    assert.equal(st.puzzles[0].hintsUsed, 0);
+    assert.equal(st.puzzles[0].cells[last], 0, 'the square stays empty');
+    assert.equal(st.puzzles[0].hintNext, 0, 'the hint is not used up');
+    assert.equal(useHint(st), LAST_CELL_MSG, 'asking again says the same');
+    assert.equal(st.status, 'playing');
+    // the last square filled wrongly, every other one right: fixing it would finish the puzzle too
+    const wrongLast = startRound(MINI4, { now: T0 });
+    fillGrid(wrongLast, { wrongAt: last });
+    assert.equal(useHint(wrongLast), LAST_CELL_MSG);
+    assert.equal(wrongLast.hints, 0);
+    // two squares left: the hint applies and counts
+    const other = st.puzzles[0].given.findIndex((g, k) => !g && k !== last);
+    const two = startRound(MINI4, { now: T0 });
+    fillGrid(two, { leave: [last, other] });
+    assert.equal(useHint(two), h.text);
+    assert.equal(two.hints, 1);
+    assert.equal(two.puzzles[0].cells[last], h.reveals.value);
+    // one square left but another one wrong: the hint doesn't finish the puzzle, so it applies
+    const wrongElsewhere = startRound(MINI4, { now: T0 });
+    fillGrid(wrongElsewhere, { leave: [last], wrongAt: other });
+    assert.equal(useHint(wrongElsewhere), h.text);
+    assert.equal(wrongElsewhere.hints, 1);
+  });
+
+  test('nonogram: a hint that would complete the picture is refused, not counted and not used up', () => {
+    const puzzle = NONO.puzzles[0];
+    const h = puzzle.hints[0];
+    const target = h.reveals.row * 5 + h.reveals.col;
+    const sol = puzzle.solution.cells.join('');
+    const fillAllBut = (st, skip) => {
+      for (let i = 0; i < sol.length; i++) if (sol[i] === '#' && !skip.includes(i)) setCell(st, i, 1);
+    };
+    // Everything right except what the first hint reveals (a filled square left blank; or, for a
+    // "stays empty" hint, the picture already complete): the hint would finish it.
+    const st = startRound(NONO, { now: T0 });
+    fillAllBut(st, h.reveals.filled ? [target] : []);
+    assert.equal(useHint(st), LAST_CELL_MSG);
+    assert.equal(st.msg, LAST_CELL_MSG);
+    assert.equal(st.hints, 0);
+    assert.equal(st.puzzles[0].cells[target], 0, 'the square is untouched');
+    assert.equal(st.puzzles[0].hintNext, 0, 'the hint is not used up');
+    assert.equal(useHint(st), LAST_CELL_MSG);
+    assert.equal(check(st, T0 + s(1)), h.reveals.filled ? '1 more square to fill.' : 'Solved with 5:59 left on the clock.', 'the round goes on as it was');
+    // one more filled square missing: the first hint applies and counts
+    const another = [...sol].findIndex((c, i) => c === '#' && i !== target);
+    const two = startRound(NONO, { now: T0 });
+    fillAllBut(two, h.reveals.filled ? [target, another] : [another]);
+    assert.equal(useHint(two), h.text);
+    assert.equal(two.hints, 1);
+    assert.equal(two.puzzles[0].cells[target], h.reveals.filled ? 1 : 2);
   });
 });
 

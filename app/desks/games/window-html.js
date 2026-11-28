@@ -29,13 +29,13 @@ const tab = (i, cursor) => (i === cursor ? '0' : '-1');
 /** A mini grid: role="grid" of rows of button cells, each labelled "Row 1 column 2, 3, given". */
 export function gridHtml(board, cursor = 0, status = 'playing') {
   const n = board.size;
-  const ended = status === 'done' || status === 'revealed';
+  const locked = status !== 'playing'; // stuck as well as done or revealed: input is ignored, so the cells read as disabled
   const rows = [];
   for (let r = 0; r < n; r++) {
     const cells = board.cells.slice(r * n, r * n + n).map((c) => {
       const cls = ['gw-cell', c.given ? 'given' : c.wrong ? 'wrong' : c.value ? 'entered' : 'empty', c.boxRight ? 'gw-boxr' : '', c.boxBottom ? 'gw-boxb' : ''].filter(Boolean).join(' ');
       const label = `Row ${c.row + 1} column ${c.col + 1}, ${c.value ? num(c.value) : 'empty'}${c.given ? ', given' : c.wrong ? ', doesn’t fit' : ''}`;
-      return `<button type="button" role="gridcell" class="${cls}" data-cell="${num(c.i)}" aria-label="${esc(label)}" tabindex="${tab(c.i, cursor)}"${c.given || ended ? ' aria-disabled="true"' : ''}>${c.value ? num(c.value) : ''}</button>`;
+      return `<button type="button" role="gridcell" class="${cls}" data-cell="${num(c.i)}" aria-label="${esc(label)}" tabindex="${tab(c.i, cursor)}"${c.given || locked ? ' aria-disabled="true"' : ''}>${c.value ? num(c.value) : ''}</button>`;
     });
     rows.push(`<div role="row">${cells.join('')}</div>`);
   }
@@ -47,7 +47,7 @@ const clueText = (clue) => clue.map(num).join(', ');
 /** A nonogram: the column clues as a header row, then each row's clue and its cells. Matched lines get class ok. */
 export function nonogramHtml(board, cursor = 0, status = 'playing') {
   const { rows, cols } = board;
-  const ended = status === 'done' || status === 'revealed';
+  const locked = status !== 'playing'; // stuck as well as done or revealed: input is ignored, so the cells read as disabled
   const head = board.colClues.map((c, i) => `<span role="columnheader" class="gw-clue gw-colclue${c.ok ? ' ok' : ''}" aria-label="Column ${i + 1}: ${esc(clueText(c.clue))}${c.ok ? ', matched' : ''}">${c.clue.map((v) => `<b>${num(v)}</b>`).join('')}</span>`);
   const body = [];
   for (let r = 0; r < rows; r++) {
@@ -55,7 +55,7 @@ export function nonogramHtml(board, cursor = 0, status = 'playing') {
     const cells = board.cells.slice(r * cols, r * cols + cols).map((c) => {
       const look = c.wrong ? 'wrong' : c.value === 1 ? (board.shown ? 'filled shown' : 'filled') : c.value === 2 ? 'marked' : 'blank';
       const label = `Row ${c.row + 1} column ${c.col + 1}, ${c.wrong ? 'shouldn’t be filled' : c.value === 1 ? 'filled' : c.value === 2 ? 'marked empty' : 'blank'}`;
-      return `<button type="button" role="gridcell" class="gw-cell gw-ncell ${look}" data-cell="${num(c.i)}" aria-label="${esc(label)}" tabindex="${tab(c.i, cursor)}"${ended ? ' aria-disabled="true"' : ''}>${c.value === 2 ? '<span aria-hidden="true">×</span>' : ''}</button>`;
+      return `<button type="button" role="gridcell" class="gw-cell gw-ncell ${look}" data-cell="${num(c.i)}" aria-label="${esc(label)}" tabindex="${tab(c.i, cursor)}"${locked ? ' aria-disabled="true"' : ''}>${c.value === 2 ? '<span aria-hidden="true">×</span>' : ''}</button>`;
     });
     body.push(`<div role="row"><span role="rowheader" class="gw-clue gw-rowclue${rc.ok ? ' ok' : ''}" aria-label="Row ${r + 1}: ${esc(clueText(rc.clue))}${rc.ok ? ', matched' : ''}">${rc.clue.map((v) => `<b>${num(v)}</b>`).join('')}</span>${cells.join('')}</div>`);
   }
@@ -74,12 +74,12 @@ export function pieceHtml(p, size = 'md') {
 
 /** The A to F options as a radiogroup; a greyed-out option is aria-disabled, the picked one aria-checked. */
 export function optionsHtml(board, cursor = 0, status = 'playing') {
-  const ended = status === 'done' || status === 'revealed';
+  const locked = status !== 'playing'; // stuck as well as done or revealed: input is ignored, so the cells read as disabled
   const items = board.options.map((o) => {
     const cls = ['gw-opt', o.on ? 'on' : '', o.out ? 'out' : '', o.answer ? 'answer' : ''].filter(Boolean).join(' ');
     const inner = board.type === 'sequence' ? `<span class="gw-num">${esc(o.text)}</span>` : pieceHtml(o.piece, 'sm');
     const label = `Option ${o.letter}: ${o.text}${o.out ? ', ruled out' : ''}${o.answer ? ', the answer' : ''}`;
-    return `<button type="button" role="radio" class="${cls}" data-opt="${num(o.i)}" aria-checked="${o.on ? 'true' : 'false'}" aria-label="${esc(label)}" tabindex="${tab(o.i, cursor)}"${o.out || ended ? ' aria-disabled="true"' : ''}><span class="gw-letter" aria-hidden="true">${esc(o.letter)}</span>${inner}</button>`;
+    return `<button type="button" role="radio" class="${cls}" data-opt="${num(o.i)}" aria-checked="${o.on ? 'true' : 'false'}" aria-label="${esc(label)}" tabindex="${tab(o.i, cursor)}"${o.out || locked ? ' aria-disabled="true"' : ''}><span class="gw-letter" aria-hidden="true">${esc(o.letter)}</span>${inner}</button>`;
   });
   return `<div role="radiogroup" aria-label="Answer options" class="gw-options">${items.join('')}</div>`;
 }
