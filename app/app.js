@@ -12,14 +12,15 @@ import { createRefresher, readSignals, tvLook } from './tv-lib.js';
 /* ================= constants ================= */
 const FEED_URL = '/api/feed';
 // Object hotspots, in % of the painted room. `go` opens a desk's page; later desks show their place in the build order.
+// `short`: the name on a phone's tag, where every tag shows at once (always the start of the full name).
 const OBJECTS = [
-  { id: 'books', name: 'Bookstore', l: 90, t: 2, w: 10, h: 88, desk: 11, tagIn: true },
-  { id: 'workout', name: 'Workout Coach', l: 84.5, t: 63, w: 10.5, h: 30, desk: 4 },
+  { id: 'books', name: 'Bookstore', short: 'Books', l: 90, t: 2, w: 10, h: 88, desk: 11, tagIn: true },
+  { id: 'workout', name: 'Workout Coach', short: 'Workout', l: 84.5, t: 63, w: 10.5, h: 30, desk: 4 },
   { id: 'sched', name: 'Scheduler', l: 72, t: 12, w: 15, h: 31, desk: 5 },
   { id: 'news', name: 'News', l: 71.5, t: 46, w: 9.5, h: 13, go: 'news' },
   { id: 'lang', name: 'Language', l: 81, t: 48, w: 8.5, h: 13, desk: 4.5 },
   { id: 'games', name: 'Games', l: 69.5, t: 75, w: 14.5, h: 9, desk: 3 },
-  { id: 'astro', name: 'Astrology · Cycle Sync', l: 52.5, t: 30.5, w: 5.5, h: 14, desk: 7 },
+  { id: 'astro', name: 'Astrology · Cycle Sync', short: 'Astrology', l: 52.5, t: 30.5, w: 5.5, h: 14, desk: 7 },
   { id: 'opps', name: 'Opportunities', l: 22, t: 15.5, w: 5.6, h: 14.5, lock: 6 },
   { id: 'typewriter', name: 'Typewriter', l: 17, t: 55, w: 13, h: 13, desk: 10 },
   { id: 'projects', name: 'Projects', l: 36.5, t: 40.5, w: 17, h: 11, lock: 9 },
@@ -167,12 +168,13 @@ const phase = () => preview || autoPhase();
 // short one for touch screens, where every tag shows at once (style.css picks). The mark comes after the
 // tag, so the tag's soft shadow falls behind the mark instead of dimming its icon.
 const TV_SCREEN = '<span class="screen" aria-hidden="true"></span>';
-const TV_TAG = '<span class="tfull"></span><span class="tshort"></span>';
+// Every tag has its full label and a short one for touch screens (style.css shows one).
+const TAG_PARTS = '<span class="tfull"></span><span class="tshort"></span>';
 const TV_MARK = `<span class="bmark" aria-hidden="true">${ICON.onAir}</span>`;
 function buildHotspots() {
   $('#hotspots').innerHTML = OBJECTS.map(o =>
     `<button class="hs${o.id === 'news' ? ' tv' : ''}" data-id="${o.id}" style="left:${o.l}%;top:${o.t}%;width:${o.w}%;height:${o.h}%" aria-label="${esc(o.name)}">
-      <span class="glow"></span>${o.id === 'news' ? TV_SCREEN : ''}<span class="tag" ${o.tagIn ? 'style="bottom:auto;top:6%"' : ''}>${o.id === 'news' ? TV_TAG : ''}</span>${o.id === 'news' ? TV_MARK : ''}</button>`).join('');
+      <span class="glow"></span>${o.id === 'news' ? TV_SCREEN : ''}<span class="tag${o.tagIn ? ' in' : ''}">${TAG_PARTS}</span>${o.id === 'news' ? TV_MARK : ''}</button>`).join('');
   $('#hotspots').addEventListener('click', e => {
     const b = e.target.closest('.hs'); if (!b) return;
     const o = OBJECTS.find(x => x.id === b.dataset.id);
@@ -213,8 +215,9 @@ function renderRoom() {
     b.classList.toggle('tv-breaking', isTv && tv.breaking);
     // The tag is also the button's name, so what it says (3 new, breaking story) reaches screen readers.
     const label = isFeed ? (unread ? `${o.name} · ${unread} new` : o.name) : isTv ? tv.tag : locked ? `${o.name} · level ${o.lock}` : o.name;
-    if (isTv) { tag.querySelector('.tfull').textContent = tv.tag; tag.querySelector('.tshort').textContent = tv.short; }
-    else tag.textContent = label;
+    const short = isTv ? tv.short : locked ? `${o.short || o.name} · level ${o.lock}` : isFeed && unread ? `${o.short || o.name} · ${unread} new` : o.short || o.name;
+    tag.querySelector('.tfull').textContent = label;
+    tag.querySelector('.tshort').textContent = short;
     b.setAttribute('aria-label', label);
     let badge = b.querySelector('.badge');
     if (isFeed && unread) { if (!badge) { badge = document.createElement('span'); badge.className = 'badge'; b.appendChild(badge); } badge.textContent = unread; }

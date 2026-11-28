@@ -140,6 +140,8 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .hs .tag{position:absolute;left:50%;bottom:100%;transform:translate(-50%,6px);white-space:nowrap;font:600 clamp(11px,1.05vw,14px)/1 var(--font-display);letter-spacing:.01em;padding:.5em .85em;border-radius:var(--radius-pill);background:var(--glass-deep);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);color:var(--beige);border:1px solid var(--glass-edge);box-shadow:0 6px 16px rgba(6,30,24,.25);opacity:0;transition:opacity .25s,transform .25s;pointer-events:none}
 .hs:hover .tag,.hs:focus-visible .tag,.labels .hs .tag{opacity:1;transform:translate(-50%,-4px)}
 .hs.locked .tag{border:1px dashed rgba(243,205,198,.75);color:var(--on-glass-muted)}
+/* The bookshelf is as tall as the room: its tag sits inside it, near the top. */
+.hs .tag.in{bottom:auto;top:6%}
 .hs .badge{position:absolute;right:-6px;top:-6px;min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:var(--rosy-brown);color:var(--dark-green);font:600 13px/24px var(--font-display);text-align:center;box-shadow:0 0 0 2px rgba(252,251,243,.85),0 2px 6px rgba(6,30,24,.3);animation:hop 1.6s ease-in-out infinite}
 @keyframes breathe{0%,100%{opacity:.25}50%{opacity:.75}}
 @keyframes hop{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
@@ -158,7 +160,8 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .hs.tv.tv-breaking .bmark{opacity:1;transform:none}
 .hs.tv .bmark svg.ic{width:78%;height:78%;stroke-width:2.2}
 .hs.tv .bmark circle{fill:currentColor}
-.hs.tv .tag .tshort{display:none}
+/* Each tag holds a full and a short label; the short one shows on touch screens (below). */
+.hs .tag .tshort{display:none}
 
 .wila{position:absolute;left:62.2%;top:30.5%;width:3.4%;aspect-ratio:1;border:0;padding:0;border-radius:50%;background:none;animation:float 5s ease-in-out infinite}
 .wila .core{position:absolute;inset:0;border-radius:50%;background:var(--orb);box-shadow:var(--orb-glow),0 0 60px 18px rgba(211,150,140,.28)}
@@ -185,17 +188,38 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .acts{display:flex;gap:8px;flex-wrap:wrap}
 
 @media (hover:none){
-  .hs .tag{opacity:.95;transform:translate(-50%,-4px);font-size:10px;padding:.4em .6em}
-  /* Every tag shows at once here. The TV's grows leftwards from its right edge, Language's rightwards
-     from its left edge (the two objects share that edge), so the neighbours can never meet whatever
-     the words. The TV shows its short label ("News · 3 new"; the mark shows a breaking story), sits
-     right on its top edge, clear of Wila's orb. The mark sits on the TV's top-left corner, 6px under
-     the tag: on the right, Workout Coach's tag overlaps the TV's edge at phone widths. */
-  .hs.tv .tag{left:auto;right:2px;transform:none}
-  .hs.tv .tag .tfull{display:none}
-  .hs.tv .tag .tshort{display:inline}
+  /* Every tag shows at once here, at 10px, and each is placed so that none covers another or runs off
+     the screen at 360, 375, 390 or 430 px (scripts/audit.js checks). Long names use their short label
+     ("Astrology", "Workout", "Books": the start of the full name, which screen readers still hear).
+     Tags are part of their own button and sit above every hotspot, so a tap on a label opens its desk. */
+  .hs .tag{opacity:.95;transform:translate(-50%,-4px);font-size:10px;padding:.4em .6em;pointer-events:auto;z-index:2}
+  .hs .tag .tfull{display:none}
+  .hs .tag .tshort{display:inline}
+  /* The TV's grows leftwards from its right edge, Language's rightwards from its left edge (the two
+     objects share that edge), so the neighbours can never meet whatever the words. The TV's sits on its
+     top edge, clear of Wila's orb; its mark sits on the TV's top-left corner, 3px under the tag (on the
+     right, Workout's tag and hotspot crowd the TV's edge). */
+  .hs.tv .tag{left:auto;right:2px;bottom:calc(100% - 4px);transform:none}
   .hs[data-id=lang] .tag{left:2px;transform:translate(0,-4px)}
-  .hs.tv .bmark{top:6px;left:-8%;width:14px}
+  .hs.tv .bmark{top:7px;left:-8%;width:14px}
+  .hs[data-id=books] .tag{left:auto;right:4px;top:24%;transform:none}
+  .hs[data-id=workout] .tag{top:4px;bottom:auto;transform:translate(-50%,0)}
+  .hs[data-id=astro] .tag{left:auto;right:0;transform:translate(0,-8px)}
+  .hs[data-id=projects] .tag{left:auto;right:100%;bottom:auto;top:50%;transform:translate(-4px,-50%)}
+  .hs[data-id=typewriter] .tag,.hs[data-id=games] .tag{bottom:auto;top:100%;transform:translate(-50%,4px)}
+  .hs[data-id=feed] .tag{bottom:auto;top:100%;left:0;transform:translate(0,4px)}
+  /* Hit areas: an invisible box of at least 48 x 48 around each object, so a 44px finger fits every
+     hotspot at 390 (and 42 or more at 360). Where two objects crowd each other the box grows away from
+     the neighbour; Astrology sits above the monitor's corner it overlaps. The art doesn't change. */
+  .hs::before{content:"";position:absolute;left:min(0px,calc(50% - 24px));right:min(0px,calc(50% - 24px));top:min(0px,calc(50% - 24px));bottom:min(0px,calc(50% - 24px))}
+  .hs.tv::before{left:min(0px,calc(100% - 48px));right:0}
+  .hs[data-id=lang]::before{left:0;right:min(0px,calc(100% - 48px));top:min(0px,calc(100% - 48px));bottom:0}
+  .hs[data-id=workout]::before{left:0;right:min(0px,calc(100% - 48px))}
+  .hs[data-id=books]::before{left:min(0px,calc(100% - 50px));right:0}
+  .hs[data-id=projects]::before{left:0;right:30%;top:min(0px,calc(100% - 52px));bottom:0}
+  .hs[data-id=astro]{z-index:1}
+  /* Wila's orb: a box rising from the orb toward the empty wall, clear of Astrology and the TV's tag. */
+  .wila::before{content:"";position:absolute;left:0;top:auto;bottom:0;width:46px;height:48px}
 }
 @media (max-width:720px){
   .room{place-items:start center;align-content:start;padding-bottom:24px}

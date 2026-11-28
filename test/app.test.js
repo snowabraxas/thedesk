@@ -237,10 +237,11 @@ describe('app/style.css', () => {
     const css = read('style.css');
     const touch = mediaBlock(css, '(hover:none)');
     const outside = stripCssComments(css).replace(touch, '');
-    assert.match(rulesFor(outside, '.hs.tv .tag .tshort').join(';'), /display:none/);
-    assert.equal(rulesFor(outside, '.hs.tv .tag .tfull').length, 0, 'the full label shows by default');
-    assert.match(rulesFor(touch, '.hs.tv .tag .tfull').join(';'), /display:none/);
-    assert.match(rulesFor(touch, '.hs.tv .tag .tshort').join(';'), /display:inline/);
+    // N6: every room tag has both labels now (the TV's, and the short "Astrology", "Workout", "Books").
+    assert.match(rulesFor(outside, '.hs .tag .tshort').join(';'), /display:none/);
+    assert.equal(rulesFor(outside, '.hs .tag .tfull').length, 0, 'the full label shows by default');
+    assert.match(rulesFor(touch, '.hs .tag .tfull').join(';'), /display:none/);
+    assert.match(rulesFor(touch, '.hs .tag .tshort').join(';'), /display:inline/);
   });
 
   test("the mark and the TV's tag keep 6px apart, on a laptop and on a phone", () => {
@@ -260,7 +261,7 @@ describe('app/style.css', () => {
     const [, left] = touchMark.match(/left:(-?[\d.]+)%/) || [];
     assert.ok(Number(left) <= 0, `on the left corner (left ${left}%)`);
     // The mark is drawn after the tag, so the tag's soft shadow can't dim its icon.
-    assert.match(read('app.js'), /<span class="tag" [^`]*<\/span>\$\{o\.id === 'news' \? TV_MARK : ''\}<\/button>/);
+    assert.match(read('app.js'), /<span class="tag[^`]*<\/span>\$\{o\.id === 'news' \? TV_MARK : ''\}<\/button>/);
   });
 
   test("the TV's light spill is measured in the room's size, so a phone's 37px TV doesn't light the next plant", () => {
@@ -402,11 +403,12 @@ describe('app/app.js', () => {
     assert.match(js, /b\.classList\.toggle\('new', isFeed && unread > 0\);/);
     // Colour never carries the meaning alone: the tag says it, and screen readers hear the same words.
     assert.match(js, /isTv \? tv\.tag :/);
-    assert.match(js, /if \(isTv\) \{ tag\.querySelector\('\.tfull'\)\.textContent = tv\.tag; tag\.querySelector\('\.tshort'\)\.textContent = tv\.short; \}\s*else tag\.textContent = label;\s*b\.setAttribute\('aria-label', label\);/);
+    assert.match(js, /const short = isTv \? tv\.short : /);
+    assert.match(js, /tag\.querySelector\('\.tfull'\)\.textContent = label;\s*tag\.querySelector\('\.tshort'\)\.textContent = short;\s*b\.setAttribute\('aria-label', label\);/);
     // The screen and the mark are pictures; the button's name says what they mean.
     assert.match(js, /const TV_SCREEN = '<span class="screen" aria-hidden="true"><\/span>';/);
     assert.match(js, /const TV_MARK = `<span class="bmark" aria-hidden="true">\$\{ICON\.onAir\}<\/span>`;/);
-    assert.match(js, /const TV_TAG = '<span class="tfull"><\/span><span class="tshort"><\/span>';/);
+    assert.match(js, /const TAG_PARTS = '<span class="tfull"><\/span><span class="tshort"><\/span>';/);
     assert.match(js, /<button class="hs\$\{o\.id === 'news' \? ' tv' : ''\}"/);
   });
 
