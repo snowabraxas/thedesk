@@ -257,22 +257,27 @@ describe('next difficulty', () => {
     assert.equal(nextFor(wins, '2026-11-01').difficulty, 5, 'a date before the first play (a clock set back) is the first week too');
   });
 
-  test('from the 8th day: the counting rounds in date order, one notch up for a clean or assisted result, one down otherwise', () => {
-    const h = history(line(MON), line(TUE, { result: 'gave-up', solved: 0 }), line(WED, { result: 'assisted', hints: 2 }), line(THU, { result: 'timed-out', solved: 0 }), line(FRI, { result: 'revealed', solved: 0 }), line(SAT), line(SAT, { slot: 'long', puzzles: 3, solved: 3 }));
-    assert.equal(nextFor(h, SUN).difficulty, 5, 'still the first week');
-    const next = nextFor(h, MON2);
+  test('from the 8th day: the counting rounds from that day on, in date order, one notch up for a clean or assisted result, one down otherwise', () => {
+    // The first week (all losses here) is a warm-up: it never moves the dial.
+    const week1 = days(MON, 7, { result: 'gave-up', solved: 0 });
+    const d = (n) => addDays(MON, 7 + n);
+    const h = history(...week1, line(d(0)), line(d(1), { result: 'gave-up', solved: 0 }), line(d(2), { result: 'assisted', hints: 2 }), line(d(3), { result: 'timed-out', solved: 0 }), line(d(4), { result: 'revealed', solved: 0 }), line(d(5)), line(d(5), { slot: 'long', puzzles: 3, solved: 3 }));
+    assert.equal(nextFor(history(...week1), SUN).difficulty, 5, 'still the first week');
+    assert.equal(nextFor(history(...week1), MON2).difficulty, 5, 'day 8 with nothing played yet: the warm-up week does not count');
+    const next = nextFor(h, d(6));
     assert.deepEqual([next.difficulty, next.long_difficulty], [6, 7], '5 +1 -1 +1 -1 -1 +1 +1: both weekend slots count');
-    assert.equal(nextFor(history(...days(MON, 7), line(MON2, { round: 2, result: 'gave-up', solved: 0 })), addDays(MON, 20)).difficulty, 10, 'practice rounds do not move it');
+    assert.equal(nextFor(history(...days(MON, 8), line(MON2, { round: 2, result: 'gave-up', solved: 0 })), addDays(MON, 20)).difficulty, 6, 'practice rounds do not move it');
   });
 
   test('clamped to 1 and 10 at every step; long never passes 10', () => {
-    const up = nextFor(history(...days(MON, 9)), addDays(MON, 9));
+    // 14 days: the first 7 are the warm-up, the next 7 move the dial.
+    const up = nextFor(history(...days(MON, 14)), addDays(MON, 14));
     assert.deepEqual([up.difficulty, up.long_difficulty], [10, 10]);
-    const down = nextFor(history(...days(MON, 9, { result: 'gave-up', solved: 0 })), addDays(MON, 9));
+    const down = nextFor(history(...days(MON, 14, { result: 'gave-up', solved: 0 })), addDays(MON, 14));
     assert.deepEqual([down.difficulty, down.long_difficulty], [1, 2]);
-    // Clamped at each step, not at the end: 6 misses then 2 wins is 3, not 1.
-    const mixed = history(...days(MON, 6, { result: 'gave-up', solved: 0 }), ...days(addDays(MON, 6), 2));
-    assert.equal(nextFor(mixed, addDays(MON, 8)).difficulty, 3);
+    // Clamped at each step, not at the end: after the warm-up, 6 misses then 2 wins is 3, not 1.
+    const mixed = history(...days(MON, 7), ...days(addDays(MON, 7), 6, { result: 'gave-up', solved: 0 }), ...days(addDays(MON, 13), 2));
+    assert.equal(nextFor(mixed, addDays(MON, 15)).difficulty, 3);
   });
 
   test('avoid_kind is the kind of the latest counting round, and first_play the earliest date, whatever the key order', () => {
@@ -473,9 +478,9 @@ describe('the progress store', () => {
     await store.write({ history: history(line(MON), line(TUE)) });
     assert.deepEqual(onDisk(home).summary.streak, { days: 2, last: TUE }, 'from yesterday: today has no round yet');
     clock = Date.parse('2026-12-09T15:00:00-05:00');
-    await store.write({ history: history(line(WED)) });
-    assert.deepEqual(onDisk(home).summary.streak, { days: 0, last: WED });
-    assert.equal(onDisk(home).summary.next.difficulty, 8, 'the 8th day and later: 5 + 3 wins');
+    await store.write({ history: history(line(WED), line(MON2), line('2026-12-08')) });
+    assert.deepEqual(onDisk(home).summary.streak, { days: 2, last: '2026-12-08' }, 'from yesterday: 7 and 8 December');
+    assert.equal(onDisk(home).summary.next.difficulty, 7, 'the 8th day and later: 5 + the 2 wins after the warm-up week');
   });
 
   test("a file that can't be read is never written over: write and read reject with CorruptStateError", async () => {

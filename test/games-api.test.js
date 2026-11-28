@@ -367,7 +367,7 @@ describe('starting and stopping', () => {
     try {
       const old = addDays(MON, -400);
       assert.equal((await put(port, { history: history(line(old)) })).status, 200);
-      assert.deepEqual((await get(port)).json.summary.next, { difficulty: 6, long_difficulty: 7, avoid_kind: 'logic', first_play: old }, 'past the first week: one win');
+      assert.deepEqual((await get(port)).json.summary.next, { difficulty: 5, long_difficulty: 6, avoid_kind: 'logic', first_play: old }, 'one round, inside its own warm-up week: still 5');
     } finally {
       await stop(server);
     }

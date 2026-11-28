@@ -333,8 +333,11 @@ const clampDifficulty = (d) => Math.min(MAX_DIFFICULTY, Math.max(MIN_DIFFICULTY,
 function nextOf(rounds, today) {
   const first_play = rounds.length ? rounds[0].date : null;
   let difficulty = START_DIFFICULTY;
+  // The first week is a warm-up at START_DIFFICULTY whose results don't move the dial: from the 8th
+  // day on, only the rounds played from that day are walked.
   if (first_play !== null && daysBetween(first_play, today) >= FIRST_WEEK_DAYS) {
-    for (const line of rounds) difficulty = clampDifficulty(difficulty + (isWin(line) ? 1 : -1));
+    const from = addDays(first_play, FIRST_WEEK_DAYS);
+    for (const line of rounds) if (line.date >= from) difficulty = clampDifficulty(difficulty + (isWin(line) ? 1 : -1));
   }
   return {
     difficulty,
@@ -345,8 +348,8 @@ function nextOf(rounds, today) {
 }
 
 /**
- * Tomorrow's difficulty: 5 through the first 7 calendar days from the first play; from the 8th day on,
- * a walk over the counting rounds in date order (a clean or assisted result one notch up, any other one
+ * Tomorrow's difficulty: 5 through the first 7 calendar days from the first play (a warm-up whose
+ * results don't count); from the 8th day on, a walk over the counting rounds played from that day on, in date order (a clean or assisted result one notch up, any other one
  * notch down, clamped to 1..10 at every step). long_difficulty is one notch above; avoid_kind is the
  * kind of the latest counting round, so two days running never repeat it.
  */
