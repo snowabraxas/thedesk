@@ -23,7 +23,7 @@ const OBJECTS = [
   { id: 'workout', name: 'Workout Coach', short: 'Workout', l: 84.5, t: 63, w: 10.5, h: 30, desk: 4 },
   { id: 'sched', name: 'Scheduler', l: 72, t: 12, w: 15, h: 31, desk: 5 },
   { id: 'news', name: 'News', l: 71.5, t: 46, w: 9.5, h: 13, go: 'news' },
-  { id: 'lang', name: 'Language', l: 81, t: 48, w: 8.5, h: 13, desk: 4.5 },
+  { id: 'lang', name: 'Language', l: 81, t: 47.8, w: 8.5, h: 13.2, desk: 4.5 },
   { id: 'games', name: 'Games', l: 69.5, t: 75, w: 14.5, h: 9, desk: 3 },
   { id: 'astro', name: 'Astrology · Cycle Sync', short: 'Astrology', l: 52.5, t: 30.3, w: 5.5, h: 10.2, desk: 7, more: [[53.9, 40.5, 2.7, 4.1]] },
   { id: 'opps', name: 'Opportunities', l: 22, t: 15.5, w: 5.6, h: 14.5, lock: 6 },

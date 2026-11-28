@@ -26,6 +26,15 @@ function rulesFor(css, selector) {
   return out;
 }
 
+/** The insides of every `@media <query>{...}` block, joined. */
+function mediaAll(css, query) {
+  let clean = stripCssComments(css), out = '';
+  for (let block = mediaBlock(clean, query); block; block = mediaBlock(clean, query)) {
+    out += block;
+    clean = clean.replace(`@media ${query}{${block}}`, '');
+  }
+  return out;
+}
 /** The inside of the first `@media <query>{...}` block (nested braces counted), or ''. */
 function mediaBlock(css, query) {
   const clean = stripCssComments(css);
@@ -222,8 +231,9 @@ describe('app/style.css', () => {
     const [tvL, tvW] = at('news');
     const [langL] = at('lang');
     assert.equal(tvL + tvW, langL, 'the TV and Language share an edge');
-    const touch = mediaBlock(read('style.css'), '(hover:none)');
-    assert.ok(touch, 'there is a (hover:none) block');
+    // N6: the placements for a small painting apply on a touch screen and under 980px with any pointer.
+    const touch = mediaBlock(read('style.css'), '(hover:none),(max-width:979px)');
+    assert.ok(touch, 'there is a placements block');
     const tvTag = rulesFor(touch, '.hs.tv .tag').join(';');
     assert.match(tvTag, /left:auto/);
     assert.ok(pxOf(tvTag, 'right') >= 0, 'pinned to the right edge');
@@ -246,8 +256,8 @@ describe('app/style.css', () => {
 
   test("the mark and the TV's tag keep 6px apart, on a laptop and on a phone", () => {
     const css = read('style.css');
-    const touch = mediaBlock(css, '(hover:none)');
-    const outside = stripCssComments(css).replace(touch, '');
+    const touch = mediaBlock(css, '(hover:none),(max-width:979px)');
+    const outside = stripCssComments(css).replace(mediaBlock(css, '(hover:none)'), '').replace(touch, '');
     // Laptop: the tag shows 4px above the TV (hover or focus); the mark starts 2px below the TV's top.
     assert.match(rulesFor(outside, '.hs:hover .tag').join(';'), /transform:translate\(-50%,-4px\)/);
     const mark = rulesFor(outside, '.hs.tv .bmark').join(';');
@@ -339,12 +349,15 @@ describe('N6: polish at 390 px and contrast', () => {
   const css = () => read('style.css');
   const touch = () => mediaBlock(css(), '(hover:none)');
   const phoneTouch = () => mediaBlock(css(), '(hover:none) and (max-width:720px)');
-  const phone = () => mediaBlock(css(), '(max-width:720px)');
+  const phone = () => mediaAll(css(), '(max-width:720px)');
+  // Where tags are placed for a phone-sized painting, with a finger or a mouse.
+  const phonePlaced = () => mediaBlock(css(), '(max-width:720px)');
 
   test('room tags on a touch screen are part of their own button and sit above every hotspot', () => {
-    const tag = rulesFor(touch(), '.hs .tag').join(';');
-    assert.match(tag, /pointer-events:auto/, 'a tap on a label opens its own desk');
-    assert.ok(Number((tag.match(/z-index:(\d+)/) || [])[1]) >= 1, 'above the hotspots, so no neighbour takes the tap');
+    assert.match(rulesFor(touch(), '.hs .tag').join(';'), /pointer-events:auto/, 'a tap on a label opens its own desk');
+    // Above every hotspot, badge and mark, whatever the pointer (a hovered tag was under the TV's mark).
+    const base = rulesFor(css(), '.hs .tag')[0];
+    assert.ok(Number((base.match(/z-index:(\d+)/) || [])[1]) >= 1, 'above the hotspots, so no neighbour takes the tap');
   });
 
   test("a phone's short labels are the start of the full name, which screen readers still hear", () => {
@@ -367,7 +380,7 @@ describe('N6: polish at 390 px and contrast', () => {
     // painting, 23.1% of the TV above it); the record player's grows only up to the board and down to the mat,
     // never right into the bookcase or left into the TV (data/room-art.json; the audit checks every pixel).
     assert.match(rulesFor(small(), '.hs.tv::before').join(';'), /left:min\(0px,calc\(100% - 48px\)\);right:0;top:max\(-23\.1%,/);
-    assert.match(rulesFor(small(), '.hs[data-id=lang]::before').join(';'), /left:0;right:0;top:max\(-38\.5%,min\(0px,calc\(100% - 48px\)\)\);bottom:max\(-15\.4%,/);
+    assert.match(rulesFor(small(), '.hs[data-id=lang]::before').join(';'), /left:0;right:0;top:max\(-36\.4%,min\(0px,calc\(100% - 48px\)\)\);bottom:max\(-15\.2%,/);
     assert.equal(rulesFor(touch(), '.hs::before').length, 0, 'none from 1024px up, where the objects are big enough');
     const wila = rulesFor(small(), '.wila::before').join(';');
     // Under 1024px the HUD and Wila's card sit under the painting, never over an object.
@@ -440,27 +453,30 @@ describe('N6: polish at 390 px and contrast', () => {
     }
   });
 
-  test("the laptop's badge lets taps through, and the HUD and Wila's card sit above every tag", () => {
-    assert.match(rulesFor(css(), '.hs .badge').join(';'), /pointer-events:none/);
-    const tagZ = Number(rulesFor(touch(), '.hs .tag').join(';').match(/z-index:(\d+)/)[1]);
+  test("the laptop's badge opens the Product Feed (it is in front of the monitor), and the HUD and Wila's card sit above every tag", () => {
+    assert.doesNotMatch(rulesFor(css(), '.hs .badge').join(';'), /pointer-events:none/, 'every pixel of the badge opens the Feed');
+    const tagZ = Number(rulesFor(css(), '.hs .tag')[0].match(/z-index:(\d+)/)[1]);
     for (const s of ['.hud', '.dialogue']) {
       const z = Number((rulesFor(css(), s).join(';').match(/z-index:(\d+)/) || [])[1]);
       assert.ok(z > tagZ, `${s} z-index ${z} is above the tags' ${tagZ}`);
     }
     // From 1024px the HUD lies over the painting's top: the tags there show clear of it with any pointer
     // (a mouse or keyboard too, not only touch: the bookshelf's hover tag was under the Preview chip).
-    const wide = mediaBlock(css(), '(min-width:980px) and (min-height:552px)');
+    const wide = mediaAll(css(), '(min-width:980px) and (min-height:552px)');
+    // And laid over the painting the HUD is one row, always: the date line gives way, never the row.
+    assert.match(rulesFor(wide, '.hud').join(';'), /flex-wrap:nowrap/);
+    assert.match(rulesFor(wide, '.when').join(';'), /white-space:nowrap;overflow:hidden;text-overflow:ellipsis/);
     assert.equal(mediaBlock(css(), '(hover:none) and (min-width:1024px)'), '', 'not a touch-only block');
     assert.match(rulesFor(wide, '.hs[data-id=opps] .tag').join(';'), /bottom:auto;top:100%/, 'Opportunities under its box');
     assert.ok(pxOf(rulesFor(wide, '.hs[data-id=sched] .tag').join(';'), 'bottom') >= 8, "the Scheduler's inside the foot of its board");
     assert.ok(pxOf(rulesFor(wide, '.hs[data-id=books] .tag').join(';'), 'top') >= 56, 'the bookshelf tag below the 44px chips');
     // And the laptop's sits under its count badge (24px tall, 6px above the box).
-    assert.ok(pxOf(rulesFor(mediaBlock(css(), '(hover:none) and (min-width:721px)'), '.hs[data-id=feed] .tag').join(';'), 'top') >= 18);
+    assert.ok(pxOf(rulesFor(mediaBlock(css(), '(hover:none) and (min-width:721px),(min-width:721px) and (max-width:979px)'), '.hs[data-id=feed] .tag').join(';'), 'top') >= 18);
   });
 
   test('the bookshelf keeps its full name on a phone, as a spine label down the shelf', () => {
     assert.doesNotMatch(read('app.js'), /id: 'books', name: 'Bookstore', short:/);
-    assert.match(rulesFor(phoneTouch(), '.hs[data-id=books] .tag').join(';'), /writing-mode:vertical-rl/);
+    assert.match(rulesFor(phonePlaced(), '.hs[data-id=books] .tag').join(';'), /writing-mode:vertical-rl/);
   });
 
   test('a desk row says "All read" only when an edition loaded and every story is read', () => {
@@ -506,10 +522,10 @@ describe('N6: polish at 390 px and contrast', () => {
   });
 
   test("closing check: the phone's TV tag hangs under the TV, the record player has none, small objects get small corners", () => {
-    const phone = phoneTouch();
-    assert.match(rulesFor(phone, '.hs.tv .tag').join(';'), /top:calc\(100% - 4px\);bottom:auto/);
-    assert.match(rulesFor(phone, '.hs[data-id=lang] .tag').join(';'), /display:none/);
-    assert.match(rulesFor(phone, '.hs[data-id=workout] .tag').join(';'), /left:auto;right:2px/, 'kept off the bookcase beside the mat');
+    const placed = phonePlaced();
+    assert.match(rulesFor(placed, '.hs.tv .tag').join(';'), /top:calc\(100% - 4px\);bottom:auto/);
+    assert.match(rulesFor(phoneTouch(), '.hs[data-id=lang] .tag').join(';'), /display:none/, 'only on touch, where every tag shows at once');
+    assert.match(rulesFor(placed, '.hs[data-id=workout] .tag').join(';'), /left:auto;right:2px/, 'kept off the bookcase beside the mat');
     assert.match(rulesFor(css(), '.hs').join(';'), /border-radius:min\(14px,12%\)/);
     // The overlay frame is sized by its container, not 100vw (a classic scrollbar).
     assert.match(rulesFor(css(), '.frame').join(';'), /width:min\(100%,177\.7vh\)/);
@@ -517,6 +533,14 @@ describe('N6: polish at 390 px and contrast', () => {
     assert.match(rulesFor(css(), '.hs[data-id=books]:focus-visible').join(';'), /outline-offset:-5px/, "the bookshelf's ring inside the painting's edge");
     assert.match(rulesFor(css(), '.hs .hx').join(';'), /position:absolute/);
     assert.match(read('app.js'), /\(o\.more \|\| \[\]\)\.map\(m => extraBox\(o, m\)\)/);
+    // Round 4: the notes drawer on a phone held sideways scrolls rather than squash the note box; the phone
+    // bar's buttons shrink to fit a classic scrollbar; the on-air mark opens News; the record player's box
+    // starts at its art.
+    assert.match(rulesFor(css(), '.pane>*').join(';'), /flex-shrink:0/);
+    assert.ok(pxOf(rulesFor(css(), '.pane textarea').join(';'), 'min-height') >= 88);
+    assert.match(rulesFor(mediaBlock(css(), '(max-width:760px)'), '.rail .rb').join(';'), /flex:0 1 52px;min-width:44px/);
+    assert.match(rulesFor(css(), '.hs.tv.tv-breaking .bmark').join(';'), /pointer-events:auto/);
+    assert.match(read('app.js'), /\{ id: 'lang', name: 'Language', l: 81, t: 47\.8, w: 8\.5, h: 13\.2,/);
   });
 
   test('focus rings are outline only, house-wide: no :focus rule paints a box-shadow', () => {

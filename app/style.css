@@ -157,7 +157,7 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .hs[data-id=books]:focus-visible{outline-offset:-5px}
 .hs[data-id=books]:focus-visible::after{inset:0;border-radius:14px}
 .hs.new .glow{opacity:.55;animation:breathe 3.2s ease-in-out infinite}
-.hs .tag{position:absolute;left:50%;bottom:100%;transform:translate(-50%,6px);white-space:nowrap;font:600 clamp(11px,1.05vw,14px)/1 var(--font-display);letter-spacing:.01em;padding:.5em .85em;border-radius:var(--radius-pill);background:var(--glass-deep);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);color:var(--beige);border:1px solid var(--glass-edge);box-shadow:0 6px 16px rgba(6,30,24,.25);opacity:0;transition:opacity .25s,transform .25s;pointer-events:none}
+.hs .tag{position:absolute;left:50%;bottom:100%;transform:translate(-50%,6px);white-space:nowrap;font:600 clamp(11px,1.05vw,14px)/1 var(--font-display);letter-spacing:.01em;padding:.5em .85em;border-radius:var(--radius-pill);background:var(--glass-deep);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);color:var(--beige);border:1px solid var(--glass-edge);box-shadow:0 6px 16px rgba(6,30,24,.25);opacity:0;transition:opacity .25s,transform .25s;pointer-events:none;z-index:2}
 .hs:hover .tag,.hs:focus-visible .tag,.labels .hs .tag{opacity:1;transform:translate(-50%,-4px)}
 .hs.locked .tag{border:1px dashed rgba(243,205,198,.75);color:var(--on-glass-muted)}
 /* The bookshelf is as tall as the room: its tag sits inside it, near the top. */
@@ -166,8 +166,17 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
    tags of the objects under it show clear of it, with a mouse, a keyboard or a finger: Opportunities' under
    its box, the Scheduler's inside the foot of its board, the bookshelf's down the shelf below the chips (44px
    tall, level with the shelf's top). */
+/* Laid over the painting the HUD is one row, always: the chips keep their size and the brand gives way, its
+   date line ending in an ellipsis if it must (a golden-hour preview on a long date, "Wednesday, September 30
+   · Golden hour (preview)", needed more than a 980px painting has). A second row would hide Opportunities. */
+@media (min-width:980px) and (min-height:552px){
+  .hud{flex-wrap:nowrap}
+  .brand{flex:0 1 auto;min-width:0}
+  .when{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .chips{flex:none;flex-wrap:nowrap}
+}
 /* While the painting is under 1100px wide (the window under 1100 x 619) the overlay HUD's spacing tightens a
-   little, so it keeps to one row. */
+   little, so the date rarely needs its ellipsis. */
 @media (min-width:980px) and (max-width:1099px) and (min-height:552px),(min-width:980px) and (min-height:552px) and (max-height:618px){
   .frame .hud{gap:8px}
   .hud .brand{padding-inline:16px}
@@ -179,7 +188,7 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
   .hs[data-id=sched] .tag{bottom:12px}
   .hs[data-id=books] .tag{top:64px}
 }
-.hs .badge{position:absolute;right:-6px;top:-6px;pointer-events:none;min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:var(--rosy-brown);color:var(--dark-green);font:600 13px/24px var(--font-display);text-align:center;box-shadow:0 0 0 2px rgba(252,251,243,.85),0 2px 6px rgba(6,30,24,.3);animation:hop 1.6s ease-in-out infinite}
+.hs .badge{position:absolute;right:-6px;top:-6px;min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:var(--rosy-brown);color:var(--dark-green);font:600 13px/24px var(--font-display);text-align:center;box-shadow:0 0 0 2px rgba(252,251,243,.85),0 2px 6px rgba(6,30,24,.3);animation:hop 1.6s ease-in-out infinite}
 @keyframes breathe{0%,100%{opacity:.25}50%{opacity:.75}}
 @keyframes hop{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
 /* The TV (News). While today's top stories are unread its screen is on: a soft rosy light with faint
@@ -194,7 +203,7 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .hs.tv.tv-on .screen{opacity:1;animation:tvhum 5.6s ease-in-out infinite}
 @keyframes tvhum{0%,100%{opacity:1}50%{opacity:.74}}
 .hs.tv .bmark{position:absolute;left:74%;top:2px;translate:-50% 0;width:clamp(16px,1.7vw,24px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;background:var(--rosy-brown);color:var(--dark-green);box-shadow:0 0 0 2px rgba(252,251,243,.9),0 2px 6px rgba(6,30,24,.3);pointer-events:none;opacity:0;transform:scale(.6);transition:opacity .35s ease,transform .35s ease}
-.hs.tv.tv-breaking .bmark{opacity:1;transform:none}
+.hs.tv.tv-breaking .bmark{opacity:1;transform:none;pointer-events:auto}
 .hs.tv .bmark svg.ic{width:78%;height:78%;stroke-width:2.2}
 .hs.tv .bmark circle{fill:currentColor}
 /* Each tag holds a full and a short label; the short one shows on touch screens (below). */
@@ -231,40 +240,48 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 
 @media (hover:none){
   /* On a touch screen every tag shows at once, at 10px, with its short label (the first words of the
-     full name, which screen readers still hear). The TV and Language share an edge: the TV's tag grows
-     leftwards from its right edge and Language's rightwards from its left edge, so they never meet; the
-     TV's sits on its top edge, clear of Wila's orb, with its mark on the TV's top-left corner. Tags are part
-     of their own button and sit above the hotspots, so a tap on a label opens its desk; the HUD and Wila's
-     card (laid over the painting on wider screens) sit above the tags, so they always get their own taps. */
-  .hs .tag{opacity:.95;transform:translate(-50%,-4px);font-size:10px;padding:.4em .6em;pointer-events:auto;z-index:2}
+     full name, which screen readers still hear). Tags are part of their own button and sit above the
+     hotspots, so a tap on a label opens its desk; the HUD and Wila's card (laid over the painting on wider
+     screens) sit above the tags, so they always get their own taps. */
+  .hs .tag{opacity:.95;transform:translate(-50%,-4px);pointer-events:auto}
   .hs .tag .tfull{display:none}
   .hs .tag .tshort{display:inline}
+}
+/* Where the tags are placed for a small painting: on a touch screen, and under 980px whatever the pointer (a
+   desktop window zoomed to 400% is a phone-sized painting too). The TV and Language share an edge: the TV's
+   tag grows leftwards from its right edge and Language's rightwards from its left edge, so they never meet;
+   the TV's sits on its top edge, clear of Wila's orb, with its mark on the TV's top-left corner. */
+@media (hover:none),(max-width:979px){
+  .hs .tag{font-size:10px;padding:.4em .6em}
   .hs.tv .tag{left:auto;right:2px;bottom:calc(100% - 4px);transform:none}
   .hs[data-id=lang] .tag{left:2px;transform:none}
   .hs.tv .bmark{top:7px;left:-8%;width:14px}
 }
-/* Wider touch screens (a tablet, a phone held sideways): the workout's tag sits inside the top of its mat
-   and the laptop's inside the top of its box, clear of the record player and the monitor above them. */
-@media (hover:none) and (min-width:721px){
+/* Wider touch screens and windows from 721px (a tablet, a phone held sideways): the workout's tag sits inside
+   the top of its mat and the laptop's inside its box under the count badge, clear of the record player and
+   the monitor above them; the TV's a little lower on its top edge, clear of the board's foot above it. */
+@media (hover:none) and (min-width:721px),(min-width:721px) and (max-width:979px){
   .hs[data-id=workout] .tag{top:4px;bottom:auto;transform:translate(-50%,0)}
   .hs[data-id=feed] .tag{top:20px;bottom:auto;transform:translate(-50%,0)} /* under the count badge (24px, 6px above the box) */
-  /* The TV's sits a little lower on its top edge, clear of the board's foot above it. */
   .hs.tv .tag{bottom:calc(100% - 8px)}
 }
-/* A phone (the painting above the HUD and Wila's card, so nothing here can lie over them). Each tag has its
-   own place, clear of every other tag and of every other object's painted box, on screen and inside the
-   painting from 320 to 430 px (scripts/audit.js checks). The bookshelf's is a spine label down the shelf. */
-@media (hover:none) and (max-width:720px){
+/* A phone-sized painting (the painting above the HUD and Wila's card, so nothing here can lie over them).
+   Each tag has its own place, clear of every other tag and of every other object's art, on screen and inside
+   the painting from 320 to 430px (scripts/audit.js checks, with a finger and with a mouse). The bookshelf's
+   is a spine label down the shelf; the TV's hangs under the TV, over the cabinet. */
+@media (max-width:720px){
   .hs[data-id=books] .tag{left:auto;right:5px;top:6%;bottom:auto;transform:none;writing-mode:vertical-rl;padding:.6em .4em}
   .hs[data-id=sched] .tag{transform:translate(-50%,0)}
   .hs[data-id=workout] .tag{left:auto;right:2px;top:2px;bottom:auto;transform:none}
   .hs[data-id=astro] .tag{left:auto;right:0;transform:translate(0,-8px)}
   .hs[data-id=projects] .tag{left:auto;right:100%;bottom:auto;top:50%;transform:translate(-4px,-50%)}
   .hs[data-id=typewriter] .tag,.hs[data-id=games] .tag,.hs[data-id=feed] .tag{bottom:auto;top:100%;transform:translate(-50%,4px)}
-  /* Between the board's foot and the TV and record player there are 11px of wall: the TV's tag hangs under
-     the TV, over the cabinet, and the record player has no room for one (the bookcase on its right, the board
-     above, the mat below), so its name is in the desk list under Wila. */
   .hs.tv .tag{top:calc(100% - 4px);bottom:auto}
+}
+/* On a phone every tag shows at once, and between the board's foot and the record player there are 11px of
+   wall (the bookcase on its right, the mat below): its tag has no room, so its name is in the desk list
+   under Wila. (With a mouse its tag shows on hover only, above it.) */
+@media (hover:none) and (max-width:720px){
   .hs[data-id=lang] .tag{display:none}
 }
 
@@ -278,7 +295,7 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
      edge (72% of the painting) or Astrology's right one (58%); on a phone that means a little to the left too. */
   .hs::before{content:"";position:absolute;left:min(0px,calc(50% - 24px));right:min(0px,calc(50% - 24px));top:min(0px,calc(50% - 24px));bottom:min(0px,calc(50% - 24px))}
   .hs.tv::before{left:min(0px,calc(100% - 48px));right:0;top:max(-23.1%,min(0px,calc(50% - 24px)));bottom:min(0px,calc(123.1% - 48px),calc(50% - 24px))}
-  .hs[data-id=lang]::before{left:0;right:0;top:max(-38.5%,min(0px,calc(100% - 48px)));bottom:max(-15.4%,min(0px,calc(100% - 48px)))}
+  .hs[data-id=lang]::before{left:0;right:0;top:max(-36.4%,min(0px,calc(100% - 48px)));bottom:max(-15.2%,min(0px,calc(100% - 48px)))}
   .hs[data-id=workout]::before{left:-4.76%;right:0}
   .hs[data-id=books]::before{left:min(0px,calc(100% - 46px));right:0;top:0;bottom:0}
   .hs[data-id=feed]::before{top:0;bottom:min(0px,calc(100% - 48px))}
@@ -526,7 +543,9 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .tabs{display:flex;gap:6px;padding:0 22px}
 .tabs .tab{display:inline-flex;align-items:center;min-height:36px;padding:0 16px;border-radius:var(--radius-pill);background:var(--midnight-green);color:var(--beige);font-weight:600;font-size:14px}
 .pane{flex:1;overflow:auto;padding:16px 22px 22px;display:flex;flex-direction:column;gap:12px}
-.pane textarea{width:100%;border-radius:var(--radius-md);border:1.5px solid rgba(10,51,35,.2);background:#FFFFFF;padding:12px 14px;color:var(--dark-green);font:500 20px/1.35 var(--font-hand);resize:vertical}
+/* On a short screen (a phone held sideways) the pane scrolls rather than squashing the note box or the notes. */
+.pane>*{flex-shrink:0}
+.pane textarea{width:100%;border-radius:var(--radius-md);border:1.5px solid rgba(10,51,35,.2);background:#FFFFFF;padding:12px 14px;color:var(--dark-green);font:500 20px/1.35 var(--font-hand);resize:vertical;min-height:88px}
 /* The prompt is the app talking, so it's Inter; what Snow types is Caveat. */
 .pane textarea::placeholder{color:var(--ink-muted);font:400 15px/1.5 var(--font-sans)}
 .notes{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
@@ -717,6 +736,7 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
   html:has(#feed:not([hidden])),html:has(#news:not([hidden])){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))}
   .fwrap{grid-template-columns:minmax(0,1fr);gap:16px;padding:14px 12px calc(104px + env(safe-area-inset-bottom))}
   .rail{position:fixed;top:auto;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:30;flex-direction:row;justify-content:space-around;padding:6px 8px;background:var(--glass-deep)}
+  .rail .rb{flex:0 1 52px;min-width:44px}
   .capsule{gap:12px;padding:12px}
   .mentor{border-radius:var(--radius-md);padding:10px 14px}
   /* On a phone the ring and XP sit straight on the capsule glass (an inner pill would lighten it under 4.5:1 at golden hour). */
