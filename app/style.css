@@ -113,6 +113,9 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
    rest, so with reduced motion (no animation) it simply never shows. */
 .backdrop[data-view=news]::after{content:"";position:absolute;inset:0;opacity:0;pointer-events:none;background:radial-gradient(ellipse 90% 78% at 54% 42%,rgba(var(--tv-glow),.3),rgba(var(--tv-glow),.06) 45%,rgba(var(--tv-glow),0) 80%);transform-origin:54% 42%;animation:tvwarm .9s cubic-bezier(.25,.7,.3,1) both}
 @keyframes tvwarm{0%{opacity:0;transform:scale(1,.02)}12%{opacity:1;transform:scale(1,.08)}40%{opacity:1;transform:scale(1,1)}100%{opacity:0;transform:scale(1.04,1.04)}}
+/* The Product Feed's corner (the laptop by the window) is the brightest: a deeper boost there, at every
+   width, so text on its side tiles keeps 4.5:1 in morning and golden light. */
+.backdrop[data-view=feed]{--veil-boost:rgba(16,86,102,.5)}
 .veil{position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,51,35,.28),rgba(10,51,35,0) 55%),var(--room-veil)}
 .backdrop[data-view=feed][data-phase=morning] .veil,.backdrop[data-view=feed][data-phase=golden] .veil,.backdrop[data-view=news][data-phase=morning] .veil,.backdrop[data-view=news][data-phase=golden] .veil{background:linear-gradient(180deg,rgba(10,51,35,.28),rgba(10,51,35,0) 55%),linear-gradient(var(--veil-boost),var(--veil-boost)),var(--room-veil)}
 .view{position:relative;z-index:1}
@@ -281,7 +284,7 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .ring text{font:600 12px var(--font-display);fill:var(--beige)}
 .stat{display:flex;flex-direction:column;line-height:1.2}
 .stat b{font:600 18px var(--font-display)}
-.stat span{font-size:12px;color:var(--on-glass-muted)}
+.stat span{font-size:12px;color:var(--beige)}
 
 /* the three columns */
 .cols{display:grid;grid-template-columns:264px minmax(0,1fr) 336px;gap:20px;align-items:start}
@@ -313,8 +316,8 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .newfolder label{margin:2px 0 0 10px;font-size:13px;color:var(--on-glass-muted)}
 .row{display:flex;gap:8px;align-items:center}
 .row.end{justify-content:flex-end}
-.newfolder input{flex:1 1 auto;min-height:44px;border-radius:var(--radius-pill);padding:0 14px;background:var(--pill-tint);border:1px solid var(--glass-edge);color:var(--beige);font-size:16px}
-.newfolder input::placeholder{color:var(--on-glass-muted);opacity:.8}
+.newfolder input{flex:1 1 auto;min-height:44px;border-radius:var(--radius-pill);padding:0 14px;background:rgba(10,51,35,.3);border:1px solid var(--glass-edge);color:var(--beige);font-size:16px}
+.newfolder input::placeholder{color:var(--on-glass-muted);opacity:1}
 .addbtn{flex:none;min-height:44px;padding:0 18px;border-radius:var(--radius-pill);border:0;background:var(--moss-light);color:var(--dark-green);font-weight:600}
 .addbtn:hover{background:var(--beige)}
 
@@ -376,6 +379,9 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 /* glance tiles: the theme map and badges */
 .side{display:flex;flex-direction:column;gap:16px}
 .card{border-radius:var(--radius-lg);padding:18px 20px;display:flex;flex-direction:column;gap:6px;scroll-margin-top:24px}
+/* A faint shade at the top of the Product Feed's tiles, behind their rosy headings, which sit where the
+   golden window is brightest. */
+.card,.shelves{background-image:linear-gradient(rgba(10,51,35,.16),rgba(10,51,35,0) 64px)}
 .cardhead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 8px}
 .hint{font-size:12px;color:var(--on-glass-muted)}
 .fig{position:relative;height:260px}
@@ -388,10 +394,15 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .map .node-ring{fill:none;stroke:var(--moss-light);stroke-width:1.5;stroke-dasharray:3 3}
 .map .node.touched .node-ring{stroke-dasharray:none}
 .map text{font:500 11px var(--font-sans);fill:var(--beige)}
+/* A midnight halo under every label, so a lit spoke or a moss link running behind a word (the map once
+   most themes are read) never takes it under 4.5:1. */
+.map text{paint-order:stroke;stroke:var(--midnight-green);stroke-width:5px;stroke-linejoin:round}
 .map .cnt{font-weight:600}
 .map .you{fill:var(--rosy-brown)}
 .map .you-ring{fill:none;stroke:rgba(211,150,140,.5);stroke-width:1.5}
 .map text.you-label{font:600 12px var(--font-display)}
+/* "you" sits inside its own rosy circle, clear of every spoke: dark green on rosy brown, no halo. */
+.map text.you-label{fill:var(--dark-green);stroke:none}
 .badges{list-style:none;margin:6px 0 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .badges li{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:var(--radius-md);background:rgba(255,255,255,.08);border:1px solid var(--glass-edge)}
 .badges li.got{background:rgba(131,153,88,.3)}
@@ -457,7 +468,8 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .nblabel{flex:none;margin:0;font:600 13px/1 var(--font-display);letter-spacing:.08em;text-transform:uppercase;background:var(--dark-green);color:var(--rosy-light);padding:10px 14px;border-radius:var(--radius-pill)}
 .nbhead{margin:0;flex:1 1 320px;font-weight:500;line-height:1.4}
 .nbreaking a{flex:none;display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:var(--radius-pill);color:var(--dark-green);font-weight:600;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:3px}
-.nbreaking a:hover{background:rgba(10,51,35,.1)}
+/* Hover lightens the rosy glass behind the dark text (a dark tint took it under 4.5:1). */
+.nbreaking a:hover{background:rgba(252,251,243,.4)}
 .nbsrc{flex:none;padding:0 6px;font-size:13px;font-weight:500}
 .nbx{flex:none;width:44px;height:44px;border:0;border-radius:50%;background:rgba(10,51,35,.12);color:var(--dark-green);display:grid;place-items:center;padding:0}
 .nbx:hover{background:rgba(10,51,35,.22)}
@@ -519,7 +531,8 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .nshelf{border-radius:var(--radius-lg);padding:6px 8px}
 .nshelf h2{margin:0;font:inherit}
 #newsMoreBtn{width:100%;min-height:54px;border:0;background:none;color:var(--beige);display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 10px 0 16px;border-radius:var(--radius-lg);font:600 17px/1.2 var(--font-display);text-align:left}
-#newsMoreBtn:hover .nmorelabel{background:rgba(255,255,255,.24)}
+/* Hover darkens the pill (a white tint took its beige text under 4.5:1). */
+#newsMoreBtn:hover .nmorelabel{background:var(--midnight-green)}
 .nmorecount{font:500 14px var(--font-sans);color:var(--on-glass-muted)}
 .nmorelabel{flex:none;font:500 14px/1 var(--font-sans);padding:9px 16px;border-radius:var(--radius-pill)}
 .nmore{list-style:none;margin:0;padding:2px 8px 10px;display:flex;flex-direction:column;gap:8px}
@@ -581,6 +594,8 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 @media (max-width:760px){
   /* The phone crop puts the brightest part of the plate behind the glance tiles. */
   .backdrop{--veil-boost:rgba(16,86,102,.5)}
+  /* At night the phone crop puts the lamp-lit desk behind the Product Feed's last tiles: the boost too. */
+  .backdrop[data-view=feed][data-phase=night] .veil{background:linear-gradient(180deg,rgba(10,51,35,.28),rgba(10,51,35,0) 55%),linear-gradient(var(--veil-boost),var(--veil-boost)),var(--room-veil)}
   /* News on a phone: the TV in the middle of the screen. */
   .backdrop[data-view=news] .bd{background-position:84% 66%}
   /* Keyboard focus scrolls into view above the bottom bar, never under it. */

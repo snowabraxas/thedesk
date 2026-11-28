@@ -4,9 +4,11 @@
 //
 // Design checks on The Desk, in a real browser, for N6 and the tester:
 //   contrast  Every visible text run (text nodes, input values and placeholders, SVG labels) against the
-//             real pixels behind it: all text is made transparent, the page is shot, and the text colour
-//             (with its alpha and its ancestors' opacity) is laid over every pixel of the run's box. The
-//             worst pixel counts. House rule: 4.5:1 for all text, no large-text exception.
+//             real pixels behind its letters: all text is made transparent and the page shot, then shot
+//             again with every letter in a marker colour; where the two differ (grown by a pixel) is where
+//             the letters are. The text colour (with its alpha and its ancestors' opacity) is laid over
+//             each of those pixels and the worst counts. ("box" in --json is the stricter worst over the
+//             whole line box, gaps between letters included.) House rule: 4.5:1, no large-text exception.
 //   targets   Every control (links, buttons, inputs, summaries, [tabindex]) by what a finger can hit:
 //             points around it are hit-tested with elementFromPoint, and the largest circle that is all
 //             "this control" is measured (so invisible hit areas count, and anything covering it doesn't).
@@ -70,12 +72,15 @@ function readPng(buf) {
 }
 const lin = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
 const lum = (r, g, b) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
-// Worst contrast of a colour [r,g,b,a] laid over every pixel of the box (in CSS px; scale = device px per CSS px).
-function worstOver(img, box, [r, g, b, a], scale) {
+// Worst contrast of a colour [r,g,b,a] laid over the pixels of the box (in CSS px; scale = device px per
+// CSS px). With a mask (a Uint8Array over the image), only the masked pixels count: the letters and the
+// pixel around them.
+function worstOver(img, box, [r, g, b, a], scale, mask = null) {
   const x0 = Math.max(0, Math.floor(box.x * scale)), y0 = Math.max(0, Math.floor(box.y * scale));
   const x1 = Math.min(img.w, Math.ceil((box.x + box.w) * scale)), y1 = Math.min(img.h, Math.ceil((box.y + box.h) * scale));
   let worst = Infinity, at = null;
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    if (mask && !mask[y * img.w + x]) continue;
     const o = (y * img.w + x) * 3, br = img.px[o], bg = img.px[o + 1], bb = img.px[o + 2];
     const tr = r * a + br * (1 - a), tg = g * a + bg * (1 - a), tb = b * a + bb * (1 - a);
     const L1 = lum(tr, tg, tb), L2 = lum(br, bg, bb);
@@ -182,7 +187,21 @@ const COLLECT_TEXT = () => {
   return runs;
 };
 const HIDE_TEXT = `*{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;caret-color:transparent!important;text-decoration-color:transparent!important}
-::placeholder{color:transparent!important}svg text{fill:transparent!important;stroke:transparent!important}`;
+::placeholder{color:transparent!important}svg text{fill:transparent!important}`;
+// The same page with every letter in one marker colour: where it differs from the HIDE_TEXT shot is where
+// the letters are. (SVG strokes, such as a label's halo, stay as they are in both.)
+const MARK_TEXT = `*{color:#ff00ff!important;-webkit-text-fill-color:#ff00ff!important;text-shadow:none!important;caret-color:transparent!important;text-decoration-color:transparent!important}
+::placeholder{color:#ff00ff!important;opacity:1!important}svg text{fill:#ff00ff!important}`;
+// Pixels that change between the two shots, grown by one pixel: the letters and what touches them.
+function glyphMask(a, b) {
+  const n = a.w * a.h, raw = new Uint8Array(n), out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { const o = i * 3; if (Math.max(Math.abs(a.px[o] - b.px[o]), Math.abs(a.px[o + 1] - b.px[o + 1]), Math.abs(a.px[o + 2] - b.px[o + 2])) > 40) raw[i] = 1; }
+  for (let y = 0; y < a.h; y++) for (let x = 0; x < a.w; x++) {
+    if (!raw[y * a.w + x]) continue;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const yy = y + dy, xx = x + dx; if (yy >= 0 && xx >= 0 && yy < a.h && xx < a.w) out[yy * a.w + xx] = 1; }
+  }
+  return out;
+}
 
 // The whole page as one shot, decoded: the viewport is stretched to the page height (as screens.js does,
 // so the fixed study sits behind every part of it), the runs are collected in that layout, all text is
@@ -193,15 +212,27 @@ async function contrast(page) {
   if (height > vp.height) await page.setViewportSize({ width: vp.width, height });
   await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
   const runs = await page.evaluate(COLLECT_TEXT);
-  const style = await page.addStyleTag({ content: HIDE_TEXT });
-  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
-  const img = readPng(await page.screenshot({ fullPage: true, animations: 'disabled' }));
-  await style.evaluate(el => el.remove());
+  const shot = async (css) => {
+    const style = await page.addStyleTag({ content: css });
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const img = readPng(await page.screenshot({ fullPage: true, animations: 'disabled' }));
+    await style.evaluate(el => el.remove());
+    return img;
+  };
+  const img = await shot(HIDE_TEXT);
+  const marked = await shot(MARK_TEXT);
   await page.setViewportSize(vp);
+  const mask = marked.w === img.w && marked.h === img.h ? glyphMask(img, marked) : null;
   return runs.map(run => {
-    let worst = Infinity, at = null;
-    for (const b of run.boxes) { const r = worstOver(img, b, run.color, 1); if (r.worst < worst) ({ worst, at } = r); }
-    return { ...run, worst, at };
+    let worst = Infinity, at = null, box = Infinity;
+    for (const b of run.boxes) {
+      const g = worstOver(img, b, run.color, 1, mask);
+      const all = worstOver(img, b, run.color, 1);
+      if (all.worst < box) box = all.worst;
+      const r = Number.isFinite(g.worst) ? g : all; // a run whose letters didn't show in the mask: the whole box
+      if (r.worst < worst) ({ worst, at } = r);
+    }
+    return { ...run, worst, box, at };
   }).filter(r => Number.isFinite(r.worst));
 }
 
