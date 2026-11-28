@@ -358,15 +358,19 @@ describe('N6: polish at 390 px and contrast', () => {
     assert.match(js, /const short = isTv \? tv\.short : locked \? `\$\{o\.short \|\| o\.name\} · level \$\{o\.lock\}` : /);
   });
 
-  test('on a phone every hotspot has an invisible hit area of at least 48 x 48 around its object', () => {
-    const before = rulesFor(phoneTouch(), '.hs::before').join(';');
+  test('under 1024px every hotspot has an invisible hit area of at least 48 x 48 around its object, and the room stacks', () => {
+    const small = () => mediaBlock(css(), '(max-width:1023px)');
+    const before = rulesFor(small(), '.hs::before').join(';');
     assert.match(before, /content:""/);
     for (const side of ['left', 'right', 'top', 'bottom']) assert.match(before, new RegExp(`${side}:min\\(0px,calc\\(50% - 24px\\)\\)`), side);
     // The TV and Language share an edge: their boxes grow away from each other.
-    assert.match(rulesFor(phoneTouch(), '.hs.tv::before').join(';'), /left:min\(0px,calc\(100% - 48px\)\);right:0/);
-    assert.match(rulesFor(phoneTouch(), '.hs[data-id=lang]::before').join(';'), /left:0;right:min\(0px,calc\(100% - 48px\)\)/);
-    assert.equal(rulesFor(touch(), '.hs::before').length, 0, 'no hit areas on wider touch screens, where the objects are big enough');
-    const wila = rulesFor(phoneTouch(), '.wila::before').join(';');
+    assert.match(rulesFor(small(), '.hs.tv::before').join(';'), /left:min\(0px,calc\(100% - 48px\)\);right:0/);
+    assert.match(rulesFor(small(), '.hs[data-id=lang]::before').join(';'), /left:0;right:min\(0px,calc\(100% - 48px\)\)/);
+    assert.equal(rulesFor(touch(), '.hs::before').length, 0, 'none from 1024px up, where the objects are big enough');
+    const wila = rulesFor(small(), '.wila::before').join(';');
+    // Under 1024px the HUD and Wila's card sit under the painting, never over an object.
+    const stacked = stripCssComments(css()).match(/@media \(max-width:1023px\)\{\s*\.room\{[^}]*\}[\s\S]*?\n\}/)[0];
+    assert.match(rulesFor(stacked, '.hud,.dialogue').join(';') || stacked, /position:static/);
     // At most 46 px wide, capped at the gap between Astrology and the Scheduler (14% of the painting, 411.8% of the orb).
     assert.match(wila, /width:min\(46px,411\.8%\)/);
     assert.match(wila, /right:-188\.2%/, "its right edge at the Scheduler's left (72% - 62.2% of the painting)");

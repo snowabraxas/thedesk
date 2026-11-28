@@ -235,7 +235,12 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
   .hs[data-id=astro] .tag{left:auto;right:0;transform:translate(0,-8px)}
   .hs[data-id=projects] .tag{left:auto;right:100%;bottom:auto;top:50%;transform:translate(-4px,-50%)}
   .hs[data-id=typewriter] .tag,.hs[data-id=games] .tag,.hs[data-id=feed] .tag{bottom:auto;top:100%;transform:translate(-50%,4px)}
-  /* Hit areas: an invisible box of at least 48 x 48 around each object, grown only into space no other
+}
+
+/* Under 1024px (a phone, a tablet, a narrow window) the objects are small: each gets an invisible hit area
+   of at least 48 x 48, whatever the pointer. */
+@media (max-width:1023px){
+  /* An invisible box of at least 48 x 48 around each object, grown only into space no other
      object paints (the art doesn't change): the TV leftwards, Language rightwards and up, Workout
      rightwards, the bookshelf leftwards, the laptop downwards, the monitor up, Astrology up and over the
      window, Wila's orb up toward the wall, its right edge at the Scheduler's left. */
@@ -252,12 +257,17 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 /* The phone's desk list (hidden on wider screens, where the objects themselves are big enough). */
 .desklist{display:none}
 .frame.zoom .desklist{opacity:0}
-@media (max-width:720px){
+/* Under 1024px the room stacks: the painting full width, then the HUD and Wila's card under it, so neither
+   lies over an object (on a 900px window they hid the typewriter and Opportunities). */
+@media (max-width:1023px){
   .room{place-items:start center;align-content:start;padding-bottom:24px}
   .frame{width:100vw;aspect-ratio:auto;box-shadow:none}
   .stage{position:relative;aspect-ratio:1672/941}
   .hud,.dialogue{position:static;width:auto;margin:10px 12px 0}
   .brand{flex:1;border-radius:var(--radius-lg)}
+  .dialogue{max-width:640px}
+}
+@media (max-width:720px){
   /* The four chips in a tidy two-by-two grid under the brand. */
   .chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
   .chip{justify-content:center}
