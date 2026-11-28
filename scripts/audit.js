@@ -220,9 +220,13 @@ const COLLECT_TEXT = (root) => {
     // Only what shows: a box whose middle is covered by something else (the phone's fixed bottom bar as the
     // page scrolls under it, a toast) isn't seen there. Text that lets taps through lands on its container,
     // which counts as showing.
+    // A room tag lets taps through with a mouse (pointer-events:none), so for it the test is what is painted
+    // on top: it takes the hit for a moment.
+    const tag = el.closest('.hs .tag');
+    const topAt = (x, y) => { if (!tag) return document.elementFromPoint(x, y); const pe = tag.style.pointerEvents; tag.style.pointerEvents = 'auto'; const hit = document.elementFromPoint(x, y); tag.style.pointerEvents = pe; return hit; };
     const shows = b => {
       const x = b.x + b.w / 2, y = b.y + b.h / 2;
-      const hit = document.elementFromPoint(x, y);
+      const hit = topAt(x, y);
       return !hit || hit === el || el.contains(hit) || hit.contains(el);
     };
     const all = [...rects].map(r => clipped(el, r)).map(b => cutOff(el, b)).filter(b => b.w > 0.5 && b.h > 0.5);
@@ -231,7 +235,7 @@ const COLLECT_TEXT = (root) => {
     // A room tag that shows (on a touch screen, or hovered or focused) but lies under something is a fault,
     // not text to skip: it is read as covered.
     if (boxes.length < all.length && el.closest('.hs .tag')) {
-      const hit = document.elementFromPoint(all[0].x + all[0].w / 2, all[0].y + all[0].h / 2);
+      const hit = topAt(all[0].x + all[0].w / 2, all[0].y + all[0].h / 2);
       runs.push({ key, where: `${label(el.parentElement || el)} > ${label(el)}`, text: text.slice(0, 48), color: [c[0], c[1], c[2], c[3] * o], boxes: all, covered: hit ? label(hit) : 'nothing' });
       return;
     }
