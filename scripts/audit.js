@@ -81,8 +81,9 @@ function readPng(buf) {
   }
   return { w, h, px: out };
 }
-const lin = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
-const lum = (r, g, b) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+// Relative luminance through a 256-entry table (a blended colour is rounded to whole channel values).
+const LIN = Float64Array.from({ length: 256 }, (_, v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+const lum = (r, g, b) => 0.2126 * LIN[Math.round(r)] + 0.7152 * LIN[Math.round(g)] + 0.0722 * LIN[Math.round(b)];
 // Worst contrast of a colour [r,g,b,a] over the masked pixels of a box (CSS px = image px here).
 function worstOver(img, box, [r, g, b, a], mask = null) {
   const x0 = Math.max(0, Math.floor(box.x)), y0 = Math.max(0, Math.floor(box.y));
@@ -157,17 +158,21 @@ async function openView(context, view, phase) {
 // Every visible text run on screen now, in viewport px, with a key that stays the same as the page scrolls.
 const COLLECT_TEXT = (root) => {
   const runs = [];
-  const opacityOf = el => { let o = 1; for (let e = el; e && e.nodeType === 1; e = e.parentElement) o *= Number(getComputedStyle(e).opacity); return o; };
-  const rgba = c => { const m = c.match(/[\d.]+/g).map(Number); return [m[0], m[1], m[2], m.length > 3 ? m[3] : 1]; };
-  const hidden = el => {
-    for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
-      const s = getComputedStyle(e);
-      if (s.display === 'none' || s.visibility === 'hidden') return true;
-      if (s.clip === 'rect(0px, 0px, 0px, 0px)' || (s.position === 'absolute' && e.offsetWidth <= 1 && e.offsetHeight <= 1)) return true;
-      if (e.parentElement?.tagName === 'DETAILS' && !e.parentElement.open && e.tagName !== 'SUMMARY') return true;
-    }
-    return false;
+  // Each element's opacity (times its ancestors') and whether it shows, worked out once per call.
+  const memo = new Map();
+  const info = el => {
+    if (!el || el.nodeType !== 1) return { o: 1, hid: false };
+    if (memo.has(el)) return memo.get(el);
+    const s = getComputedStyle(el), up = info(el.parentElement);
+    const hid = up.hid || s.display === 'none' || s.visibility === 'hidden' || s.clip === 'rect(0px, 0px, 0px, 0px)' || (s.position === 'absolute' && el.offsetWidth <= 1 && el.offsetHeight <= 1)
+      || (el.parentElement?.tagName === 'DETAILS' && !el.parentElement.open && el.tagName !== 'SUMMARY');
+    const v = { o: up.o * Number(s.opacity), hid };
+    memo.set(el, v);
+    return v;
   };
+  const opacityOf = el => info(el).o;
+  const rgba = c => { const m = c.match(/[\d.]+/g).map(Number); return [m[0], m[1], m[2], m.length > 3 ? m[3] : 1]; };
+  const hidden = el => info(el).hid;
   const clipped = (el, r) => { // what the overflow-clipping ancestors (an ellipsis, a scroller, the painting) and the screen let show
     let left = Math.max(0, r.left), top = Math.max(0, r.top), right = Math.min(innerWidth, r.right), bottom = Math.min(innerHeight, r.bottom);
     for (let e = el; e && e.nodeType === 1 && e !== document.body; e = e.parentElement) {
@@ -281,7 +286,11 @@ const MEASURE_TARGETS = async (min) => {
     el.scrollIntoView({ block: 'center', inline: 'center' });
     await new Promise(r => requestAnimationFrame(r));
     const r = el.getBoundingClientRect();
-    let diameter = measure(el, r, 1);
+    // Coarse to fine: a 2 px pass settles the clear cases (on these shapes, boxes, pills and circles, the
+    // measure reads exact or low: the nearest edge lies along an axis, where the distance is exact),
+    // then 1 px within 3 px of the line, then 0.5 px within a pixel of it.
+    let diameter = measure(el, r, 2);
+    if (diameter < min + 3) diameter = measure(el, r, 1);
     if (diameter < min && diameter >= min - 1.5) diameter = measure(el, r, 0.5);
     diameter = Math.round(diameter * 10) / 10;
     out.push({ name: name(el), box: `${Math.round(r.width)}x${Math.round(r.height)}`, diameter, ok: diameter >= min });
@@ -348,11 +357,13 @@ async function run() {
       const ctx = await contextFor(browser, sz);
       const page = await openView(ctx, view, phase);
       const where = `${view} ${phase} @${sz.w}x${sz.h}`;
+      const t0 = Date.now();
       const runs = await contrast(page);
+      const secs = ((Date.now() - t0) / 1000).toFixed(0);
       const low = runs.filter(r => r.worst < MIN_RATIO).sort((a, b) => a.worst - b.worst);
       const worst = runs.reduce((m, r) => (r.worst < m.worst ? r : m), { worst: Infinity });
       report.contrast.push({ where, runs: runs.length, worst: +worst.worst.toFixed(2), worstText: worst.text, worstWhere: worst.where, low: low.map(r => ({ text: r.text, where: r.where, ratio: +r.worst.toFixed(2), scrolledTo: r.at })) });
-      console.log(`contrast ${where.padEnd(30)} ${String(runs.length).padStart(4)} runs, worst ${worst.worst.toFixed(2)} "${worst.text}"${low.length ? `  ${low.length} UNDER ${MIN_RATIO}` : ''}`);
+      console.log(`contrast ${where.padEnd(30)} ${String(runs.length).padStart(4)} runs, worst ${worst.worst.toFixed(2)} "${worst.text}"${low.length ? `  ${low.length} UNDER ${MIN_RATIO}` : ''}  (${secs}s)`);
       for (const r of low.slice(0, 8)) { console.log(`    ${r.worst.toFixed(2)}  "${r.text}"  ${r.where} (scrolled to ${r.at})`); fail(`contrast ${where}: ${r.worst.toFixed(2)} "${r.text}"`); }
       if (phase === PHASES[0]) {
         const t = await page.evaluate(MEASURE_TARGETS, MIN_TARGET);
