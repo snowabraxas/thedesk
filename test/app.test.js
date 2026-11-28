@@ -384,6 +384,15 @@ describe('N6: polish at 390 px and contrast', () => {
     // The brand gets its own row: with flex:1 (a zero basis) the chips squeezed it to one word a line at 768.
     assert.match(rulesFor(stacked, '.brand').join(';'), /flex:1 1 100%/);
     assert.ok(parseFloat(wila.match(/height:(\d+)px/)[1]) >= 44, "Wila's orb");
+    // Astrology's box: 48 wide, up over the window, its right edge never past Wila's box's left one
+    // (max(58%, 72% - 46px) of the painting, from the wheel's left at 52.5%, 5.5% wide).
+    const astro = rulesFor(small(), '.hs[data-id=astro]::before').join(';');
+    assert.match(astro, /left:calc\(min\(24px,max\(100%,354\.5% - 46px\)\) - 48px\);right:auto;width:48px/);
+    for (const w of [320, 360, 375, 390, 430]) {
+      const wheel = 0.055 * w, edge = Math.min(24, Math.max(wheel, 3.545 * wheel - 46));
+      const wilaLeft = Math.max(0.58 * w, 0.72 * w - 46) - 0.525 * w;
+      assert.ok(edge <= wilaLeft + 0.01, `clear of Wila's box at ${w}`);
+    }
   });
 
   test("on a phone every desk is also a 44px+ row under Wila, doing what its object does", () => {
