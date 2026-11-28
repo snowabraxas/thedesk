@@ -185,12 +185,35 @@ const COLLECT_TEXT = (root) => {
     return { x: left, y: top, w: right - left, h: bottom - top };
   };
   const label = el => { const id = el.id ? `#${el.id}` : ''; const cls = typeof el.className === 'string' && el.className ? `.${el.className.trim().split(/\s+/).slice(0, 2).join('.')}` : ''; return `${el.tagName.toLowerCase()}${id}${cls}`; };
+  // Fixed or sticky things above the page (the phone's bottom bar, a toast): the part of a box under one
+  // isn't seen, so it's cut off (they span the screen's width, so the cut is top or bottom).
+  const occluders = [...document.querySelectorAll('body *')].filter(e => {
+    const s = getComputedStyle(e);
+    return (s.position === 'fixed' || s.position === 'sticky') && Number(s.zIndex) > 0 && s.display !== 'none' && s.visibility !== 'hidden' && Number(s.opacity) > 0.1;
+  }).map(e => { const b = e.getBoundingClientRect(); return { e, r: { left: b.left, right: b.right, top: b.top - 24, bottom: b.bottom + 24 } }; }); // with its shadow: text sliding under it isn't read there
+  const cutOff = (el, b) => {
+    for (const { e, r } of occluders) {
+      if (e.contains(el) || r.right <= b.x || r.left >= b.x + b.w || r.bottom <= b.y || r.top >= b.y + b.h) continue;
+      if (r.top > b.y) b = { ...b, h: r.top - b.y };
+      else if (r.bottom < b.y + b.h) b = { ...b, y: r.bottom, h: b.y + b.h - r.bottom };
+      else b = { ...b, h: 0 };
+    }
+    return b;
+  };
   let i = 0;
   const push = (el, text, rects, color) => {
     const key = i++;
     const o = opacityOf(el);
     if (o < 0.05) return;
-    const boxes = [...rects].map(r => clipped(el, r)).filter(b => b.w > 0.5 && b.h > 0.5);
+    // Only what shows: a box whose middle is covered by something else (the phone's fixed bottom bar as the
+    // page scrolls under it, a toast) isn't seen there. Text that lets taps through lands on its container,
+    // which counts as showing.
+    const shows = b => {
+      const x = b.x + b.w / 2, y = b.y + b.h / 2;
+      const hit = document.elementFromPoint(x, y);
+      return !hit || hit === el || el.contains(hit) || hit.contains(el);
+    };
+    const boxes = [...rects].map(r => clipped(el, r)).map(b => cutOff(el, b)).filter(b => b.w > 0.5 && b.h > 0.5 && shows(b));
     if (!boxes.length) return;
     const c = rgba(color);
     runs.push({ key, where: `${label(el.parentElement || el)} > ${label(el)}`, text: text.slice(0, 48), color: [c[0], c[1], c[2], c[3] * o], boxes });
