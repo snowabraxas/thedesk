@@ -371,9 +371,11 @@ describe('N6: polish at 390 px and contrast', () => {
     assert.equal(rulesFor(touch(), '.hs::before').length, 0, 'none from 1024px up, where the objects are big enough');
     const wila = rulesFor(small(), '.wila::before').join(';');
     // Under 1024px the HUD and Wila's card sit under the painting, never over an object.
-    // The room stacks where the overlay HUD would wrap and hide objects (under 960 x 540), and only there.
-    const stacked = stripCssComments(css()).match(/@media \(max-width:959px\),\(max-height:539px\)\{\s*\.room\{[^}]*\}[\s\S]*?\n\}/)[0];
+    // The room stacks where the overlay HUD would wrap and hide objects (under 980 x 552), and only there.
+    const stacked = stripCssComments(css()).match(/@media \(max-width:979px\),\(max-height:551px\)\{\s*\.room\{[^}]*\}[\s\S]*?\n\}/)[0];
     assert.match(stacked, /\.frame\{width:100%;/, 'never 100vw: a classic scrollbar made the stacked room wider than the window');
+    // While the overlay painting is under 1100px wide, the HUD's spacing tightens so it keeps to one row.
+    assert.match(css(), /@media \(min-width:980px\) and \(max-width:1099px\) and \(min-height:552px\),\(min-width:980px\) and \(min-height:552px\) and \(max-height:618px\)\{\s*\.frame \.hud\{gap:8px\}/);
     assert.match(read('app.js'), /if \(!d\.hidden && getComputedStyle\(d\)\.position === 'static'\) d\.scrollIntoView\(\{ block: 'nearest',/, "her orb brings her card into view in the stacked room");
     assert.match(rulesFor(stacked, '.hud,.dialogue').join(';') || stacked, /position:static/);
     // 46 px wide from the orb rightward, kept between Astrology's right edge (58% of the painting, -123.5% of
@@ -447,7 +449,7 @@ describe('N6: polish at 390 px and contrast', () => {
     }
     // From 1024px the HUD lies over the painting's top: the tags there show clear of it with any pointer
     // (a mouse or keyboard too, not only touch: the bookshelf's hover tag was under the Preview chip).
-    const wide = mediaBlock(css(), '(min-width:960px) and (min-height:540px)');
+    const wide = mediaBlock(css(), '(min-width:980px) and (min-height:552px)');
     assert.equal(mediaBlock(css(), '(hover:none) and (min-width:1024px)'), '', 'not a touch-only block');
     assert.match(rulesFor(wide, '.hs[data-id=opps] .tag').join(';'), /bottom:auto;top:100%/, 'Opportunities under its box');
     assert.ok(pxOf(rulesFor(wide, '.hs[data-id=sched] .tag').join(';'), 'bottom') >= 8, "the Scheduler's inside the foot of its board");

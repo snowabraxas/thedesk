@@ -490,13 +490,15 @@ async function run() {
       report.contrast.push({ where, runs: runs.length, worst: +worst.worst.toFixed(2), worstText: worst.text, worstWhere: worst.where, low: low.map(r => ({ text: r.text, where: r.where, ratio: +r.worst.toFixed(2), scrolledTo: r.at })) });
       console.log(`contrast ${where.padEnd(30)} ${String(runs.length).padStart(4)} runs, worst ${worst.worst.toFixed(2)} "${worst.text}"${low.length ? `  ${low.length} UNDER ${MIN_RATIO}` : ''}  (${secs}s)`);
       for (const r of low.slice(0, 8)) { console.log(`    ${r.worst.toFixed(2)}  "${r.text}"  ${r.where} (scrolled to ${r.at})`); fail(`contrast ${where}: ${r.worst.toFixed(2)} "${r.text}"`); }
-      if (phase === PHASES[0]) {
+      // Targets once per page; the room's in every light (a preview's longer words widen the HUD over it).
+      if (phase === PHASES[0] || view === 'room') {
         const t = await page.evaluate(MEASURE_TARGETS, MIN_TARGET);
         const small = t.filter(x => !x.ok), viaRow = t.filter(x => x.equivalent);
-        report.targets.push({ where: `${view} @${sz.w}x${sz.h}`, total: t.length, small, viaRow });
-        console.log(`targets  ${`${view} @${sz.w}x${sz.h}`.padEnd(30)} ${t.length} controls, ${small.length} where a ${MIN_TARGET}px finger doesn't fit${small.length ? ': ' + small.map(x => `${x.name} (${x.diameter})`).join(', ') : ''}${viaRow.length ? `   (through their desk-list rows: ${viaRow.map(x => `${x.name} ${x.diameter}`).join(', ')})` : ''}`);
-        for (const x of small) fail(`target ${view} @${sz.w}x${sz.h}: "${x.name}" fits a ${x.diameter}px circle`);
-        if (view === 'feed') mapCheck(await page.evaluate(CHECK_MAP), `feed @${sz.w}x${sz.h}`);
+        const tw = view === 'room' ? `room ${phase} @${sz.w}x${sz.h}` : `${view} @${sz.w}x${sz.h}`;
+        report.targets.push({ where: tw, total: t.length, small, viaRow });
+        console.log(`targets  ${tw.padEnd(30)} ${t.length} controls, ${small.length} where a ${MIN_TARGET}px finger doesn't fit${small.length ? ': ' + small.map(x => `${x.name} (${x.diameter})`).join(', ') : ''}${viaRow.length ? `   (through their desk-list rows: ${viaRow.map(x => `${x.name} ${x.diameter}`).join(', ')})` : ''}`);
+        for (const x of small) fail(`target ${tw}: "${x.name}" fits a ${x.diameter}px circle`);
+        if (view === 'feed' && phase === PHASES[0]) mapCheck(await page.evaluate(CHECK_MAP), `feed @${sz.w}x${sz.h}`);
       }
       if (HOVER && !isPhone(sz.w)) {
         const n = await page.evaluate(() => [...document.querySelectorAll('a[href], button, summary')].filter(el => { const r = el.getBoundingClientRect(); return r.width && r.height && el.textContent.trim() && getComputedStyle(el).visibility !== 'hidden' && !el.closest('details:not([open]) > :not(summary)'); }).map((el, i) => { el.dataset.auditHover = i; return i; }).length);

@@ -162,11 +162,19 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .hs.locked .tag{border:1px dashed rgba(243,205,198,.75);color:var(--on-glass-muted)}
 /* The bookshelf is as tall as the room: its tag sits inside it, near the top. */
 .hs .tag.in{bottom:auto;top:6%}
-/* Where the HUD lies over the top of the painting (from 960 x 540: a laptop, a tablet held sideways), the
+/* Where the HUD lies over the top of the painting (from 980 x 552: a laptop, a tablet held sideways), the
    tags of the objects under it show clear of it, with a mouse, a keyboard or a finger: Opportunities' under
    its box, the Scheduler's inside the foot of its board, the bookshelf's down the shelf below the chips (44px
    tall, level with the shelf's top). */
-@media (min-width:960px) and (min-height:540px){
+/* While the painting is under 1100px wide (the window under 1100 x 619) the overlay HUD's spacing tightens a
+   little, so it keeps to one row. */
+@media (min-width:980px) and (max-width:1099px) and (min-height:552px),(min-width:980px) and (min-height:552px) and (max-height:618px){
+  .frame .hud{gap:8px}
+  .hud .brand{padding-inline:16px}
+  .hud .chips{gap:6px}
+  .hud .chip{padding-inline:11px}
+}
+@media (min-width:980px) and (min-height:552px){
   .hs[data-id=opps] .tag{bottom:auto;top:100%}
   .hs[data-id=sched] .tag{bottom:12px}
   .hs[data-id=books] .tag{top:64px}
@@ -283,11 +291,12 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 /* The phone's desk list (hidden on wider screens, where the objects themselves are big enough). */
 .desklist{display:none}
 .frame.zoom .desklist{opacity:0}
-/* Where the painting can't be 960 x 540px or more (a phone either way up, a tablet upright, a narrow or very
+/* Where the painting can't be 980 x 552px or more (a phone either way up, a tablet upright, a narrow or very
    short window), the HUD laid over it wraps onto a second row and hides objects (Opportunities 61%, the
    typewriter under Wila's card), so the room stacks: the painting full width, then the HUD and Wila's card
-   under it. From 960 x 540 the overlay fits (it covers only the top of the bookcase) and stays. */
-@media (max-width:959px),(max-height:539px){
+   under it. From 980 x 552 the overlay fits on one row (it covers only the top of the bookcase), with its
+   longest words (a golden-hour preview, a new Desk's "Start a streak today"), and stays. */
+@media (max-width:979px),(max-height:551px){
   .room{place-items:start center;align-content:start;padding-bottom:24px}
   .frame{width:100%;aspect-ratio:auto;box-shadow:none}
   .stage{position:relative;aspect-ratio:1672/941}
