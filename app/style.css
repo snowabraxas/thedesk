@@ -43,7 +43,7 @@ TYPE: Fredoka for names, headings and numbers; Inter for reading; Caveat for Sno
   /* ---- Tints of Lotus colours for one job each (not in tokens.json) ---- */
   /* Glass where there is no veil behind it (the room's HUD and labels, toasts, the phone bar
      floating over cards): beige text keeps 5:1 even over pure white. */
-  --glass-deep:rgba(16,86,102,.86);
+  --glass-deep:rgba(16,86,102,.88);
   /* Product Feed's moss, light enough to read on glass: the weekly ring, read themes, earned badges. */
   --moss-light:#A9BD7E;
   /* Theme chips on frost. */

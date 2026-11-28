@@ -332,8 +332,15 @@ async function run() {
               if (s.visibility === 'hidden' || s.display === 'none' || p.closest('.sr')) continue;
               const m = s.color.match(/[\d.]+/g).map(Number);
               const range = document.createRange(); range.selectNodeContents(n);
-              const r = range.getBoundingClientRect();
-              if (r.width < 1) continue;
+              let { left, top, right, bottom } = range.getBoundingClientRect();
+              for (let e = p; e && e !== document.body; e = e.parentElement) { // what an ellipsis or a scroller lets show
+                const cs = getComputedStyle(e); if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
+                const c = e.getBoundingClientRect();
+                if (cs.overflowX !== 'visible') { left = Math.max(left, c.left); right = Math.min(right, c.right); }
+                if (cs.overflowY !== 'visible') { top = Math.max(top, c.top); bottom = Math.min(bottom, c.bottom); }
+              }
+              const r = { left, top, width: right - left, height: bottom - top };
+              if (r.width < 1 || r.height < 1) continue;
               out.push({ text: n.textContent.trim().slice(0, 40), color: [m[0], m[1], m[2], m.length > 3 ? m[3] : 1], box: { x: r.left, y: r.top, w: r.width, h: r.height } });
             }
             return out;
