@@ -23,7 +23,7 @@ Update a row the moment its state changes (Not started, In progress, In review, 
 | G-2 Games contract: schemas and validator | Developer, tester | Done | Tester passed; merged and live 28 Nov |
 | G-3 Games server routes and the puzzle bank | Developer, tester | In review | Progress routes live; today route and spare bank on g3-today, tester on it |
 | G-4 The three game windows | Designer, developer | In progress | branch g4-windows: developer builds the logic, then the designer; Snow approves screenshots |
-| G-5 The world page and the quest path | Designer, developer | Not started | Snow approves screenshots |
+| G-5 The world page and the quest path | Designer, developer | In progress | branch g5-world (on g4-windows + g3-today): developer, then designer; Snow approves screenshots |
 | G-6 Progress, rank and play modes | Designer, developer | In review | Progress page proposal (A: the climb, B: the contestant card) on g6-progress-design, waiting for Snow's pick |
 | G-7 The chessboard in the room | Designer, developer | Not started | After N6 and N7 merge |
 | G-8 The Games agent | Snow and lead dev | Not started | After S5 |
