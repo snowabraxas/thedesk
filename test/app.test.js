@@ -549,6 +549,8 @@ describe('N6: polish at 390 px and contrast', () => {
     assert.match(rulesFor(mediaBlock(css(), '(max-width:760px)'), '.rail .rb').join(';'), /flex:0 1 52px;min-width:44px/);
     assert.match(rulesFor(css(), '.hs.tv.tv-breaking .bmark').join(';'), /pointer-events:auto/);
     assert.match(read('app.js'), /\{ id: 'lang', name: 'Language', l: 81, t: 47\.8, w: 8\.5, h: 13\.2,/);
+    // The toast's Undo is solid midnight (a light tint over the bright study was 4.38).
+    assert.match(rulesFor(css(), '.toast button').join(';'), /background:var\(--midnight-green\)/);
   });
 
   test('focus rings are outline only, house-wide: no :focus rule paints a box-shadow', () => {

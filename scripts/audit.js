@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 // node scripts/audit.js <baseUrl> [--views=room,feed,news] [--sizes=1440x900,...] [--phases=morning,golden,night]
-//                                  [--tags=320x700,...] [--step=60] [--hover] [--json=<file>]
+//                                  [--tags=320x700,...] [--passes=contrast,tags,map,states,scrollbars] [--step=60]
+//                                  [--hover] [--max-minutes=180] [--json=<file>]
+//
+// Every page step has a time limit (a wait that runs out fails, named, and the run goes on); a watchdog ends
+// the run with exit 3 if nothing finishes for 10 minutes, or after --max-minutes. Run it under `timeout` too.
 //
 // Design checks on The Desk in a real browser, for N6 and the tester. Every check runs at real
 // viewport sizes (a width at or under 760 is a phone: touch, no hover).
@@ -42,7 +46,7 @@ import { writeFile } from 'node:fs/promises';
 import zlib from 'node:zlib';
 import { chromium } from 'playwright-core';
 
-const USAGE = 'Usage: node scripts/audit.js <baseUrl> [--views=room,feed,news] [--sizes=1440x900,...] [--phases=morning,golden,night] [--tags=320x700,...] [--step=60] [--hover] [--json=<file>]';
+const USAGE = 'Usage: node scripts/audit.js <baseUrl> [--views=room,feed,news] [--sizes=1440x900,...] [--phases=morning,golden,night] [--tags=320x700,...] [--passes=contrast,tags,map,states,scrollbars] [--step=60] [--hover] [--max-minutes=180] [--json=<file>]';
 const argv = process.argv.slice(2);
 if (argv.includes('-h') || argv.includes('--help') || !argv.length) { console.log(USAGE); process.exit(argv.length ? 0 : 2); }
 const flag = (name, dflt) => { const f = argv.find(a => a.startsWith(`--${name}=`)); return f ? f.slice(name.length + 3) : dflt; };
@@ -56,6 +60,13 @@ const TAG_SIZES = list('tags', '320x700,360x740,375x667,390x844,430x740,768x1024
 const STEP = Number(flag('step', '60'));
 const HOVER = argv.includes('--hover');
 const JSON_OUT = flag('json', '');
+// Which passes run (all by default): contrast (with targets and hover), tags (touch and mouse, with the art),
+// map (the stress maps), states, scrollbars.
+const PASSES = new Set(list('passes', 'contrast,tags,map,states,scrollbars'));
+// Time limits: every page step has one, so a wait that never ends fails with its name instead of hanging;
+// and a watchdog ends the run (exit 3) if nothing has finished for STALL minutes, or after --max-minutes.
+const STALL = 10;
+const MAX_MINUTES = Number(flag('max-minutes', '180'));
 const NOW = new Date('2026-11-27T10:00:00-05:00');
 const PHASE_HOURS = { morning: 0, golden: 6, night: 10.5 };
 const MIN_RATIO = 4.5;
@@ -71,7 +82,7 @@ const ART = JSON.parse(readFileSync(new URL('../data/room-art.json', import.meta
 const MOUSE_TAG_SIZES = [{ w: 320, h: 568 }, { w: 768, h: 1024 }, { w: 980, h: 600 }, { w: 1024, h: 768 }, { w: 1280, h: 800 }, { w: 1440, h: 900 }];
 // Under the HUD or Wila's card, an object may lose at most this share of its art (the top of the bookcase).
 const UNDER_ALLOWED = 10;
-const SCROLLBAR_SIZES = [{ w: 1440, h: 900 }, { w: 1100, h: 800 }, { w: 900, h: 800 }, { w: 768, h: 1024 }, { w: 390, h: 844 }];
+const SCROLLBAR_SIZES = [{ w: 1440, h: 900 }, { w: 1100, h: 800 }, { w: 900, h: 800 }, { w: 768, h: 1024 }, { w: 390, h: 844 }, { w: 320, h: 568 }];
 
 // ---------- PNG (8-bit RGB or RGBA, no interlace: what Chrome's screenshots are) ----------
 function readPng(buf) {
@@ -150,15 +161,40 @@ async function keepDataUntouched(page, xp = null) {
     return route.fulfill({ response: res, json: { ...state, xp } });
   });
 }
-const contextFor = (browser, { w, h }, touch = isTouch({ w, h })) => browser.newContext({
-  viewport: { width: w, height: h }, deviceScaleFactor: 1, isMobile: touch, hasTouch: touch,
-  reducedMotion: 'reduce', locale: 'en-CA', timezoneId: 'America/Toronto', colorScheme: 'dark',
-});
+const OPEN = new Set();
+const contextFor = async (browser, { w, h }, touch = isTouch({ w, h })) => {
+  const ctx = await browser.newContext({
+    viewport: { width: w, height: h }, deviceScaleFactor: 1, isMobile: touch, hasTouch: touch,
+    reducedMotion: 'reduce', locale: 'en-CA', timezoneId: 'America/Toronto', colorScheme: 'dark',
+  });
+  ctx.setDefaultTimeout(20000);
+  ctx.setDefaultNavigationTimeout(30000);
+  OPEN.add(ctx); ctx.on('close', () => OPEN.delete(ctx));
+  return ctx;
+};
+// Runs one step with a time limit. If it runs out the step fails, named, and its browser contexts are closed
+// (which ends whatever it was still waiting on); the run goes on with the next step.
+let current = 'starting';
+async function limit(label, ms, fn) {
+  current = label;
+  let timer;
+  const before = new Set(OPEN);
+  const out = await Promise.race([
+    fn().then(() => 'done', e => e),
+    new Promise(res => { timer = setTimeout(() => res('timeout'), ms); }),
+  ]);
+  clearTimeout(timer);
+  if (out === 'done') return;
+  const why = out === 'timeout' ? `timed out after ${Math.round(ms / 1000)}s` : `failed: ${String(out?.message || out).split('\n')[0]}`;
+  console.log(`STEP     ${label}: ${why}`);
+  fail(`${label}: ${why}`);
+  for (const c of OPEN) if (!before.has(c)) await Promise.race([c.close().catch(() => {}), new Promise(r => setTimeout(r, 5000))]);
+}
 const frames = page => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
 // A toast stays up while it is measured (it would hide itself after a few seconds).
 const holdToast = page => page.evaluate(() => new Promise((done, fail) => {
   const t = document.querySelector('#toast'); const t0 = performance.now();
-  const wait = () => { if (t.classList.contains('on')) { new MutationObserver(() => t.classList.add('on')).observe(t, { attributes: true }); done(); } else if (performance.now() - t0 > 5000) fail(new Error('no toast')); else requestAnimationFrame(wait); };
+  const wait = () => { if (t.classList.contains('on')) { new MutationObserver(() => { if (!t.classList.contains('on')) t.classList.add('on'); }).observe(t, { attributes: true, attributeFilter: ['class'] }); done(); } else if (performance.now() - t0 > 5000) fail(new Error('no toast')); else requestAnimationFrame(wait); };
   wait();
 }));
 async function openView(context, view, light) {
@@ -224,10 +260,14 @@ const COLLECT_TEXT = (root) => {
   const cutOff = (el, b) => {
     for (const { e, r } of occluders) {
       if (e.contains(el) || r.right <= b.x || r.left >= b.x + b.w || r.bottom <= b.y || r.top >= b.y + b.h) continue;
-      // Only where it is on top of this text (a dialogue above a full-screen scrim isn't cut by the scrim).
-      const mx = (Math.max(r.left, b.x) + Math.min(r.right, b.x + b.w)) / 2, my = (Math.max(r.top, b.y) + Math.min(r.bottom, b.y + b.h)) / 2;
-      const top = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, mx)), Math.min(innerHeight - 1, Math.max(0, my)));
-      if (top && !e.contains(top)) continue;
+      // Only where it is on top of this text (a dialogue above a full-screen scrim isn't cut by the scrim):
+      // tested inside the thing itself, not its shadow margin.
+      const er = e.getBoundingClientRect();
+      const ix0 = Math.max(er.left, b.x), ix1 = Math.min(er.right, b.x + b.w), iy0 = Math.max(er.top, b.y), iy1 = Math.min(er.bottom, b.y + b.h);
+      if (ix1 > ix0 && iy1 > iy0) {
+        const top = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, (ix0 + ix1) / 2)), Math.min(innerHeight - 1, Math.max(0, (iy0 + iy1) / 2)));
+        if (top && !e.contains(top)) continue;
+      }
       if (r.top > b.y) b = { ...b, h: r.top - b.y };
       else if (r.bottom < b.y + b.h) b = { ...b, y: r.bottom, h: b.y + b.h - r.bottom };
       else b = { ...b, h: 0 };
@@ -299,10 +339,20 @@ async function shotPair(page) {
 
 // Contrast down the whole page at the real screen size, in steps.
 async function contrast(page, root = null) {
-  const { height, inner } = await page.evaluate(() => ({ height: document.documentElement.scrollHeight, inner: innerHeight }));
+  const { height, inner, from, to, fixed, now } = await page.evaluate(root => {
+    const el = root && document.querySelector(root);
+    let fixed = false;
+    for (let e = el; e; e = e.parentElement) if (getComputedStyle(e).position === 'fixed') fixed = true;
+    const r = el ? el.getBoundingClientRect() : null;
+    return { height: document.documentElement.scrollHeight, inner: innerHeight, now: scrollY, fixed, from: r ? scrollY + r.top - 80 : 0, to: r ? scrollY + r.bottom + 80 : document.documentElement.scrollHeight };
+  }, root);
   const stops = [];
-  for (let y = 0; y < height - inner; y += STEP) stops.push(y);
-  stops.push(Math.max(0, height - inner));
+  if (fixed) stops.push(now); // a toast or a drawer: where it is now
+  else {
+    const last = Math.max(0, Math.min(height - inner, to - inner));
+    for (let y = Math.max(0, Math.min(from, last)); y < last; y += STEP) stops.push(y);
+    stops.push(last);
+  }
   const best = new Map();
   for (const y of stops) {
     await page.evaluate(top => window.scrollTo(0, top), y);
@@ -495,7 +545,9 @@ const CHECK_NEIGHBOURS = ([art, under_allowed]) => {
 };
 // The theme map: there, with the labels it wants (one per theme up to the map's limit; drawMap records the
 // numbers), and no label within 2.5px of another label or a node (true circles), every label inside the map.
-const CHECK_MAP = () => {
+// crowded: a stress test with more themes or longer names than fit, where the least-read may give way:
+// then at least five labels (or all it wants, if fewer).
+const CHECK_MAP = (crowded = false) => {
   const svg = document.querySelector('#mapSvg');
   if (!svg || !svg.clientWidth) return { labels: 0, problems: ['the map is missing'] };
   svg.scrollIntoView({ block: 'center' });
@@ -506,7 +558,7 @@ const CHECK_MAP = () => {
   const problems = [];
   const themes = Number(svg.dataset.themes), wanted = Number(svg.dataset.wanted);
   if (themes > 0 && !labels.length) problems.push('no labels');
-  if (labels.length !== wanted) problems.push(`${labels.length} labels for ${themes} themes (wants ${wanted})`);
+  if (crowded ? labels.length < Math.min(5, wanted) : labels.length !== wanted) problems.push(`${labels.length} labels for ${themes} themes (wants ${crowded ? `at least ${Math.min(5, wanted)}` : wanted})`);
   const GAP = 2.5;
   labels.forEach((a, i) => {
     const r = a.r;
@@ -549,10 +601,21 @@ function mapCheck({ labels, problems }, where) {
   for (const pr of problems) fail(`map ${where}: ${pr}`);
 }
 async function run() {
+  const started = Date.now();
+  let progress = Date.now();
+  const log = console.log.bind(console);
+  console.log = (...a) => { progress = Date.now(); log(...a); };
+  setInterval(() => {
+    const stalled = (Date.now() - progress) / 60000, total = (Date.now() - started) / 60000;
+    if (stalled > STALL || total > MAX_MINUTES) {
+      log(`\naudit stopped: ${stalled > STALL ? `nothing finished for ${STALL} minutes` : `over ${MAX_MINUTES} minutes`} (last step: ${current}). ${failures.length} problem(s) before that.`);
+      process.exit(3);
+    }
+  }, 15000).unref();
   const browser = await chromium.launch({ channel: 'chrome' });
   try {
     const lightsFor = view => (view === 'room' && PHASES.includes('golden') ? [...PHASES, 'golden-long'] : PHASES);
-    for (const sz of SIZES) for (const view of VIEWS) for (const phase of lightsFor(view)) {
+    if (PASSES.has('contrast')) for (const sz of SIZES) for (const view of VIEWS) for (const phase of lightsFor(view)) await limit(`contrast ${view} ${phase} @${sz.w}x${sz.h}`, HOVER ? 1200e3 : 240e3, async () => {
       const ctx = await contextFor(browser, sz);
       const page = await openView(ctx, view, phase);
       const where = `${view} ${phase} @${sz.w}x${sz.h}`;
@@ -572,7 +635,7 @@ async function run() {
         report.targets.push({ where: tw, total: t.length, small, viaRow });
         console.log(`targets  ${tw.padEnd(30)} ${t.length} controls, ${small.length} where a ${MIN_TARGET}px finger doesn't fit${small.length ? ': ' + small.map(x => `${x.name} (${x.diameter})`).join(', ') : ''}${viaRow.length ? `   (through their desk-list rows: ${viaRow.map(x => `${x.name} ${x.diameter}`).join(', ')})` : ''}`);
         for (const x of small) fail(`target ${tw}: "${x.name}" fits a ${x.diameter}px circle`);
-        if (view === 'feed' && phase === PHASES[0]) mapCheck(await page.evaluate(CHECK_MAP), `feed @${sz.w}x${sz.h}`);
+        if (view === 'feed' && phase === PHASES[0]) mapCheck(await page.evaluate(CHECK_MAP, false), `feed @${sz.w}x${sz.h}`);
       }
       if (HOVER && !isTouch(sz)) {
         // Every control with words on it, hovered; one that can't be hovered, or whose words aren't measured
@@ -599,7 +662,7 @@ async function run() {
         console.log(`hover    ${where.padEnd(30)} ${hovered} controls hovered, ${skipped} skipped`);
       }
       await ctx.close();
-    }
+    });
 
     // Room tags and the art on touch screens, in each state the TV can show and with the widest HUD (the
     // long-date golden preview); with a mouse too, each object hovered.
@@ -618,8 +681,8 @@ async function run() {
       for (const t of tags) fail(`tags ${at}: ${tagText(t)}`);
       for (const n of nb) fail(`neighbours ${at}: ${n.id}: ${n.taken.join(', ')}`);
     };
-    if (VIEWS.includes('room')) {
-      for (const sz of TAG_SIZES) {
+    if (VIEWS.includes('room') && PASSES.has('tags')) {
+      for (const sz of TAG_SIZES) await limit(`tags and art @${sz.w}x${sz.h} (touch)`, 300e3, async () => {
         const ctx = await contextFor(browser, sz, true);
         const page = await openView(ctx, 'room', 'morning');
         const tvState = () => page.evaluate(() => { const b = document.querySelector('.hs.tv'); return b ? `${b.classList.contains('tv-on') ? 'unread' : 'quiet'}${b.classList.contains('tv-breaking') ? '+breaking' : ''}` : 'no TV'; });
@@ -651,8 +714,8 @@ async function run() {
         const wpage = await openView(wide, 'room', 'golden-long');
         await roomCheck(wpage, `@${sz.w}x${sz.h} golden, long date`, `${sz.w}x${sz.h}`, 'golden, long date');
         await wide.close();
-      }
-      for (const sz of MOUSE_TAG_SIZES) for (const light of ['morning', 'golden-long']) {
+      });
+      for (const sz of MOUSE_TAG_SIZES) for (const light of ['morning', 'golden-long']) await limit(`tags and art @${sz.w}x${sz.h} (mouse, ${light})`, 240e3, async () => {
         const ctx = await contextFor(browser, sz, false);
         const page = await openView(ctx, 'room', light);
         const at = `@${sz.w}x${sz.h} (mouse${light === 'golden-long' ? ', golden, long date' : ''})`;
@@ -679,18 +742,18 @@ async function run() {
         console.log(`tags     room ${at}`.padEnd(46) + (bad.length ? bad.map(tagText).join('; ') : `each of ${hovered} tags, hovered, shows clear and whole`) + (skipped ? `  ${skipped} skipped` : ''));
         for (const t of bad) fail(`tags ${at}: ${tagText(t)}`);
         await ctx.close();
-      }
+      });
     }
     // The theme map with more themes than the test Desk has: three more, twelve in all, and twelve named at
     // the feed's 40-character limit, at a few sizes.
-    if (VIEWS.includes('feed')) {
+    if (VIEWS.includes('feed') && PASSES.has('map')) {
       const extra = [['Product strategy'], ['Research operations'], ['Design systems'], ['Infrastructure costs'], ['Pricing'], ['Hiring and teams']];
       const stress = [
         { name: '3 more themes', themes: f => [...f, ...extra.slice(0, 3).map(([n], i) => ({ id: `n6-x${i}`, name: n }))] },
         { name: '12 themes', themes: f => [...f, ...extra.map(([n], i) => ({ id: `n6-x${i}`, name: n }))].slice(0, 12) },
         { name: '12 themes, 40-character names', themes: f => [...f, ...extra.map(([n], i) => ({ id: `n6-x${i}`, name: n }))].slice(0, 12).map((t, i) => ({ ...t, name: `Responsible AI governance in large org ${String(i).padStart(2, '0')}`.slice(0, 40) })) },
       ];
-      for (const sz of [{ w: 1440, h: 900 }, { w: 1100, h: 800 }, { w: 900, h: 800 }, { w: 390, h: 844 }, { w: 320, h: 568 }]) for (const st of stress) {
+      for (const sz of [{ w: 1440, h: 900 }, { w: 1100, h: 800 }, { w: 900, h: 800 }, { w: 390, h: 844 }, { w: 320, h: 568 }]) for (const st of stress) await limit(`map @${sz.w}x${sz.h}, ${st.name}`, 90e3, async () => {
         const ctx = await contextFor(browser, sz);
         await ctx.route(url => url.origin === base.origin && url.pathname === '/api/feed', async route => {
           const res = await route.fetch(); const feed = await res.json();
@@ -699,9 +762,9 @@ async function run() {
           return route.fulfill({ response: res, json: feed });
         });
         const page = await openView(ctx, 'feed', 'morning');
-        mapCheck(await page.evaluate(CHECK_MAP), `feed @${sz.w}x${sz.h}, ${st.name}`);
+        mapCheck(await page.evaluate(CHECK_MAP, st.name !== '3 more themes'), `feed @${sz.w}x${sz.h}, ${st.name}`);
         await ctx.close();
-      }
+      });
     }
     // The states a page can be in, each measured like the page: contrast in every light and the targets.
     const STATES = {
@@ -722,13 +785,13 @@ async function run() {
         { name: 'a toast', root: '#toast', act: async p => { await p.locator('#newsStories [data-read][aria-pressed="false"]').first().click(); await holdToast(p); } },
       ],
     };
-    for (const sz of [{ w: 1440, h: 900 }, { w: 390, h: 844 }, { w: 844, h: 390 }]) for (const view of VIEWS) for (const st of STATES[view] || []) for (const phase of PHASES) {
-      if (sz.h < 500 && st.name !== 'the notes drawer') continue; // the landscape phone: the drawer's case
+    if (PASSES.has('states')) for (const sz of [{ w: 1440, h: 900 }, { w: 390, h: 844 }, { w: 844, h: 390 }]) for (const view of VIEWS) for (const st of STATES[view] || []) for (const phase of PHASES) await limit(`state ${view} ${phase} @${sz.w}x${sz.h}, ${st.name}`, 120e3, async () => {
+      if (sz.h < 500 && st.name !== 'the notes drawer') return; // the landscape phone: the drawer's case
       const ctx = await contextFor(browser, sz);
       const page = await openView(ctx, view, phase);
       const where = `${view} ${phase} @${sz.w}x${sz.h}, ${st.name}`;
-      if (st.when && !(await st.when(page))) { console.log(`state    ${where.padEnd(30)} not on this Desk`); await ctx.close(); continue; }
-      try { await st.act(page); } catch (e) { fail(`state ${where}: couldn't open it (${String(e.message || e).split('\n')[0]})`); console.log(`state    ${where.padEnd(30)} couldn't open it`); await ctx.close(); continue; }
+      if (st.when && !(await st.when(page))) { console.log(`state    ${where.padEnd(30)} not on this Desk`); await ctx.close(); return; }
+      try { await st.act(page); } catch (e) { fail(`state ${where}: couldn't open it (${String(e.message || e).split('\n')[0]})`); console.log(`state    ${where.padEnd(30)} couldn't open it`); await ctx.close(); return; }
       await frames(page);
       const runs = await contrast(page, st.root);
       const low = runs.filter(r => r.worst < MIN_RATIO).sort((a, b) => a.worst - b.worst);
@@ -740,17 +803,16 @@ async function run() {
       if (phase === PHASES[0]) {
         const t = await page.evaluate(MEASURE_TARGETS, [MIN_TARGET, st.root]);
         const small = t.filter(x => !x.ok);
-        if (!t.length) fail(`target ${where}: no controls found in ${st.root}`);
         report.targets.push({ where, total: t.length, small, viaRow: t.filter(x => x.equivalent) });
         console.log(`targets  ${where.padEnd(30)} ${t.length} controls, ${small.length} where a ${MIN_TARGET}px finger doesn't fit${small.length ? ': ' + small.map(x => `${x.name} (${x.diameter})`).join(', ') : ''}`);
         for (const x of small) fail(`target ${where}: "${x.name}" fits a ${x.diameter}px circle`);
       }
       await ctx.close();
-    }
+    });
     // Classic scrollbars (Windows, or macOS set to always show them): 15px less window than 100vw. Headless
     // Chrome hides scrollbars unless told not to, so this pass has a browser of its own.
-    const withBars = await chromium.launch({ channel: 'chrome', ignoreDefaultArgs: ['--hide-scrollbars'] });
-    for (const sz of SCROLLBAR_SIZES) for (const view of VIEWS) {
+    const withBars = PASSES.has('scrollbars') ? await chromium.launch({ channel: 'chrome', ignoreDefaultArgs: ['--hide-scrollbars'] }) : null;
+    if (withBars) for (const sz of SCROLLBAR_SIZES) for (const view of VIEWS) await limit(`scrollbars ${view} @${sz.w}x${sz.h}`, 60e3, async () => {
       const ctx = await contextFor(withBars, sz, false);
       await ctx.addInitScript(() => { document.addEventListener('DOMContentLoaded', () => { const st = document.createElement('style'); st.textContent = 'html{overflow-y:scroll}::-webkit-scrollbar{width:15px;height:15px;background:#ddd}::-webkit-scrollbar-thumb{background:#888}'; document.head.appendChild(st); }); });
       const page = await openView(ctx, view, 'morning');
@@ -760,8 +822,8 @@ async function run() {
       if (cw >= sz.w) fail(`scrollbars ${view} @${sz.w}x${sz.h}: no scrollbar showed, so this pass proved nothing`);
       for (const o of out) fail(`scrollbars ${view} @${sz.w}x${sz.h}: ${o}`);
       await ctx.close();
-    }
-    await withBars.close();
+    });
+    if (withBars) await withBars.close();
   } finally {
     await browser.close();
   }

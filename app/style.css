@@ -351,8 +351,9 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);width:max-content;max-width:min(92vw,480px);min-height:52px;padding:8px 8px 8px 22px;border-radius:var(--radius-lg);background:var(--glass-deep);-webkit-backdrop-filter:blur(var(--blur-glass)) saturate(1.4);backdrop-filter:blur(var(--blur-glass)) saturate(1.4);border:1px solid var(--glass-edge);box-shadow:var(--shadow-glass);color:var(--beige);font-size:15px;line-height:1.4;opacity:0;pointer-events:none;transition:opacity .3s ease,transform .3s ease;z-index:60;display:flex;gap:10px;align-items:center}
 .toast:not(:has(button)){padding-right:22px}
 .toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
-.toast button{flex:none;min-height:44px;padding:0 16px;border-radius:var(--radius-pill);border:1px solid var(--glass-edge);background:var(--pill-tint);color:var(--beige);font-weight:600}
-.toast button:hover{background:var(--midnight-green)}
+/* Solid midnight, not a light tint: over the bright part of the study the tinted Undo was 4.38. */
+.toast button{flex:none;min-height:44px;padding:0 16px;border-radius:var(--radius-pill);border:1px solid var(--glass-edge);background:var(--midnight-green);color:var(--beige);font-weight:600}
+.toast button:hover{background:var(--dark-green)}
 
 /* ---------- the Product Feed ---------- */
 .feed{min-height:100vh;color:var(--beige)}
