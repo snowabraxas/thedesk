@@ -614,7 +614,8 @@ describe('app/app.js', () => {
     const caught = load.match(/catch \{([\s\S]*?)\}/)[1];
     assert.doesNotMatch(caught, /news =|source =/, 'the edition that was showing stays');
     assert.doesNotMatch(nj, /\.message|String\(e\)|textContent = e\b/, 'no error text reaches the page');
-    assert.match(nj, /const currentState = \(\) => editionState\(\{ news, fetchFailed, now: new Date\(\) \}\);/);
+    assert.match(nj, /const currentState = \(\) => pageState\(\{ news, fetchFailed, now: new Date\(\), answeredAt, seenReal: seenRealEdition\(N\) \}\);/);
+    assert.doesNotMatch(nj, /\bshownState\b/, 'no unused state left behind');
     assert.match(nj, /\$\('#newsTopTitle'\)\.textContent = es\.label;/, 'the heading names the edition (Yesterday’s top 3, ...)');
     assert.match(nj, /\$\('#newsTop'\)\.hidden = !news;/, 'no empty heading when there is no edition at all');
     assert.match(nj, /\$\('#news'\)\.dataset\.state = es\.state;/);

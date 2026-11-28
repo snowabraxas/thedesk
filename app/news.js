@@ -16,15 +16,15 @@
 // Friendly states (N7): editionState in news-lib.js says whether the edition is today's, late, the
 // sample, or couldn't be fetched, from the edition and the Toronto clock. The page then shows one
 // calm line in the status panel; never a blank page or error text. "Late" and "can't reach" are only
-// said after asking the server: every redraw keeps the last answered state when only the clock has
-// moved it on (shownStateNow), the tab coming back asks (app.js's round calls refresh outside the
-// Product Feed), and while the desk is on screen it asks again at midnight and every 5 minutes from
-// 5:30 to 6:30.
+// said after asking the server: every redraw keeps the last answered state, in neutral words, when
+// only the clock has moved it on (news-lib's pageState), the tab coming back asks (app.js's round
+// calls refresh outside the Product Feed), and while the desk is on screen it asks again at midnight
+// and every 5 minutes from 5:30 to 6:30, counted from the last answer.
 import { GET_TIMEOUT, createStateClient, newestAnswer, timeoutSignal } from './lib.js';
 import {
-  READ_XP, blankNewsState, breakingView, buildNewsView, dismissBreaking, editionLine, editionState, greeting,
-  isBreakingToday, isBreakingVisible, keepEdition, looksLikeEdition, newsLine, newsSource, nextCheckAt, normalizeNewsState,
-  readStory, singleFlight, tvSignals,
+  READ_XP, blankNewsState, breakingView, buildNewsView, dismissBreaking, editionLine, greeting, isBreakingToday,
+  isBreakingVisible, keepEdition, looksLikeEdition, newsLine, newsSource, nextCheckAt, normalizeNewsState, pageState,
+  readStory, seenRealEdition, singleFlight, tvSignals,
 } from './news-lib.js';
 import { breakingHtml, glanceHtml, shelfItemHtml, statusHtml, topStoriesHtml } from './news-html.js';
 
@@ -34,6 +34,8 @@ const STATE_URL = '/api/news/state';
 
 /** A desk left on screen wakes at least this often to read the wall clock (a sleeping Mac holds timers back). */
 const MAX_TIMER_WAIT = 10 * 60_000;
+/** ...and waits at least this long, even for a check that is already due (one missed while the Mac slept). */
+const MIN_TIMER_WAIT = 1000;
 /** How long the status panel waits, the first time the page shows it, so the region is in the accessibility tree before its words appear. */
 export const STATUS_REVEAL_MS = 150;
 
@@ -63,7 +65,6 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
   let source = ''; // where the server took it from (X-Desk-News-Source): live, last-good, edition:<file> or sample
   let fetchFailed = false; // the last GET /api/news failed: network, an error status, junk or no answer in 10 s
   let answeredAt = null; // when the server last answered GET /api/news (or failed to): ms
-  let shownState = ''; // the friendly state last drawn
   let breaking = null; // today's breaking story, or null
   let N = blankNewsState();
   let view = buildNewsView(null, N);
@@ -168,21 +169,25 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
   }
 
   // While the desk is on screen: ask again at midnight and every 5 minutes from 5:30 to 6:30 (Toronto),
-  // so a desk left open picks up the new edition. It wakes at least every 10 minutes to read the wall
-  // clock, and stops when Snow leaves the desk (opening it again starts it over).
+  // so a desk left open picks up the new edition. The next check is counted from the server's last
+  // answer, not from now: a check missed while the Mac slept is still due when it wakes (a redraw
+  // doesn't push it to the next midnight), and runs a second later. It wakes at least every 10
+  // minutes to read the wall clock. It stops when Snow leaves the desk or the tab is hidden; opening
+  // the desk or coming back to the tab (app.js's round, which asks the server itself) starts it over.
   let checkTimer = 0;
+  const tabHidden = () => document.visibilityState === 'hidden';
   function scheduleChecks() {
     clearTimeout(checkTimer);
     checkTimer = 0;
-    if ($('#news').hidden) return;
+    if ($('#news').hidden || tabHidden()) return;
     const now = Date.now();
-    const due = nextCheckAt(now);
+    const due = nextCheckAt(answeredAt ?? now);
     checkTimer = setTimeout(() => {
       checkTimer = 0;
-      if ($('#news').hidden) return;
+      if ($('#news').hidden || tabHidden()) return;
       if (Date.now() >= due) refresh().catch(() => {}).finally(scheduleChecks);
       else scheduleChecks();
-    }, Math.min(due - now, MAX_TIMER_WAIT));
+    }, Math.max(MIN_TIMER_WAIT, Math.min(due - now, MAX_TIMER_WAIT)));
   }
 
   /* ---------- drawing ---------- */
@@ -193,18 +198,11 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
     return m ? (m[1] === 't' ? view.top : view.more)[Number(m[2])] || null : null;
   }
 
-  // The friendly state right now (fresh, early, late, stale, sample, unreachable), with its words.
-  const currentState = () => editionState({ news, fetchFailed, now: new Date() });
-  // What the page says: the state now, unless only the clock has moved it on since the server last
-  // answered (today's edition became yesterday's at midnight, early became late at 6:00). Then the
-  // last answered state stays until the server is asked (opening #news, sync and the timer ask), so
-  // "late" is never said, or read out, before asking.
-  function shownStateNow() {
-    const now = currentState();
-    if (answeredAt === null) return now;
-    const then = editionState({ news, fetchFailed, now: answeredAt });
-    return now.state === then.state ? now : then;
-  }
+  // What the page says (fresh, early, late, stale, sample, unreachable, with its words): the state now,
+  // or, if only the clock has moved it on since the server last answered, the last answered one in
+  // neutral words until the server is asked (pageState). seenReal: Snow's saved state shows a real
+  // edition, so a sample the server falls back to never says "first edition".
+  const currentState = () => pageState({ news, fetchFailed, now: new Date(), answeredAt, seenReal: seenRealEdition(N) });
   // The breaking story, while it is from today in Toronto (a page left open past midnight holds yesterday's).
   const todaysBreaking = () => (isBreakingToday(breaking, Date.now()) ? breaking : null);
 
@@ -290,8 +288,7 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
     const active = document.activeElement;
     const again = active && $('#news').contains(active) ? sameControl(active) : '';
     view = buildNewsView(news, N);
-    const es = shownStateNow();
-    shownState = es.state;
+    const es = currentState();
     renderCapsule(es);
     renderStatus(es);
     renderBreaking();

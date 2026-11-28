@@ -56,18 +56,33 @@ export async function statKey(file, fsp = fs.promises) {
  *   today's date, for the "at most a day ahead" rule), its current value: a new value checks again.
  * @returns {() => Promise<{ result: object, changed: boolean, missing: boolean }>}
  *   `changed` is true for exactly one caller per change, even when requests overlap, so whoever
- *   gets it does the logging.
+ *   gets it does the logging. A file that changed is a change; a new checkKey alone (a new day) is
+ *   one only if the result differs (ok, and its errors), and an unchanged result is the same object.
  */
 export function watchedFile(file, check, fsp = fs.promises, checkKey = () => '') {
+  let stat = null;
   let key = null;
   let pending = null;
   return async function checkIfChanged() {
-    const stat = await statKey(file, fsp);
-    const k = stat === MISSING ? MISSING : `${stat}|${checkKey()}`;
+    const s = await statKey(file, fsp);
+    const k = s === MISSING ? MISSING : `${s}|${checkKey()}`;
     if (k === key) return { result: await pending, changed: false, missing: k === MISSING };
+    const sameFile = s === stat && s !== MISSING;
+    const before = pending;
+    stat = s;
     key = k;
-    pending = k === MISSING ? Promise.resolve({ ok: false, errors: ['file not found'] }) : check(file);
-    return { result: await pending, changed: true, missing: k === MISSING };
+    if (!sameFile) {
+      pending = s === MISSING ? Promise.resolve({ ok: false, errors: ['file not found'] }) : check(file);
+      return { result: await pending, changed: true, missing: s === MISSING };
+    }
+    // The same file under a new checkKey: checked again, but only a different result counts as a change.
+    let same = false;
+    pending = Promise.all([before, check(file)]).then(([old, fresh]) => {
+      same = old.ok === fresh.ok && JSON.stringify(old.errors) === JSON.stringify(fresh.errors);
+      return same ? old : fresh;
+    });
+    const result = await pending;
+    return { result, changed: !same, missing: false };
   };
 }
 

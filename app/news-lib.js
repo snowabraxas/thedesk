@@ -373,6 +373,8 @@ function editionLabel(date, today, count) {
 const STATUS = Object.freeze({
   unreachable: { lead: 'I can’t reach the News desk right now.', text: 'I’ll try again when you come back.' },
   sample: { lead: 'These are sample stories, so you can see how the desk works.', text: 'Your News agent’s first edition will replace them.' },
+  // The sample again, after a real edition was seen (the server fell back to it): never "first".
+  sampleAgain: { lead: 'These are sample stories for now.', text: 'Your News agent’s next edition will replace them.' },
   late: { lead: 'Today’s edition is still being written.', text: 'Wila will let you know when it lands.' },
   stale: { text: 'Wila will let you know when one lands.' },
 });
@@ -384,13 +386,15 @@ const STATUS = Object.freeze({
  *   late         yesterday's edition from 6:00 on: today's hasn't landed
  *   stale        an edition older than yesterday, at any hour ("No new edition since Thursday."),
  *                or one dated more than a day ahead (a mistake: named by its date)
- *   sample       The Desk's own sample edition (the body says "sample": true; nothing else decides it)
+ *   sample       The Desk's own sample edition (the body says "sample": true; nothing else decides it).
+ *                Its panel says "first edition" only while no real edition has been seen (seenReal).
  *   unreachable  the last GET /api/news failed (network, an error status or junk), or there is no
  *                edition at all; whatever edition was showing stays on the page
  *
- * @param {{ news?: object | null, fetchFailed?: boolean, now?: Date | number }} input
+ * @param {{ news?: object | null, fetchFailed?: boolean, now?: Date | number, seenReal?: boolean }} input
  *   news: the edition the page has (kept from before when the last fetch failed); now: the moment to
- *   judge by (tests inject it).
+ *   judge by (tests inject it); seenReal: a real edition has been seen (this visit, or Snow's saved
+ *   News state says so: seenRealEdition).
  * @returns {{
  *   state: 'fresh' | 'early' | 'late' | 'stale' | 'sample' | 'unreachable',
  *   today: boolean,   the edition shown is today's (or the sample), so "today" wording fits
@@ -400,7 +404,7 @@ const STATUS = Object.freeze({
  * }}
  * Every string is our own copy, never agent text.
  */
-export function editionState({ news = null, fetchFailed = false, now = Date.now() } = {}) {
+export function editionState({ news = null, fetchFailed = false, now = Date.now(), seenReal = false } = {}) {
   const n = looksLikeEdition(news) ? news : null;
   const sample = !!n && n.sample === true;
   const today = torontoDate(now);
@@ -419,7 +423,8 @@ export function editionState({ news = null, fetchFailed = false, now = Date.now(
 
   let status = null;
   const below = `${label} ${plural ? 'are' : 'is'} below in the meantime.`;
-  if (state === 'unreachable' || state === 'sample') status = { ...STATUS[state] };
+  if (state === 'unreachable') status = { ...STATUS.unreachable };
+  else if (state === 'sample') status = { ...STATUS[seenReal ? 'sampleAgain' : 'sample'] };
   else if (state === 'late' || (state === 'stale' && age < 0)) status = { lead: STATUS.late.lead, text: `${STATUS.late.text} ${below}` };
   else if (state === 'stale') status = { lead: `No new edition since ${namedByDate(age) ? longDate(date, today) : dateParts(date).weekday}.`, text: STATUS.stale.text };
 
@@ -427,6 +432,40 @@ export function editionState({ news = null, fetchFailed = false, now = Date.now(
   if (state === 'early') quiet = minute < LANDS_MINUTE ? `This morning’s edition lands around ${EDITION_LANDS_AT}.` : 'This morning’s edition is on its way.';
 
   return { state, today: isToday(age), label, status, quiet };
+}
+
+/** The heading while the page holds a state only the clock has moved on (pageState): no day named. */
+function neutralLabel(count) {
+  if (count >= 2) return `Top ${count}`;
+  return count === 1 ? 'Top story' : 'This edition';
+}
+
+/**
+ * What the page says: editionState now, unless only the clock has moved the state on since the server
+ * last answered (answeredAt: ms), as when today's edition became yesterday's at midnight or early
+ * became late at 6:00. Then nothing new is claimed until the server is asked: the state stays the one
+ * last answered (held: true), with neutral words: no day in the heading ("Top 3"), none in Wila's line
+ * (today: false), no panel and no quiet line. So "late" is never said, or read out, before asking, and
+ * yesterday's edition is never called "Today's top 3".
+ * @returns editionState's answer, plus held: boolean
+ */
+export function pageState({ news = null, fetchFailed = false, now = Date.now(), answeredAt = null, seenReal = false } = {}) {
+  const current = editionState({ news, fetchFailed, now, seenReal });
+  if (answeredAt === null) return { ...current, held: false };
+  const then = editionState({ news, fetchFailed, now: answeredAt, seenReal });
+  if (then.state === current.state) return { ...current, held: false };
+  const count = looksLikeEdition(news) ? Math.min(MAX_STORIES, news.stories.length) : 0;
+  return { ...then, held: true, today: false, label: neutralLabel(count), status: null, quiet: '' };
+}
+
+/**
+ * True when Snow's saved News state shows a real edition was seen before: a read story that isn't the
+ * sample's ("<edition>/<id>", not "<edition>/sample-<id>"), or a dismissed breaking story (only the
+ * agent sends those). Then the sample, if the server falls back to it, never says "first edition".
+ */
+export function seenRealEdition(state) {
+  const keys = (key) => (isPlainObject(state) && isPlainObject(state[key]) ? Object.keys(state[key]) : []);
+  return keys('read').some((k) => isStoryKey(k) && !k.slice(11).startsWith('sample-')) || keys('dismissed').some(isDateTime);
 }
 
 /**

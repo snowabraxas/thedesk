@@ -85,6 +85,12 @@ describe('a tab left open overnight (when Snow comes back to it)', () => {
     page.$('#news').hidden = false;
     p.news.render();
     assert.notEqual(state(), 'late', 'the last answered state stays until the server is asked');
+    // ... in neutral words: last night's edition isn't called "Today's" any more, nor "late" yet.
+    assert.equal(page.$('#newsTopTitle').textContent, 'Top 3');
+    assert.equal(page.$('#newsLine').textContent, 'Three stories, about 3 minutes.');
+    assert.equal(page.$('#newsGlanceTitle').textContent, 'At a glance');
+    assert.equal(page.$('#newsMoreCount').textContent, '· 2 more');
+    assert.equal(page.status(), '', 'no panel while held');
     await p.news.refresh();
     assert.equal(state(), 'fresh');
     assert.equal(saidLate(), false);
@@ -197,6 +203,37 @@ describe('a desk left on screen asks again at midnight and every 5 minutes from 
     assert.equal(state(), 'early', "today's edition became yesterday's, as the server confirmed");
   });
 
+  test('a check missed while the Mac slept still runs on waking, even after a click (counted from the last answer)', async () => {
+    const p = open('2026-11-26T23:50:00-05:00', (s) => { s.edition = edition('2026-11-26'); });
+    await p.start();
+    assert.equal(page.$('#newsTopTitle').textContent, 'Today’s top 3');
+    mock.timers.setTime(at('2026-11-27T07:30:00-05:00')); // asleep through midnight and 5:30 to 6:30: no timer ran
+    page.click({ id: 'newsMoreBtn', dataset: {} }); // the first thing Snow does: a click, which redraws
+    assert.equal(page.$('#newsTopTitle').textContent, 'Top 3', 'not "Today’s top 3" for yesterday’s edition');
+    assert.equal(state(), 'fresh', 'held until the server is asked');
+    const asked = page.server.calls.news;
+    await wait(999, 999);
+    assert.equal(page.server.calls.news, asked, 'not at once: at least a second (no tight loop for a check already due)');
+    await wait(1, 1);
+    assert.equal(page.server.calls.news, asked + 1, 'the missed midnight check runs a second later, not at the next midnight');
+    assert.equal(state(), 'late');
+    assert.equal(page.$('#newsTopTitle').textContent, 'Yesterday’s top 3');
+  });
+
+  test('no checks while the tab is hidden; coming back (the round asks) starts them again', async () => {
+    const p = open('2026-11-27T05:20:00-05:00', (s) => { s.edition = edition('2026-11-26'); });
+    await p.start();
+    page.doc.visibilityState = 'hidden';
+    const asked = page.server.calls.news;
+    await wait(40 * MIN, 5 * MIN); // through 5:30 to 6:00, hidden
+    assert.equal(page.server.calls.news, asked, 'nothing asked while hidden');
+    page.doc.visibilityState = 'visible';
+    await comeBack(p); // app.js's round asks, and its redraw starts the checks again
+    assert.equal(page.server.calls.news, asked + 1);
+    await wait(5 * MIN); // 6:05
+    assert.equal(page.server.calls.news, asked + 2);
+  });
+
   test('stops when Snow leaves the desk', async () => {
     const p = open('2026-11-27T05:20:00-05:00', (s) => { s.edition = edition('2026-11-26'); });
     await p.start();
@@ -264,6 +301,18 @@ describe('the sample, decided by the body only', () => {
     assert.equal(state(), 'late');
     assert.equal(page.$('#newsSample').hidden, true);
     assert.equal(page.$('#newsTopTitle').textContent, 'Yesterday’s top 3');
+    assert.ok(!page.statusWrites().some((t) => /first edition/.test(t)));
+  });
+
+  test('after a reload, a sample the server falls back to never says "first edition" if Snow has read real stories', async () => {
+    const p = open('2026-11-27T10:00:00-05:00', (s) => {
+      s.edition = edition('2026-12-07', { sample: true });
+      s.source = 'sample';
+      s.state = { read: { '2026-11-25/s1': 1 } }; // a real edition, read on another day
+    });
+    await p.start();
+    assert.equal(state(), 'sample');
+    assert.equal(page.status(), 'These are sample stories for now. Your News agent’s next edition will replace them.');
     assert.ok(!page.statusWrites().some((t) => /first edition/.test(t)));
   });
 

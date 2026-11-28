@@ -8,7 +8,9 @@
 //   - no Product Feed edition, so the server shows its sample too
 //
 // --state=<state> seeds one of the News desk's friendly states (N7) on purpose, with the edition
-// dated from --day (default: today in Toronto). Every seeded edition passes the News contract.
+// dated from --day (default: today in Toronto; at most a day ahead, as the server refuses an edition
+// dated later). Every seeded edition passes the News contract. The breaking story is dated --day
+// too, so the banner only shows when --day is today.
 //   sample       no news.json: the server shows its sample (the default)
 //   fresh        news.json dated the day
 //   late         news.json dated the day before: from 6:00 the late panel shows ("Yesterday's top 3");
@@ -77,6 +79,13 @@ if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || torontoDay(new Date(Date.UTC(y, m - 1, d
   process.exit(2);
 }
 const daysBefore = (n) => new Date(Date.UTC(y, m - 1, d - n, 12)).toISOString().slice(0, 10);
+const realToday = torontoDay(new Date());
+const [ty, tm, td] = realToday.split('-').map(Number);
+const daysAhead = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(ty, tm - 1, td)) / 86_400_000);
+if (daysAhead > 1) {
+  console.error(`screens-home: --day=${day} is more than a day after today in Toronto (${realToday}); the server would refuse an edition dated then (it allows a day ahead at most).`);
+  process.exit(2);
+}
 const zone = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Toronto', timeZoneName: 'longOffset' })
   .formatToParts(new Date(Date.UTC(y, m - 1, d, 13, 30))).find((p) => p.type === 'timeZoneName').value; // "GMT-05:00"
 const offset = zone.replace('GMT', '') || '+00:00';
@@ -129,6 +138,6 @@ const nowFlag = `--now=${day}T10:00:00${offset}`;
 const shootFlags = state === 'unreachable' ? ' --news=drops' : '';
 console.log(`Test Desk ready in ${home}`);
 console.log(`  News: ${news ? `${state}, edition ${news.edition}, ${news.stories.length} top stories, ${news.more.length} on the shelf` : 'the sample edition'}`);
-console.log(`  breaking story: ${breakingAt ? `${breakingAt} (shows on ${day} in Toronto)` : 'none'}`);
+console.log(`  breaking story: ${breakingAt ? `${breakingAt} (the banner shows only on ${day} in Toronto${day === realToday ? ', today' : `, not today (${realToday})`})` : 'none'}`);
 console.log(`  start it with: DESK_HOME="${home}" PORT=4423 node server/index.js`);
 console.log(`  shoot it with: node scripts/screens.js http://127.0.0.1:4423 docs/screens/n7 ${state} --news-only ${nowFlag}${shootFlags}`);

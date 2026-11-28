@@ -61,6 +61,14 @@ describe('npm run validate-news', () => {
     assert.equal(run([file], { DESK_TODAY: 'tomorrow' }).status, 1, 'a DESK_TODAY that is not a date is ignored');
   });
 
+  test('DESK_TODAY must be a real calendar date; 2026-02-31 is ignored, so the real date still guards', () => {
+    const file = write(path.join('feb31', 'news.json'), { ...edition(), edition: '2099-01-01' });
+    const r = run([file], { DESK_TODAY: '2026-02-31' });
+    assert.equal(r.status, 1, 'not skipped: the rule still runs, against the real date');
+    assert.doesNotMatch(r.stderr, /today is 2026-02-31/);
+    assert.match(r.stderr, /got "2099-01-01"; today is \d{4}-\d{2}-\d{2}\)/);
+  });
+
   test('prints "valid" and exits 0 for a good edition', () => {
     const r = run([NEWS_FIXTURE]);
     assert.equal(r.status, 0, r.stderr);

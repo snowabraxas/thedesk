@@ -593,3 +593,22 @@ Each has tests. `test/news-page.test.js` is new: it runs `app/news.js` itself in
   - At 00:10 with the server still sending the 27 Nov breaking story, the TV says "News · 3 new" and the banner is hidden.
 - *Screens:* all ten N7 states re-shot to `docs/screens/n7/`.
 
+### N7 closing check fixes (after the tester's pass on cf3fa35)
+
+Each has tests, and each test was checked by putting the old code back (it fails).
+
+1. **A check missed while the Mac slept was skipped.** Every redraw recomputed the next check from now, so the first click after waking moved it past the missed midnight or 5:30 to 6:30 checks to the next midnight. Until then, yesterday's edition showed as "Today's top 3".
+   - The next check is now counted from the server's last answer: `nextCheckAt(answeredAt ?? now)`.
+   - The wait is `Math.max(1000, Math.min(due - now, 10 min))`, so a check already due runs a second later, never in a tight loop.
+   - Node repro in `test/news-page.test.js`: 23:50, then asleep to 7:30, then a click. Nothing happens at 999 ms; the check runs at 1 s and shows "late".
+   - Chrome: the same, with "Top 3" right after the click, then "Yesterday's top 3" and the panel within a second.
+2. **Nits.**
+   - *Neutral words while held.* `pageState` (news-lib, pure; it replaces news.js's `shownStateNow`) keeps the last answered state when only the clock moved it, in neutral words: "Top 3" (or "Top 2", "Top story", "This edition"), "Three stories, about 3 minutes.", "At a glance", "· 2 more", no panel, no quiet line. Opening `#news` after midnight shows that until the GET answers.
+   - *The sample after a reload.* `seenRealEdition(state)` is true when Snow's saved News state has a real read (`<edition>/<id>`, not `sample-<id>`) or a dismissed breaking story. Then a sample the server falls back to says "**These are sample stories for now.** Your News agent's next edition will replace them." and never "first edition".
+   - *`DESK_TODAY`* is used only if it's a real calendar date (`isCalendarDate`). `2026-02-31` is ignored, so the rule still runs against the real date; before, an impossible date skipped the rule entirely.
+   - *`screens-home --day`* more than a day after today in Toronto is refused, with nothing written. The output says whether the banner will show ("the banner shows only on <day> in Toronto, today" or "not today (<today>)").
+   - *Logging at midnight.* `watchedFile` checks a file again when only its `checkKey` (the day) changed, but counts it as a change, and so logs it, only if the result (ok, and its errors) differs. An unchanged result is the same object, so last-good isn't touched either. A file that changed on disk is still a change, as before.
+   - *Hidden tab.* No checks run while `document.visibilityState` is hidden. Coming back (app.js's round) asks the server and its redraw starts them again.
+   - *Clean-up.* The unused `shownState` is gone.
+- Chrome after these fixes: the overnight tab (fresh only when the edition landed; "late" only after the GET when it didn't), and one GET each per tab return (room and News page: the four routes; Product Feed: the two state routes), as before. No page errors.
+

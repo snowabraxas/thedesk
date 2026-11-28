@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, test } from 'node:test';
 import { REPO_ROOT, breakingPath, lastGoodPath, newsPath } from '../server/config.js';
-import { createNewsLoader } from '../server/news.js';
+import { createNewsLoader, torontoDate } from '../server/news.js';
 import { checkBreakingFile, validateNews } from '../server/news-schema.js';
 import { editionState } from '../app/news-lib.js';
 
@@ -109,6 +109,20 @@ describe('scripts/screens-home.js', () => {
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /--now=2026-07-01T10:00:00-04:00/);
     assert.match(fs.readFileSync(breakingPath(home), 'utf8'), /"at": "2026-07-01T08:30:00-04:00"/);
+  });
+
+  test('refuses a --day more than a day after today in Toronto (the server would refuse its edition), writing nothing', () => {
+    const home = freshDir();
+    const r = run(home, '--state=late', '--day=2099-01-01');
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /--day=2099-01-01 is more than a day after today in Toronto \(\d{4}-\d{2}-\d{2}\); the server would refuse an edition dated then/);
+    assert.equal(fs.existsSync(home), false);
+    const today = torontoDate(Date.now());
+    const tomorrow = new Date(Date.parse(`${today}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    const ok = run(freshDir(), `--day=${tomorrow}`);
+    assert.equal(ok.status, 0, 'a day ahead is fine');
+    assert.match(ok.stdout, new RegExp(`the banner shows only on ${tomorrow} in Toronto, not today \\(${today}\\)`));
+    assert.match(run(freshDir(), `--day=${today}`).stdout, new RegExp(`the banner shows only on ${today} in Toronto, today\\)`));
   });
 
   test('refuses a bad state, a bad day, an unknown option, and a folder it did not make', () => {

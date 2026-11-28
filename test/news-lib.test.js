@@ -11,8 +11,8 @@ import { checkState } from '../server/state-store.js';
 import {
   CHECK_TIMES, DATE_TIME_PARTS, KIND_LABEL, MAX_MORE, READ_XP, REGION_LABEL, blankNewsState, breakingTime, breakingView, buildNewsView,
   daysBetween, dismissBreaking, editionLine, editionState, greeting, isBreakingToday, isBreakingVisible, isCalendarDate, isDateTime, isStoryKey,
-  keepEdition, kindLabel, looksLikeEdition, mergeNewsState, newsLine, newsSource, nextCheckAt, normalizeNewsState, readingMinutes, readStory, regionOf,
-  singleFlight, sourcesOf, storyKey, text, toggleRead, torontoDate, tvSignals,
+  keepEdition, kindLabel, looksLikeEdition, mergeNewsState, newsLine, newsSource, nextCheckAt, normalizeNewsState, pageState, readingMinutes, readStory, regionOf,
+  seenRealEdition, singleFlight, sourcesOf, storyKey, text, toggleRead, torontoDate, tvSignals,
 } from '../app/news-lib.js';
 import {
   breakingHtml, deskNoteHtml, glanceHtml, noStoriesHtml, shelfItemHtml, sourceLinksHtml, statusHtml, storyCardHtml, topStoriesHtml,
@@ -988,4 +988,60 @@ describe('asking the server again (a desk left on screen)', () => {
     await assert.rejects(failing(), 'a failed run does not stick');
   });
 
+});
+
+describe('what the page says while only the clock has moved (pageState)', () => {
+  const ed = (date, n = 3, extra = {}) => ({ desk: 'news', edition: date, note: n < 3 ? 'Fewer.' : '', stories: Array.from({ length: n }, (_, i) => story({ id: `s${i + 1}` })), ...extra });
+  const at = (iso) => Date.parse(iso);
+
+  test('no answer yet, or the state is the same as at the last answer: editionState as it is', () => {
+    const now = at('2026-11-27T10:00:00-05:00');
+    assert.deepEqual(pageState({ news: ed('2026-11-27'), now }), { ...editionState({ news: ed('2026-11-27'), now }), held: false });
+    assert.deepEqual(pageState({ news: ed('2026-11-26'), now, answeredAt: at('2026-11-27T09:00:00-05:00') }), { ...editionState({ news: ed('2026-11-26'), now }), held: false });
+  });
+
+  test("midnight passed since the answer: still fresh, but no day named, no panel", () => {
+    const r = pageState({ news: ed('2026-11-26'), now: at('2026-11-27T07:10:00-05:00'), answeredAt: at('2026-11-26T23:00:00-05:00') });
+    assert.deepEqual(r, { state: 'fresh', today: false, label: 'Top 3', status: null, quiet: '', held: true });
+    assert.equal(newsLine({ total: 3, readCount: 0, minutes: 3, minutesLeft: 3 }, { today: r.today }), 'Three stories, about 3 minutes.');
+  });
+
+  test('6:00 passed since an early answer: still early, neutral, without the quiet line', () => {
+    const r = pageState({ news: ed('2026-11-26'), now: at('2026-11-27T06:20:00-05:00'), answeredAt: at('2026-11-27T05:40:00-05:00') });
+    assert.deepEqual(r, { state: 'early', today: false, label: 'Top 3', status: null, quiet: '', held: true });
+  });
+
+  test('the neutral heading follows the count', () => {
+    const held = (n) => pageState({ news: ed('2026-11-26', n), now: at('2026-11-27T07:10:00-05:00'), answeredAt: at('2026-11-26T23:00:00-05:00') }).label;
+    assert.equal(held(2), 'Top 2');
+    assert.equal(held(1), 'Top story');
+    assert.equal(held(0), 'This edition');
+  });
+
+  test("the sample and can't-reach don't move with the clock, so they are never held", () => {
+    const now = at('2026-11-28T07:00:00-05:00');
+    const answeredAt = at('2026-11-27T23:00:00-05:00');
+    assert.equal(pageState({ news: { ...SAMPLE, sample: true }, now, answeredAt }).held, false);
+    assert.equal(pageState({ news: ed('2026-11-27'), fetchFailed: true, now, answeredAt }).state, 'unreachable');
+    assert.equal(pageState({ news: ed('2026-11-27'), fetchFailed: true, now, answeredAt }).held, false);
+  });
+});
+
+describe('a real edition seen before (seenRealEdition), so the sample never says "first edition"', () => {
+  test("a real read or a dismissed breaking story counts; the sample's own reads don't", () => {
+    assert.equal(seenRealEdition({ read: { '2026-11-25/s1': 1 } }), true);
+    assert.equal(seenRealEdition({ read: {}, dismissed: { '2026-11-25T12:04:00-05:00': 1 } }), true);
+    assert.equal(seenRealEdition({ read: { '2026-12-07/sample-s1': 1, '2026-12-07/sample-m3': 2 } }), false);
+    assert.equal(seenRealEdition({ read: { '2026-12-07/sample-s1': 1, '2026-12-07/s1': 2 } }), true);
+    assert.equal(seenRealEdition({ read: { 'not a key': 1 }, dismissed: { noon: 1 } }), false);
+    for (const junk of [null, undefined, {}, { read: [] }, 'state']) assert.equal(seenRealEdition(junk), false);
+  });
+
+  test('then the sample panel says "for now" and "next edition"', () => {
+    const now = Date.parse('2026-11-27T10:00:00-05:00');
+    const news = { ...SAMPLE, sample: true };
+    assert.deepEqual(editionState({ news, now, seenReal: true }).status, { lead: 'These are sample stories for now.', text: 'Your News agent’s next edition will replace them.' });
+    assert.match(editionState({ news, now }).status.text, /first edition/);
+    assert.deepEqual(pageState({ news, now, seenReal: true }).status, editionState({ news, now, seenReal: true }).status);
+  });
 });

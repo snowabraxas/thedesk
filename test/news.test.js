@@ -500,6 +500,46 @@ describe('createNewsLoader with a clock: an edition more than a day ahead never 
     assert.equal((await loader.load()).source, 'live');
   });
 
+  test('a new Toronto day checks the files again but logs only what changed: nothing for a file whose result is the same', async () => {
+    const h = deskHome();
+    const c = clock('2026-12-07T23:00:00-05:00');
+    h.writeNews(edition('2026-12-07'));
+    h.writeEdition('2026-12-05.json', broken('2026-12-05'));
+    h.writeLastGood(broken('2026-12-04'));
+    const r = recorder();
+    const loader = createNewsLoader(h.home, { ...r, now: c.now });
+    assert.equal((await loader.load()).source, 'live');
+    assert.equal(r.infos.length, 1, 'showing the 7th');
+    const errors = r.errors.length;
+    c.set('2026-12-08T00:30:00-05:00');
+    assert.equal((await loader.load()).source, 'live');
+    c.set('2026-12-09T00:30:00-05:00');
+    assert.equal((await loader.load()).source, 'live');
+    assert.equal(r.infos.length, 1, 'no new "showing" line at midnight');
+    assert.equal(r.errors.length, errors, 'no new error lines either');
+  });
+
+  test('a broken file stays logged once across midnights; a refused file that becomes valid is logged once, when it does', async () => {
+    const h = deskHome();
+    const c = clock('2026-12-07T23:00:00-05:00');
+    h.writeNews(broken('2026-12-07'));
+    const r = recorder();
+    const loader = createNewsLoader(h.home, { ...r, now: c.now });
+    await loader.load();
+    assert.equal(r.errors.length, 1);
+    c.set('2026-12-08T00:30:00-05:00');
+    await loader.load();
+    assert.equal(r.errors.length, 1, 'the same problems: not logged again');
+    h.writeNews(edition('2026-12-10')); // two days ahead: refused
+    await loader.load();
+    assert.equal(r.errors.length, 2);
+    c.set('2026-12-09T00:30:00-05:00'); // now a day ahead: valid, the same file
+    assert.equal((await loader.load()).source, 'live');
+    assert.equal(r.infos.filter((m) => /showing the 2026-12-10 edition/.test(m)).length, 1, 'logged once, when it became valid');
+    await loader.load();
+    assert.equal(r.infos.filter((m) => /showing the 2026-12-10 edition/.test(m)).length, 1);
+  });
+
   test('last-good.json and editions/ from the future are skipped too', async () => {
     const h = deskHome();
     h.writeLastGood(edition('2026-12-20'));

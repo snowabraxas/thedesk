@@ -8,13 +8,14 @@
 // and breaking.json there too when it exists.
 // A relative path is taken from where the command was typed, even through `npm run`.
 // An edition dated more than a day after today in Toronto is refused (a typo shouldn't become the
-// last good edition). DESK_TODAY=YYYY-MM-DD sets "today" (for tests).
+// last good edition). DESK_TODAY=YYYY-MM-DD sets "today" (for tests); anything but a real calendar
+// date there is ignored.
 // One file: prints "valid" and exits 0, or prints the problems and exits 1.
 // More than one: prints "valid: <file>" or the problems for each, and exits 1 if any failed.
 import fs from 'node:fs';
 import path from 'node:path';
 import { checkNewsDeskFile } from '../server/news-schema.js';
-import { MAX_ERRORS, plain } from '../server/schema-common.js';
+import { MAX_ERRORS, isCalendarDate, plain } from '../server/schema-common.js';
 import { breakingPath, newsPath, resolveDeskHome } from '../server/config.js';
 import { torontoDate } from '../server/news.js';
 
@@ -48,7 +49,7 @@ function defaultFiles() {
 }
 
 const files = args.length ? args.map((a) => path.resolve(baseDir, a)) : defaultFiles();
-const today = /^\d{4}-\d{2}-\d{2}$/.test(process.env.DESK_TODAY || '') ? process.env.DESK_TODAY : torontoDate(Date.now());
+const today = isCalendarDate(process.env.DESK_TODAY) ? process.env.DESK_TODAY : torontoDate(Date.now());
 const named = files.length > 1;
 let failed = false;
 

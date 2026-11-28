@@ -114,7 +114,7 @@ export async function flush() {
  * The mock clock must already be on (mock.timers.enable({ apis: ['setTimeout', 'Date'], now })).
  */
 export function installPage() {
-  const doc = { activeElement: null, observers: [], log: [], elements: new Map() };
+  const doc = { activeElement: null, observers: [], log: [], elements: new Map(), visibilityState: 'visible' };
   doc.querySelector = (sel) => {
     if (!doc.elements.has(sel)) doc.elements.set(sel, new FakeElement(sel, doc));
     return doc.elements.get(sel);
