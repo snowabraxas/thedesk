@@ -518,12 +518,6 @@ async function run() {
         await settle(room, step, ROOM_FONTS);
         roomWatch.check(step);
         written.push(await shoot(room, `${label}-room-${phase}-${vp.width}.png`));
-        // N6, for Snow to choose: the phone room without the desk list under Wila (option B).
-        if (vp.hasTouch && (await room.locator('#deskList').count())) {
-          const style = await room.addStyleTag({ content: '#deskList{display:none!important}' });
-          written.push(await shoot(room, `${label}-room-${phase}-${vp.width}-optionB.png`));
-          await style.evaluate(el => el.remove());
-        }
       }
       // The prototype has no News desk: skip it there.
       const hasNews = (await room.locator('#news').count()) > 0;

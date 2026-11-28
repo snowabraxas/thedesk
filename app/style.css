@@ -114,8 +114,10 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .backdrop[data-view=news]::after{content:"";position:absolute;inset:0;opacity:0;pointer-events:none;background:radial-gradient(ellipse 90% 78% at 54% 42%,rgba(var(--tv-glow),.3),rgba(var(--tv-glow),.06) 45%,rgba(var(--tv-glow),0) 80%);transform-origin:54% 42%;animation:tvwarm .9s cubic-bezier(.25,.7,.3,1) both}
 @keyframes tvwarm{0%{opacity:0;transform:scale(1,.02)}12%{opacity:1;transform:scale(1,.08)}40%{opacity:1;transform:scale(1,1)}100%{opacity:0;transform:scale(1.04,1.04)}}
 /* The Product Feed's corner (the laptop by the window) is the brightest: a deeper boost there, at every
-   width, so text on its side tiles keeps 4.5:1 in morning and golden light. */
+   width, so text on its side tiles keeps 4.5:1 in morning and golden light, and at night too (the
+   lamp-lit desk is behind the badge tiles at tablet widths). */
 .backdrop[data-view=feed]{--veil-boost:rgba(16,86,102,.5)}
+.backdrop[data-view=feed][data-phase=night] .veil{background:linear-gradient(180deg,rgba(10,51,35,.28),rgba(10,51,35,0) 55%),linear-gradient(var(--veil-boost),var(--veil-boost)),var(--room-veil)}
 .veil{position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,51,35,.28),rgba(10,51,35,0) 55%),var(--room-veil)}
 .backdrop[data-view=feed][data-phase=morning] .veil,.backdrop[data-view=feed][data-phase=golden] .veil,.backdrop[data-view=news][data-phase=morning] .veil,.backdrop[data-view=news][data-phase=golden] .veil{background:linear-gradient(180deg,rgba(10,51,35,.28),rgba(10,51,35,0) 55%),linear-gradient(var(--veil-boost),var(--veil-boost)),var(--room-veil)}
 .view{position:relative;z-index:1}
@@ -328,13 +330,14 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .shelves ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
 .shelf{display:flex;align-items:center;gap:0}
 .shelf>button.s{flex:1;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 12px 0 14px;border-radius:var(--radius-pill);border:0;background:transparent;color:var(--beige);font-weight:500;text-align:left}
-.shelf>button.s:hover{background:var(--pill-tint)}
+/* Hovers darken (a white tint took the beige text under 4.5:1 over the bright night lamp). */
+.shelf>button.s:hover{background:var(--midnight-green)}
 .shelf.on>button.s{background:var(--beige);color:var(--dark-green);font-weight:600}
 .shelf .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .shelf .n{flex:none;font-size:13px}
-.shelf .mini{flex:none;width:44px;height:44px;border-radius:50%;border:0;padding:0;background:transparent;color:var(--beige);display:grid;place-items:center}
+.shelf .mini{flex:none;width:46px;height:46px;border-radius:50%;border:0;padding:0;background:transparent;color:var(--beige);display:grid;place-items:center}
 .shelf .mini svg.ic{width:20px;height:20px}
-.shelf .mini:hover{background:var(--pill-tint)}
+.shelf .mini:hover{background:var(--midnight-green)}
 .shelf input{flex:1;min-height:44px;border-radius:var(--radius-pill);border:1.5px solid var(--moss-light);background:rgba(10,51,35,.35);padding:0 14px;color:var(--beige);font-size:16px}
 .shelfsep{margin-top:8px;padding:12px 10px 0;border-top:1px solid rgba(255,255,255,.18);font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--on-glass-muted)}
 .shelfnone{padding:2px 10px;font-size:14px;color:var(--on-glass-muted)}
@@ -373,9 +376,10 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .art:has(details[open]){z-index:4}
 .art .meta{margin:0;font-size:13px;color:var(--ink-muted)}
 .art h3{margin:0;font:600 21px/1.3 var(--font-display);color:var(--dark-green);text-wrap:balance}
-/* The title link is the whole heading, 10px taller above and below than it looks (the negative margin
-   keeps the layout), so a one-line title is still a 44px finger target. */
-.art h3 a{display:block;padding-block:10px;margin-block:-10px;color:inherit;text-decoration:none;border-radius:12px}
+/* The title link is the whole heading, 10px taller above and below and 8px wider each side than it looks
+   (the negative margins keep the layout), so a one-line title is still a 44px finger target and its focus
+   ring clears the first and last letters. */
+.art h3 a{display:block;padding:10px 8px;margin:-10px -8px;color:inherit;text-decoration:none;border-radius:12px}
 .art h3 a:focus-visible{outline-offset:-2px}
 .art h3 a:hover{text-decoration:underline;text-decoration-color:var(--midnight-green);text-decoration-thickness:2px;text-underline-offset:4px}
 .art p{margin:0}
@@ -432,6 +436,10 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 /* A midnight halo under every label, so a lit spoke or a moss link running behind a word (the map once
    most themes are read) never takes it under 4.5:1. */
 .map text{paint-order:stroke;stroke:var(--midnight-green);stroke-width:5px;stroke-linejoin:round}
+/* At night on a wider screen the tile reads a greener teal (about #1C4E4B) than midnight: the halo
+   matches it, so it doesn't show as a lighter fringe. (On a phone the boosted veil keeps the tile near
+   midnight.) */
+@media (min-width:761px){.backdrop[data-phase=night] ~ #feed .map text:not(.you-label){stroke:#1A4E4C}}
 .map .cnt{font-weight:600}
 .map .you{fill:var(--rosy-brown)}
 .map .you-ring{fill:none;stroke:rgba(211,150,140,.5);stroke-width:1.5}
@@ -629,8 +637,9 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 @media (max-width:760px){
   /* The phone crop puts the brightest part of the plate behind the glance tiles. */
   .backdrop{--veil-boost:rgba(16,86,102,.5)}
-  /* At night the phone crop puts the lamp-lit desk behind the Product Feed's last tiles: the boost too. */
-  .backdrop[data-view=feed][data-phase=night] .veil{background:linear-gradient(180deg,rgba(10,51,35,.28),rgba(10,51,35,0) 55%),linear-gradient(var(--veil-boost),var(--veil-boost)),var(--room-veil)}
+  /* At night the phone crop puts the lamp-lit desk behind the News desk's glance tiles: the boost too
+     (the Product Feed has it at every width). */
+  .backdrop[data-view=news][data-phase=night] .veil{background:linear-gradient(180deg,rgba(10,51,35,.28),rgba(10,51,35,0) 55%),linear-gradient(var(--veil-boost),var(--veil-boost)),var(--room-veil)}
   /* News on a phone: the TV in the middle of the screen. */
   .backdrop[data-view=news] .bd{background-position:84% 66%}
   /* Keyboard focus scrolls into view above the bottom bar, never under it. */

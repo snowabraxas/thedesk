@@ -383,17 +383,59 @@ function drawMap() {
   T.forEach(t => { const [x, y] = pos[t.id]; g += `<line class="spoke ${t.score > 0 ? 'lit' : ''}" x1="${f1(cx)}" y1="${f1(cy)}" x2="${f1(x)}" y2="${f1(y)}"/>`; });
   Object.entries(links).forEach(([k, n]) => { const [a, b] = k.split('|'); if (pos[a] && pos[b]) g += `<line class="link" x1="${f1(pos[a][0])}" y1="${f1(pos[a][1])}" x2="${f1(pos[b][0])}" y2="${f1(pos[b][1])}" stroke-width="${1 + n}"/>`; });
   g += `<circle class="you-ring" cx="${f1(cx)}" cy="${f1(cy)}" r="24"/><circle class="you" cx="${f1(cx)}" cy="${f1(cy)}" r="16"/><text class="you-label" x="${f1(cx)}" y="${f1(cy + 4)}" text-anchor="middle">you</text>`;
+  let labels = '';
   T.forEach((t, i) => {
     const [x, y] = pos[t.id]; const r = 9 + Math.min(16, t.score * 4); const full = t.total ? t.reads / t.total : 0;
     const name = String(t.name ?? ''); const label = W < 300 ? name.replace(/^The /, '') : name;
     const ly = y > cy + 1 ? y + r + 14 : y - r - 7;
     const fill = full > 0 ? `<rect class="node-fill" clip-path="url(#tm${i})" x="${f1(x - r)}" y="${f1(y + r - 2 * r * full)}" width="${f1(2 * r)}" height="${f1(2 * r * full)}"/>` : '';
     g += `<g class="node ${t.score > 0 ? 'touched' : ''}"><clipPath id="tm${i}"><circle cx="${f1(x)}" cy="${f1(y)}" r="${r}"/></clipPath>
-      <circle class="node-bg" cx="${f1(x)}" cy="${f1(y)}" r="${r}"/>${fill}<circle class="node-ring" cx="${f1(x)}" cy="${f1(y)}" r="${r}"/>
-      <text x="${f1(x)}" y="${f1(ly)}" text-anchor="middle">${esc(label)}${t.reads ? `<tspan class="cnt"> ${t.reads}/${t.total}</tspan>` : ''}</text></g>`;
+      <circle class="node-bg" cx="${f1(x)}" cy="${f1(y)}" r="${r}"/>${fill}<circle class="node-ring" cx="${f1(x)}" cy="${f1(y)}" r="${r}"/></g>`;
+    labels += `<text x="${f1(x)}" y="${f1(ly)}" text-anchor="middle">${esc(label)}${t.reads ? `<tspan class="cnt"> ${t.reads}/${t.total}</tspan>` : ''}</text>`;
   });
-  mapSvg.innerHTML = g;
+  // The labels come last, so no node is drawn over a label.
+  mapSvg.innerHTML = g + `<g class="labels">${labels}</g>`;
+  spreadLabels(W);
   mapSvg.setAttribute('aria-label', T.length ? 'Theme map. ' + T.map(t => `${String(t.name ?? '')}: ${t.reads} of ${t.total} read`).join('. ') + '.' : 'Theme map: no themes yet.');
+}
+// No label touches another label or a node, and none leaves the map: a few passes bring back in any that
+// stick out at the sides, move any label off a node it sits on (away from the node's centre), and push
+// apart any two labels that overlap (the one above moves up, the one below down). getBBox leaves out the
+// halo, so 3px is kept clear.
+function spreadLabels(W) {
+  const els = [...mapSvg.querySelectorAll('.labels text')];
+  const nodes = [...mapSvg.querySelectorAll('.node .node-ring, circle.you-ring')].map(c => c.getBBox());
+  const gap = 3;
+  const nudge = (k, d, boxes) => { els[k].setAttribute('y', (Number(els[k].getAttribute('y')) + d).toFixed(1)); boxes[k].y += d; };
+  for (let pass = 0; pass < 16; pass++) {
+    let moved = false;
+    const boxes = els.map(t => t.getBBox());
+    boxes.forEach((b, k) => {
+      for (const n of nodes) {
+        const ox = Math.min(b.x + b.width, n.x + n.width) - Math.max(b.x, n.x) + gap;
+        const oy = Math.min(b.y + b.height, n.y + n.height) - Math.max(b.y, n.y) + gap;
+        if (ox <= 0 || oy <= 0) continue;
+        nudge(k, b.y + b.height / 2 < n.y + n.height / 2 ? -oy : oy, boxes);
+        moved = true;
+      }
+    });
+    els.forEach((t, i) => {
+      const b = boxes[i];
+      const dx = b.x < 2 ? 2 - b.x : b.x + b.width > W - 2 ? W - 2 - b.x - b.width : 0;
+      if (dx) { t.setAttribute('x', (Number(t.getAttribute('x')) + dx).toFixed(1)); b.x += dx; moved = true; }
+    });
+    for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) {
+      const a = boxes[i], b = boxes[j];
+      const ox = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) + gap;
+      const oy = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) + gap;
+      if (ox <= 0 || oy <= 0) continue;
+      const [up, down] = a.y <= b.y ? [i, j] : [j, i];
+      nudge(up, -oy / 2, boxes);
+      nudge(down, oy / 2, boxes);
+      moved = true;
+    }
+    if (!moved) break;
+  }
 }
 const mapRO = new ResizeObserver(drawMap); mapRO.observe(mapSvg);
 function renderFeed() { renderShelves(); renderList(); renderStats(); renderBadges(); renderRail(); drawMap(); }

@@ -421,6 +421,26 @@ describe('N6: polish at 390 px and contrast', () => {
     assert.match(js, /row\.classList\.toggle\('new', !!o\.go && !!fresh\);/, 'coming-soon rows never flip');
   });
 
+  test('shelf hovers darken (a white tint took beige text under 4.5:1 over the night lamp); edit buttons are 46px', () => {
+    assert.match(rulesFor(css(), '.shelf>button.s:hover').join(';'), /background:var\(--midnight-green\)/);
+    assert.match(rulesFor(css(), '.shelf .mini:hover').join(';'), /background:var\(--midnight-green\)/);
+    assert.match(rulesFor(css(), '.shelf .mini').join(';'), /width:46px;height:46px/);
+  });
+
+  test("night veils: the Product Feed's at every width, the News desk's on a phone", () => {
+    assert.match(rulesFor(css(), '.backdrop[data-view=feed][data-phase=night] .veil').join(';'), /var\(--veil-boost\)/);
+    const phoneNews = rulesFor(mediaBlock(css(), '(max-width:760px)'), '.backdrop[data-view=news][data-phase=night] .veil').join(';');
+    assert.match(phoneNews, /var\(--veil-boost\)/);
+  });
+
+  test('theme map labels are drawn after every node and spread apart, and the night halo never touches "you"', () => {
+    const js = read('app.js');
+    assert.match(js, /mapSvg\.innerHTML = g \+ `<g class="labels">\$\{labels\}<\/g>`;\s*spreadLabels\(W\);/);
+    assert.match(js, /function spreadLabels\(W\) \{/);
+    assert.match(js, /const nodes = \[\.\.\.mapSvg\.querySelectorAll\('\.node \.node-ring, circle\.you-ring'\)\]/, 'labels keep off the nodes too');
+    assert.match(css(), /\.backdrop\[data-phase=night\] ~ #feed \.map text:not\(\.you-label\)\{stroke:#1A4E4C\}/);
+  });
+
   test('focus rings are outline only, house-wide: no :focus rule paints a box-shadow', () => {
     const c = css();
     const ring = rulesFor(c, ':focus-visible').join(';');
@@ -437,8 +457,8 @@ describe('N6: polish at 390 px and contrast', () => {
   test('article title links are the whole heading, with 10px more to hit above and below and no shift', () => {
     const a = rulesFor(css(), '.art h3 a').join(';');
     assert.match(a, /display:block/);
-    assert.match(a, /padding-block:10px/);
-    assert.match(a, /margin-block:-10px/);
+    assert.match(a, /padding:10px 8px/, 'more to hit above and below, and room for the ring at the sides');
+    assert.match(a, /margin:-10px -8px/);
   });
 
   test('theme map labels have a midnight halo, and "you" sits inside its own circle', () => {
