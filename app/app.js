@@ -8,24 +8,27 @@ import {
 } from './lib.js';
 import { createNewsPage } from './news.js';
 import { createRefresher, readSignals, tvLook } from './tv-lib.js';
+import { placeLabels } from './map-lib.js';
 
 /* ================= constants ================= */
 const FEED_URL = '/api/feed';
 // Object hotspots, in % of the painted room. `go` opens a desk's page; later desks show their place in the build order.
-// No two boxes overlap (so no object takes another's taps): the bookshelf is its upper part, above the
-// record player's row, and the Scheduler is its board.
+// Each object's boxes follow its art (data/room-art.json has the painting's measured extents, and the audit
+// checks every part of each object's art opens that object). No two boxes overlap, so no object takes
+// another's taps. `more`: extra boxes [l, t, w, h] for art that isn't one rectangle: the bookcase below its
+// upper shelves, around the workout mat and kettlebell; the stand under Astrology's wheel.
 // `short`: the name on a phone's tag, where every tag shows at once (always the first words of the full name).
 const OBJECTS = [
-  { id: 'books', name: 'Bookstore', l: 90, t: 2, w: 10, h: 34, desk: 11, tagIn: true },
+  { id: 'books', name: 'Bookstore', l: 89.6, t: 1.6, w: 10.4, h: 34.4, desk: 11, tagIn: true, more: [[89.6, 36, 10.4, 27], [95, 63, 5, 32]] },
   { id: 'workout', name: 'Workout Coach', short: 'Workout', l: 84.5, t: 63, w: 10.5, h: 30, desk: 4 },
-  { id: 'sched', name: 'Scheduler', l: 72, t: 12, w: 15, h: 24, desk: 5 },
+  { id: 'sched', name: 'Scheduler', l: 72, t: 12, w: 15, h: 31, desk: 5 },
   { id: 'news', name: 'News', l: 71.5, t: 46, w: 9.5, h: 13, go: 'news' },
   { id: 'lang', name: 'Language', l: 81, t: 48, w: 8.5, h: 13, desk: 4.5 },
   { id: 'games', name: 'Games', l: 69.5, t: 75, w: 14.5, h: 9, desk: 3 },
-  { id: 'astro', name: 'Astrology · Cycle Sync', short: 'Astrology', l: 52.5, t: 30.5, w: 5.5, h: 14, desk: 7 },
+  { id: 'astro', name: 'Astrology · Cycle Sync', short: 'Astrology', l: 52.5, t: 30.3, w: 5.5, h: 10.2, desk: 7, more: [[53.9, 40.5, 2.7, 4.1]] },
   { id: 'opps', name: 'Opportunities', l: 22, t: 15.5, w: 5.6, h: 14.5, lock: 6 },
   { id: 'typewriter', name: 'Typewriter', l: 17, t: 55, w: 13, h: 13, desk: 10 },
-  { id: 'projects', name: 'Projects', l: 36.5, t: 40.5, w: 16, h: 11, lock: 9 },
+  { id: 'projects', name: 'Projects', l: 36.5, t: 40.5, w: 17, h: 11, lock: 9 },
   { id: 'feed', name: 'Product Feed', l: 39, t: 52, w: 12, h: 15, go: 'feed' }
 ];
 
@@ -178,10 +181,14 @@ const TV_SCREEN = '<span class="screen" aria-hidden="true"></span>';
 // Every tag has its full label and a short one for touch screens (style.css shows one).
 const TAG_PARTS = '<span class="tfull"></span><span class="tshort"></span>';
 const TV_MARK = `<span class="bmark" aria-hidden="true">${ICON.onAir}</span>`;
+// An extra box of an object's art, inside its button (so a tap there is the button's), in % of the button.
+const pct = (n) => `${Math.round(n * 1e4) / 1e4}%`;
+const extraBox = (o, [l, t, w, h]) =>
+  `<span class="hx" style="left:${pct((100 * (l - o.l)) / o.w)};top:${pct((100 * (t - o.t)) / o.h)};width:${pct((100 * w) / o.w)};height:${pct((100 * h) / o.h)}"></span>`;
 function buildHotspots() {
   $('#hotspots').innerHTML = OBJECTS.map(o =>
     `<button class="hs${o.id === 'news' ? ' tv' : ''}" data-id="${o.id}" style="left:${o.l}%;top:${o.t}%;width:${o.w}%;height:${o.h}%" aria-label="${esc(o.name)}">
-      <span class="glow"></span>${o.id === 'news' ? TV_SCREEN : ''}<span class="tag${o.tagIn ? ' in' : ''}">${TAG_PARTS}</span>${o.id === 'news' ? TV_MARK : ''}</button>`).join('');
+      <span class="glow"></span>${o.id === 'news' ? TV_SCREEN : ''}${(o.more || []).map(m => extraBox(o, m)).join('')}<span class="tag${o.tagIn ? ' in' : ''}">${TAG_PARTS}</span>${o.id === 'news' ? TV_MARK : ''}</button>`).join('');
   $('#hotspots').addEventListener('click', e => { const b = e.target.closest('.hs'); if (b) pressObject(b.dataset.id); });
 }
 // An object in the room, pressed (its hotspot, or its row in the phone's desk list).
@@ -396,47 +403,21 @@ function drawMap() {
   });
   // The labels come last, so no node is drawn over a label.
   mapSvg.innerHTML = g + `<g class="labels">${labels}</g>`;
-  spreadLabels(W);
+  spreadLabels(W, H);
   mapSvg.setAttribute('aria-label', T.length ? 'Theme map. ' + T.map(t => `${String(t.name ?? '')}: ${t.reads} of ${t.total} read`).join('. ') + '.' : 'Theme map: no themes yet.');
 }
-// No label touches another label or a node, and none leaves the map: a few passes bring back in any that
-// stick out at the sides, move any label off a node it sits on (away from the node's centre), and push
-// apart any two labels that overlap (the one above moves up, the one below down). getBBox leaves out the
-// halo, so 3px is kept clear.
-function spreadLabels(W) {
+// Every label next to its own node, touching no other label and no node, and inside the map (map-lib.js
+// picks each place from the labels' measured boxes). getBBox leaves out the halo, so 3px is kept clear.
+function spreadLabels(W, H) {
   const els = [...mapSvg.querySelectorAll('.labels text')];
-  const nodes = [...mapSvg.querySelectorAll('.node .node-ring, circle.you-ring')].map(c => c.getBBox());
-  const gap = 3;
-  const nudge = (k, d, boxes) => { els[k].setAttribute('y', (Number(els[k].getAttribute('y')) + d).toFixed(1)); boxes[k].y += d; };
-  for (let pass = 0; pass < 16; pass++) {
-    let moved = false;
-    const boxes = els.map(t => t.getBBox());
-    boxes.forEach((b, k) => {
-      for (const n of nodes) {
-        const ox = Math.min(b.x + b.width, n.x + n.width) - Math.max(b.x, n.x) + gap;
-        const oy = Math.min(b.y + b.height, n.y + n.height) - Math.max(b.y, n.y) + gap;
-        if (ox <= 0 || oy <= 0) continue;
-        nudge(k, b.y + b.height / 2 < n.y + n.height / 2 ? -oy : oy, boxes);
-        moved = true;
-      }
-    });
-    els.forEach((t, i) => {
-      const b = boxes[i];
-      const dx = b.x < 2 ? 2 - b.x : b.x + b.width > W - 2 ? W - 2 - b.x - b.width : 0;
-      if (dx) { t.setAttribute('x', (Number(t.getAttribute('x')) + dx).toFixed(1)); b.x += dx; moved = true; }
-    });
-    for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) {
-      const a = boxes[i], b = boxes[j];
-      const ox = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) + gap;
-      const oy = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) + gap;
-      if (ox <= 0 || oy <= 0) continue;
-      const [up, down] = a.y <= b.y ? [i, j] : [j, i];
-      nudge(up, -oy / 2, boxes);
-      nudge(down, oy / 2, boxes);
-      moved = true;
-    }
-    if (!moved) break;
-  }
+  const circles = [...mapSvg.querySelectorAll('.node .node-ring, circle.you-ring')].map(c => ({ x: Number(c.getAttribute('cx')), y: Number(c.getAttribute('cy')), r: Number(c.getAttribute('r')) }));
+  const nodes = [...mapSvg.querySelectorAll('.node .node-ring')];
+  const labels = els.map((t, i) => {
+    const b = t.getBBox(), x = Number(t.getAttribute('x')), y = Number(t.getAttribute('y'));
+    const n = nodes[i];
+    return { w: b.width, h: b.height, ox: b.x - x, oy: b.y - y, node: { x: Number(n.getAttribute('cx')), y: Number(n.getAttribute('cy')), r: Number(n.getAttribute('r')) } };
+  });
+  placeLabels(labels, circles, W, H).forEach((p, i) => { els[i].setAttribute('x', p.x.toFixed(1)); els[i].setAttribute('y', p.y.toFixed(1)); });
 }
 const mapRO = new ResizeObserver(drawMap); mapRO.observe(mapSvg);
 function renderFeed() { renderShelves(); renderList(); renderStats(); renderBadges(); renderRail(); drawMap(); }
@@ -614,7 +595,13 @@ function toast(msg, actLabel, act) {
 /* ================= room controls ================= */
 $('#openFeedBtn').addEventListener('click', openFeed);
 $('#hideDialogue').addEventListener('click', () => { $('#dialogue').hidden = true; });
-$('#wilaOrb').addEventListener('click', () => { $('#dialogue').hidden = !$('#dialogue').hidden; renderRoom(); });
+$('#wilaOrb').addEventListener('click', () => {
+  const d = $('#dialogue');
+  d.hidden = !d.hidden; renderRoom();
+  // In the stacked room (a phone, a short window) her card is under the painting, maybe below the screen's
+  // edge: bring it into view, so tapping her orb visibly does something.
+  if (!d.hidden && getComputedStyle(d).position === 'static') d.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+});
 $('#phaseBtn').addEventListener('click', () => { const order = [null, 'morning', 'golden', 'night']; preview = order[(order.indexOf(preview) + 1) % order.length]; renderRoom(); });
 window.addEventListener('hashchange', route);
 // Leaving the tab (hidden, or the window losing focus): send what is waiting now rather than after

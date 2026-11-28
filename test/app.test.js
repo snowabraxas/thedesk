@@ -363,13 +363,18 @@ describe('N6: polish at 390 px and contrast', () => {
     const before = rulesFor(small(), '.hs::before').join(';');
     assert.match(before, /content:""/);
     for (const side of ['left', 'right', 'top', 'bottom']) assert.match(before, new RegExp(`${side}:min\\(0px,calc\\(50% - 24px\\)\\)`), side);
-    // The TV and Language share an edge: their boxes grow away from each other.
-    assert.match(rulesFor(small(), '.hs.tv::before').join(';'), /left:min\(0px,calc\(100% - 48px\)\);right:0/);
-    assert.match(rulesFor(small(), '.hs[data-id=lang]::before').join(';'), /left:0;right:min\(0px,calc\(100% - 48px\)\)/);
+    // The TV and Language share an edge: the TV's box grows left, never up into the board's foot (43% of the
+    // painting, 23.1% of the TV above it); the record player's grows only up to the board and down to the mat,
+    // never right into the bookcase or left into the TV (data/room-art.json; the audit checks every pixel).
+    assert.match(rulesFor(small(), '.hs.tv::before').join(';'), /left:min\(0px,calc\(100% - 48px\)\);right:0;top:max\(-23\.1%,/);
+    assert.match(rulesFor(small(), '.hs[data-id=lang]::before').join(';'), /left:0;right:0;top:max\(-38\.5%,min\(0px,calc\(100% - 48px\)\)\);bottom:max\(-15\.4%,/);
     assert.equal(rulesFor(touch(), '.hs::before').length, 0, 'none from 1024px up, where the objects are big enough');
     const wila = rulesFor(small(), '.wila::before').join(';');
     // Under 1024px the HUD and Wila's card sit under the painting, never over an object.
-    const stacked = stripCssComments(css()).match(/@media \(max-width:1023px\)\{\s*\.room\{[^}]*\}[\s\S]*?\n\}/)[0];
+    // The room stacks where the overlay HUD would wrap and hide objects (under 960 x 540), and only there.
+    const stacked = stripCssComments(css()).match(/@media \(max-width:959px\),\(max-height:539px\)\{\s*\.room\{[^}]*\}[\s\S]*?\n\}/)[0];
+    assert.match(stacked, /\.frame\{width:100%;/, 'never 100vw: a classic scrollbar made the stacked room wider than the window');
+    assert.match(read('app.js'), /if \(!d\.hidden && getComputedStyle\(d\)\.position === 'static'\) d\.scrollIntoView\(\{ block: 'nearest',/, "her orb brings her card into view in the stacked room");
     assert.match(rulesFor(stacked, '.hud,.dialogue').join(';') || stacked, /position:static/);
     // 46 px wide from the orb rightward, kept between Astrology's right edge (58% of the painting, -123.5% of
     // the orb) and the Scheduler's left one (72%, -188.2%), whatever the width: the box always holds the orb.
@@ -410,15 +415,26 @@ describe('N6: polish at 390 px and contrast', () => {
     assert.match(js, /buildHotspots\(\);\s*buildDeskList\(\);/);
   });
 
-  test("no two objects' painted boxes overlap, so no object can take another's taps", () => {
+  test("each object's boxes follow its art: they cover it, and no box overlaps another object's boxes or art", () => {
     const js = read('app.js');
-    const boxes = [...js.matchAll(/\{ id: '(\w+)', name: '[^']+'(?:, short: '[^']+')?, l: ([\d.]+), t: ([\d.]+), w: ([\d.]+), h: ([\d.]+)/g)]
-      .map(([, id, l, t, w, h]) => ({ id, l: +l, t: +t, r: +l + +w, b: +t + +h }));
-    assert.equal(boxes.length, 11);
-    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
-      const a = boxes[i], b = boxes[j];
-      const overlap = Math.min(a.r, b.r) - Math.max(a.l, b.l) > 1e-9 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 1e-9;
-      assert.ok(!overlap, `${a.id} and ${b.id} overlap`);
+    const objects = new Function(`return ${js.match(/const OBJECTS = (\[[\s\S]*?\n\]);/)[1]}`)();
+    const art = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'data/room-art.json'), 'utf8'));
+    assert.equal(objects.length, 11);
+    const rect = ([l, t, w, h], id) => ({ id, l, t, r: l + w, b: t + h });
+    const boxes = objects.flatMap((o) => [[o.l, o.t, o.w, o.h], ...(o.more || [])].map((b) => rect(b, o.id)));
+    const meets = (a, b, slack = 1e-9) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > slack && Math.min(a.b, b.b) - Math.max(a.t, b.t) > slack;
+    for (const a of boxes) for (const b of boxes) if (a.id < b.id) assert.ok(!meets(a, b), `${a.id} and ${b.id} overlap`);
+    for (const o of objects) {
+      assert.ok(Array.isArray(art[o.id]), `${o.id} has its art measured`);
+      const own = boxes.filter((b) => b.id === o.id);
+      // Its art is covered (to 0.2% of the painting: the measure is by eye, a few pixels at 1672 wide).
+      for (const a of art[o.id].map((r) => rect(r, o.id))) {
+        for (let x = a.l + 0.2; x < a.r - 0.2; x += 0.25) for (let y = a.t + 0.2; y < a.b - 0.2; y += 0.25) {
+          assert.ok(own.some((b) => x >= b.l && x <= b.r && y >= b.t && y <= b.b), `${o.id}'s art at ${x.toFixed(2)}%, ${y.toFixed(2)}% is outside its boxes`);
+        }
+      }
+      // And none of its boxes reaches into another object's art.
+      for (const [id, rs] of Object.entries(art)) if (id !== o.id && Array.isArray(rs)) for (const r of rs) for (const b of own) assert.ok(!meets(b, rect(r, id), 0.2), `${o.id}'s box reaches into ${id}'s art`);
     }
   });
 
@@ -431,7 +447,7 @@ describe('N6: polish at 390 px and contrast', () => {
     }
     // From 1024px the HUD lies over the painting's top: the tags there show clear of it with any pointer
     // (a mouse or keyboard too, not only touch: the bookshelf's hover tag was under the Preview chip).
-    const wide = mediaBlock(css(), '(min-width:1024px)');
+    const wide = mediaBlock(css(), '(min-width:960px) and (min-height:540px)');
     assert.equal(mediaBlock(css(), '(hover:none) and (min-width:1024px)'), '', 'not a touch-only block');
     assert.match(rulesFor(wide, '.hs[data-id=opps] .tag').join(';'), /bottom:auto;top:100%/, 'Opportunities under its box');
     assert.ok(pxOf(rulesFor(wide, '.hs[data-id=sched] .tag').join(';'), 'bottom') >= 8, "the Scheduler's inside the foot of its board");
@@ -468,9 +484,13 @@ describe('N6: polish at 390 px and contrast', () => {
 
   test('theme map labels are drawn after every node and spread apart, and the night halo never touches "you"', () => {
     const js = read('app.js');
-    assert.match(js, /mapSvg\.innerHTML = g \+ `<g class="labels">\$\{labels\}<\/g>`;\s*spreadLabels\(W\);/);
-    assert.match(js, /function spreadLabels\(W\) \{/);
-    assert.match(js, /const nodes = \[\.\.\.mapSvg\.querySelectorAll\('\.node \.node-ring, circle\.you-ring'\)\]/, 'labels keep off the nodes too');
+    assert.match(js, /mapSvg\.innerHTML = g \+ `<g class="labels">\$\{labels\}<\/g>`;\s*spreadLabels\(W, H\);/);
+    // Each label's place comes from map-lib.js (test/map-lib.test.js), against every node and the "you" ring.
+    assert.match(js, /import \{ placeLabels \} from '\.\/map-lib\.js';/);
+    assert.match(js, /mapSvg\.querySelectorAll\('\.node \.node-ring, circle\.you-ring'\)/, 'labels keep off the nodes too');
+    assert.match(js, /placeLabels\(labels, circles, W, H\)/);
+    // The narrow side column's map is taller, so its labels have room above and below their nodes.
+    assert.match(css(), /#mapCard\{container-type:inline-size\}\s*@container \(max-width:280px\)\{\.fig\{height:330px\}\}/);
     assert.match(css(), /\.backdrop\[data-phase=night\] ~ #feed \.map text:not\(\.you-label\)\{stroke:#1A4E4C\}/);
   });
 

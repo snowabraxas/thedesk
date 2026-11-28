@@ -142,7 +142,10 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .plate.on{opacity:1}
 
 .hotspots{position:absolute;inset:0}
-.hs{position:absolute;background:none;border:0;padding:0;border-radius:14px}
+/* Small corners on small objects, so the corners of their art still open them. */
+.hs{position:absolute;background:none;border:0;padding:0;border-radius:min(14px,12%)}
+/* An extra box of an object's art (the bookcase's lower part, Astrology's stand): part of its button. */
+.hs .hx{position:absolute}
 .hs .glow{position:absolute;inset:-12%;border-radius:50%;background:radial-gradient(closest-side,rgba(211,150,140,.6),rgba(211,150,140,0));opacity:0;transition:opacity .35s ease;pointer-events:none}
 .hs:hover .glow,.hs:focus-visible .glow{opacity:1}
 /* On the painting a single colour can vanish (the bright window, the dark night wall): a beige ring
@@ -159,11 +162,11 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .hs.locked .tag{border:1px dashed rgba(243,205,198,.75);color:var(--on-glass-muted)}
 /* The bookshelf is as tall as the room: its tag sits inside it, near the top. */
 .hs .tag.in{bottom:auto;top:6%}
-/* From 1024px the HUD lies over the top of the painting (a laptop, a tablet held sideways), so the tags of
-   the objects under it show clear of it, with a mouse, a keyboard or a finger: Opportunities' under its box,
-   the Scheduler's inside the foot of its board, the bookshelf's down the shelf below the chips (44px tall,
-   level with the shelf's top). */
-@media (min-width:1024px){
+/* Where the HUD lies over the top of the painting (from 960 x 540: a laptop, a tablet held sideways), the
+   tags of the objects under it show clear of it, with a mouse, a keyboard or a finger: Opportunities' under
+   its box, the Scheduler's inside the foot of its board, the bookshelf's down the shelf below the chips (44px
+   tall, level with the shelf's top). */
+@media (min-width:960px) and (min-height:540px){
   .hs[data-id=opps] .tag{bottom:auto;top:100%}
   .hs[data-id=sched] .tag{bottom:12px}
   .hs[data-id=books] .tag{top:64px}
@@ -237,6 +240,8 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 @media (hover:none) and (min-width:721px){
   .hs[data-id=workout] .tag{top:4px;bottom:auto;transform:translate(-50%,0)}
   .hs[data-id=feed] .tag{top:20px;bottom:auto;transform:translate(-50%,0)} /* under the count badge (24px, 6px above the box) */
+  /* The TV's sits a little lower on its top edge, clear of the board's foot above it. */
+  .hs.tv .tag{bottom:calc(100% - 8px)}
 }
 /* A phone (the painting above the HUD and Wila's card, so nothing here can lie over them). Each tag has its
    own place, clear of every other tag and of every other object's painted box, on screen and inside the
@@ -244,10 +249,15 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 @media (hover:none) and (max-width:720px){
   .hs[data-id=books] .tag{left:auto;right:5px;top:6%;bottom:auto;transform:none;writing-mode:vertical-rl;padding:.6em .4em}
   .hs[data-id=sched] .tag{transform:translate(-50%,0)}
-  .hs[data-id=workout] .tag{top:4px;bottom:auto;transform:translate(-50%,0)}
+  .hs[data-id=workout] .tag{left:auto;right:2px;top:2px;bottom:auto;transform:none}
   .hs[data-id=astro] .tag{left:auto;right:0;transform:translate(0,-8px)}
   .hs[data-id=projects] .tag{left:auto;right:100%;bottom:auto;top:50%;transform:translate(-4px,-50%)}
   .hs[data-id=typewriter] .tag,.hs[data-id=games] .tag,.hs[data-id=feed] .tag{bottom:auto;top:100%;transform:translate(-50%,4px)}
+  /* Between the board's foot and the TV and record player there are 11px of wall: the TV's tag hangs under
+     the TV, over the cabinet, and the record player has no room for one (the bookcase on its right, the board
+     above, the mat below), so its name is in the desk list under Wila. */
+  .hs.tv .tag{top:calc(100% - 4px);bottom:auto}
+  .hs[data-id=lang] .tag{display:none}
 }
 
 /* Under 1024px (a phone, a tablet, a narrow window) the objects are small: each gets an invisible hit area
@@ -259,12 +269,12 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
      window, Wila's orb up toward the wall: 46px wide from the orb rightward, never past the Scheduler's left
      edge (72% of the painting) or Astrology's right one (58%); on a phone that means a little to the left too. */
   .hs::before{content:"";position:absolute;left:min(0px,calc(50% - 24px));right:min(0px,calc(50% - 24px));top:min(0px,calc(50% - 24px));bottom:min(0px,calc(50% - 24px))}
-  .hs.tv::before{left:min(0px,calc(100% - 48px));right:0}
-  .hs[data-id=lang]::before{left:0;right:min(0px,calc(100% - 48px));top:max(-92.3%,min(0px,calc(100% - 48px)));bottom:0}
-  .hs[data-id=workout]::before{left:0;right:min(0px,calc(100% - 48px))}
+  .hs.tv::before{left:min(0px,calc(100% - 48px));right:0;top:max(-23.1%,min(0px,calc(50% - 24px)));bottom:min(0px,calc(123.1% - 48px),calc(50% - 24px))}
+  .hs[data-id=lang]::before{left:0;right:0;top:max(-38.5%,min(0px,calc(100% - 48px)));bottom:max(-15.4%,min(0px,calc(100% - 48px)))}
+  .hs[data-id=workout]::before{left:-4.76%;right:0}
   .hs[data-id=books]::before{left:min(0px,calc(100% - 46px));right:0;top:0;bottom:0}
   .hs[data-id=feed]::before{top:0;bottom:min(0px,calc(100% - 48px))}
-  .hs[data-id=projects]::before{left:0;right:25%;top:min(0px,calc(100% - 58px));bottom:0}
+  .hs[data-id=projects]::before{left:0;right:29.4%;top:min(0px,calc(100% - 58px));bottom:0}
   /* Astrology sits between the monitor's box (left, below) and Wila's (right): its box goes up over the window,
      where the monitor's doesn't reach, its right edge 24px past the wheel's left but never past Wila's box. */
   .hs[data-id=astro]::before{left:calc(min(24px,max(100%,354.5% - 46px)) - 48px);right:auto;width:48px;top:-56px;bottom:auto;height:64px}
@@ -273,9 +283,11 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 /* The phone's desk list (hidden on wider screens, where the objects themselves are big enough). */
 .desklist{display:none}
 .frame.zoom .desklist{opacity:0}
-/* Under 1024px the room stacks: the painting full width, then the HUD and Wila's card under it, so neither
-   lies over an object (on a 900px window they hid the typewriter and Opportunities). */
-@media (max-width:1023px){
+/* Where the painting can't be 960 x 540px or more (a phone either way up, a tablet upright, a narrow or very
+   short window), the HUD laid over it wraps onto a second row and hides objects (Opportunities 61%, the
+   typewriter under Wila's card), so the room stacks: the painting full width, then the HUD and Wila's card
+   under it. From 960 x 540 the overlay fits (it covers only the top of the bookcase) and stays. */
+@media (max-width:959px),(max-height:539px){
   .room{place-items:start center;align-content:start;padding-bottom:24px}
   .frame{width:100%;aspect-ratio:auto;box-shadow:none}
   .stage{position:relative;aspect-ratio:1672/941}
@@ -456,6 +468,10 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .cardhead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 8px}
 .hint{font-size:12px;color:var(--on-glass-muted)}
 .fig{position:relative;height:260px}
+/* In the narrow side column (761 to 1199px wide, a 222px map) the map grows taller, so each label has room
+   above or below its node. */
+#mapCard{container-type:inline-size}
+@container (max-width:280px){.fig{height:330px}}
 .fig svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .map .spoke{stroke:rgba(252,251,243,.3);stroke-width:1.5;stroke-dasharray:3 3}
 .map .spoke.lit{stroke:rgba(252,251,243,.5);stroke-dasharray:none}
