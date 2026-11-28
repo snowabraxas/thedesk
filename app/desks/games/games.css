@@ -72,7 +72,7 @@ its cells.
 .gw-grid-4{--cell:64px;--gap:8px}
 .gw-grid-5{--cell:56px;--gap:7px}
 .gw-grid-6{--cell:52px;--gap:6px}
-.gw-cell{position:relative;width:var(--cell);height:var(--cell);padding:0;border-radius:var(--radius-sm);border:1px solid var(--gw-cell-edge);font:600 26px/1 var(--font-display);color:var(--midnight-green);background:var(--gw-cell);transition:background .15s ease,border-color .15s ease,transform .1s ease}
+.gw-cell{position:relative;-webkit-touch-callout:none;width:var(--cell);height:var(--cell);padding:0;border-radius:var(--radius-sm);border:1px solid var(--gw-cell-edge);font:600 26px/1 var(--font-display);color:var(--midnight-green);background:var(--gw-cell);transition:background .15s ease,border-color .15s ease,transform .1s ease}
 .gw-cell.given{background:var(--beige);color:var(--dark-green);cursor:default}
 .gw-cell.entered{background:var(--gw-entered)}
 .gw-cell.wrong{background:var(--gw-wrong);color:var(--rosy-ink);border-color:rgba(135,67,56,.35)}
