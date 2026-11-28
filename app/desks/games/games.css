@@ -1,0 +1,142 @@
+/*
+THE GAMES DESK · the game window (G-4), in Lotus (docs/design/lotus): one frosted card over the
+Games world, with the ribbon, the timer pill, the mode chips, the board, Wila's box, the status line
+and the action row, ported from docs/design/games/{Puzzle,Nonogram,IQPatterns}.dc.html.
+Tokens come from app/style.css (:root). Only Lotus colours; no amber or yellow anywhere.
+Cells are at least 44px (--cell). A 9 by 9 or 10 by 10 nonogram widens the window (by --n) instead
+of shrinking its cells.
+*/
+.gw{
+  --cell:44px;
+  --gap:6px;
+  --gw-line:rgba(16,86,102,.45);          /* the 2 by 3 box lines of a mini grid */
+  --gw-board:var(--chip);                 /* the board's tray */
+  --gw-cell-edge:rgba(10,51,35,.12);
+  --gw-wrong:rgba(211,150,140,.38);       /* a square that doesn't fit: rosy, and the label says so */
+  --gw-entered:#FFFFFF;
+  --gw-sky:#9FD0DA;                       /* the Games accent (desk-identities.md): the picked option's ring */
+  position:relative;box-sizing:border-box;width:100%;
+  max-width:max(480px,calc(var(--n,4) * (var(--cell) + var(--gap)) + 150px));
+  display:flex;flex-direction:column;gap:14px;
+  padding:34px 24px 18px;border-radius:var(--radius-lg);
+  font:15px/1.5 var(--font-sans);color:var(--dark-green);color-scheme:light
+}
+.gw *{box-sizing:border-box;min-width:0}
+.gw p,.gw h2,.gw ul{margin:0}
+.gw button{font:inherit;color:inherit;cursor:pointer}
+.gw button[aria-disabled=true]{cursor:default}
+.gw :focus-visible{outline:3px solid var(--midnight-green);outline-offset:2px;box-shadow:none}
+
+/* the ribbon over the top edge */
+.gw-ribbon{position:absolute;top:-18px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:10px 22px;border-radius:var(--radius-pill);background:var(--rosy-brown);color:var(--dark-green);font:600 14px/1 var(--font-display);letter-spacing:.08em;text-transform:uppercase;box-shadow:0 8px 20px rgba(110,50,42,.3)}
+
+/* kicker, title and the timer */
+.gw-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.gw-titles{flex:1 1 200px;min-width:0}
+.gw-kicker{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-muted)}
+.gw-title{margin-top:2px;font:600 22px/1.2 var(--font-display);color:var(--dark-green);overflow-wrap:anywhere}
+.gw-timer{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:var(--radius-pill);background:var(--midnight-green);color:var(--beige);font:600 18px/1 var(--font-display);font-variant-numeric:tabular-nums;transition:background .3s ease,color .3s ease}
+.gw-timer.low{background:var(--rosy-brown);color:var(--dark-green)}
+.gw-ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+/* the mode chips */
+.gw-modes{display:flex;gap:6px;flex-wrap:wrap}
+.gw-chip{min-height:40px;padding:0 14px;border-radius:var(--radius-pill);border:1.5px solid rgba(16,86,102,.35);background:rgba(255,255,255,.6);color:var(--midnight-green);font-weight:600;font-size:14px}
+.gw-chip:hover{border-color:var(--midnight-green)}
+.gw-chip[aria-pressed=true]{background:var(--midnight-green);border-color:var(--midnight-green);color:var(--beige)}
+
+.gw-rules{font-size:14px;color:#1F3D31;overflow-wrap:anywhere}
+
+/* the board's tray */
+.gw-board{display:flex;justify-content:center;overflow-x:auto}
+.gw-grid,.gw-nono,.gw-matrix{padding:10px;border-radius:var(--radius-md);background:var(--gw-board)}
+.gw-grid [role=row],.gw-nono [role=row]{display:contents}
+
+/* mini grid cells: given (beige, dark ink), entered (white, midnight ink), empty, wrong (rosy) */
+.gw-grid{display:grid;grid-template-columns:repeat(var(--n),var(--cell));gap:var(--gap)}
+.gw-cell{position:relative;width:var(--cell);height:var(--cell);padding:0;border-radius:var(--radius-sm);border:1px solid var(--gw-cell-edge);font:600 26px/1 var(--font-display);color:var(--midnight-green);background:rgba(255,255,255,.75);transition:background .15s ease}
+.gw-cell.given{background:var(--beige);color:var(--dark-green);cursor:default}
+.gw-cell.entered{background:var(--gw-entered)}
+.gw-cell.wrong{background:var(--gw-wrong);color:var(--rosy-ink)}
+.gw-cell:not(.given):hover{border-color:var(--midnight-green)}
+/* box lines, drawn through the gaps so they join into one line */
+.gw-boxr::after,.gw-boxb::before{content:"";position:absolute;background:var(--gw-line);border-radius:1px;pointer-events:none}
+.gw-boxr::after{top:calc(var(--gap) / -2);bottom:calc(var(--gap) / -2);right:calc(var(--gap) / -2 - 1px);width:2px}
+.gw-boxb::before{left:calc(var(--gap) / -2);right:calc(var(--gap) / -2);bottom:calc(var(--gap) / -2 - 1px);height:2px}
+
+/* nonogram: a clue column, a clue row, and smaller rounded cells */
+.gw-nono{--gap:3px;display:grid;grid-template-columns:auto repeat(var(--n),var(--cell));gap:var(--gap)}
+.gw-clue{display:flex;align-items:center;justify-content:center;gap:2px 6px;border-radius:8px;font:600 13px/1.25 var(--font-display);color:var(--dark-green);transition:background .2s ease}
+.gw-colclue{flex-direction:column;justify-content:flex-end;min-height:56px;padding:4px 0}
+.gw-rowclue{justify-content:flex-end;padding:0 8px 0 6px;min-width:54px}
+.gw-clue.ok{color:var(--moss-ink);background:rgba(131,153,88,.25)}
+.gw-ncell{border-radius:6px;font:600 18px/1 var(--font-sans);color:var(--rosy-ink);background:rgba(255,255,255,.8)}
+.gw-ncell.filled{background:var(--midnight-green);color:var(--beige)}
+.gw-ncell.filled.shown{background:var(--moss-green)}
+.gw-ncell.marked{background:rgba(255,255,255,.8)}
+.gw-ncell.wrong{background:var(--rosy-brown);color:var(--dark-green)}
+
+/* IQ patterns: the 3 by 3 matrix, the number row, the pieces and the options */
+.gw-matrix{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;width:100%;max-width:288px}
+.gw-mcell{aspect-ratio:1;border-radius:var(--radius-sm);background:var(--beige);border:1px solid var(--gw-cell-edge);display:flex;align-items:center;justify-content:center;gap:5px;flex-wrap:wrap;padding:6px}
+.gw-mcell.missing{border:2px dashed var(--midnight-green);background:rgba(159,208,218,.25)}
+.gw-mcell.missing.answer{border:2px solid var(--moss-green);background:var(--beige)}
+.gw-q{font:600 30px/1 var(--font-display);color:var(--midnight-green)}
+.gw-piece{display:inline-block;width:18px;height:18px;position:relative;flex:none}
+.gw-piece.gw-sm{width:16px;height:16px}
+.gw-teal{--p:var(--midnight-green)}
+.gw-rosy{--p:var(--rosy-brown)}
+.gw-moss{--p:var(--moss-green)}
+.gw-piece.gw-solid{background:var(--p)}
+.gw-piece.gw-outline{background:transparent;border:2.5px solid var(--p)}
+.gw-circle{border-radius:50%}
+.gw-square{border-radius:3px}
+.gw-triangle{clip-path:polygon(50% 4%,96% 92%,4% 92%);border-radius:0}
+/* an outline triangle: the shape in its colour with a smaller beige triangle cut inside */
+.gw-triangle.gw-outline{border:0;background:var(--p)}
+.gw-triangle.gw-outline::after{content:"";position:absolute;inset:5px 4px 3px;background:var(--beige);clip-path:polygon(50% 4%,96% 92%,4% 92%)}
+.gw-seq{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;padding:14px 12px;border-radius:var(--radius-md);background:var(--gw-board)}
+.gw-seqitem{min-width:52px;min-height:52px;padding:0 10px;display:inline-flex;align-items:center;justify-content:center;border-radius:var(--radius-sm);background:var(--beige);border:1px solid var(--gw-cell-edge);font:600 22px/1 var(--font-display);color:var(--dark-green);font-variant-numeric:tabular-nums}
+.gw-seqitem.missing{border:2px dashed var(--midnight-green);background:rgba(159,208,218,.25);color:var(--midnight-green)}
+.gw-seqitem.missing.answer{border:2px solid var(--moss-green);background:var(--beige);color:var(--moss-ink)}
+.gw-seqgap{width:6px;height:2px;border-radius:1px;background:rgba(16,86,102,.3)}
+.gw-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.gw-opt{position:relative;min-height:76px;border-radius:14px;display:flex;align-items:center;justify-content:center;gap:5px;flex-wrap:wrap;padding:18px 6px 8px;background:rgba(255,255,255,.7);border:1px solid rgba(10,51,35,.16);transition:opacity .2s ease,box-shadow .2s ease}
+.gw-opt:hover{border-color:var(--midnight-green)}
+.gw-opt.on{background:var(--beige);border:2.5px solid var(--midnight-green);box-shadow:0 0 0 3px rgba(159,208,218,.6)}
+.gw-opt.out{opacity:.35}
+.gw-opt.answer{border:2.5px solid var(--moss-green);box-shadow:0 0 0 3px rgba(131,153,88,.35)}
+.gw-letter{position:absolute;top:6px;left:9px;font:600 12px/1 var(--font-display);color:var(--ink-muted)}
+.gw-num{font:600 20px/1 var(--font-display);color:var(--dark-green);font-variant-numeric:tabular-nums}
+.gw-hints{list-style:none;padding:10px 14px;border-radius:var(--radius-md);background:rgba(255,255,255,.55);font-size:13px;color:var(--ink-muted);display:flex;flex-direction:column;gap:4px}
+.gw-hints li{overflow-wrap:anywhere}
+
+/* Wila: the teammate tip, or the race */
+.gw-wila{padding:12px 14px;border-radius:var(--radius-md);background:var(--rosy-tint);font-size:14px;display:flex;flex-direction:column;gap:8px}
+.gw-wila strong{font-family:var(--font-display);font-weight:600}
+.gw-wila p{overflow-wrap:anywhere}
+.gw-tipbtn{align-self:flex-start;min-height:36px;padding:0 14px;border-radius:var(--radius-pill);border:1.5px solid rgba(135,67,56,.45);background:rgba(255,255,255,.5);color:var(--rosy-ink);font-size:13px;font-weight:600}
+.gw-tipbtn:hover{border-color:var(--rosy-ink)}
+.gw-racehead{display:flex;justify-content:space-between;gap:10px;font-size:13px}
+.gw-bar{height:8px;border-radius:4px;background:rgba(127,127,127,.25);overflow:hidden}
+.gw-barfill{height:100%;width:0;border-radius:4px;background:var(--rosy-brown);transition:width .6s ease}
+
+/* the status line (moss box), the action rows, the reward and the footer */
+.gw-msg{padding:10px 14px;border-radius:var(--radius-md);background:var(--moss-tint);font-size:14px;overflow-wrap:anywhere}
+.gw-msg:empty{display:none}
+.gw-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.gw .act{border-color:var(--midnight-green);color:var(--midnight-green);background:rgba(255,255,255,.5)}
+.gw .act:hover{background:rgba(255,255,255,.9)}
+.gw .act.primary{background:var(--midnight-green);color:var(--beige)}
+.gw .act.primary:hover{background:#0D4855}
+.gw-reward{flex:1 1 160px;font:600 16px/1.3 var(--font-display);color:var(--moss-ink)}
+.gw-foot{font-size:12px;color:var(--ink-muted)}
+.gw-nopuzzle{padding:14px;font-size:14px;color:var(--ink-muted)}
+
+@media (max-width:560px){
+  .gw{padding:30px 14px 16px;max-width:none}
+  .gw-board{justify-content:flex-start}
+}
+@media (prefers-reduced-motion:reduce){
+  .gw *,.gw *::before,.gw *::after{transition:none!important;animation:none!important}
+}

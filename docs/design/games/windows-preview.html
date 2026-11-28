@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Games windows: preview harness</title>
+<!--
+  A preview of the three game windows (G-4) for screenshots and manual play. Not served by The Desk.
+  Serve the worktree's root as static files (never port 4321 or 3000), then open this file:
+
+    python3 -m http.server 4480 --bind 127.0.0.1 --directory <worktree>
+    open http://127.0.0.1:4480/docs/design/games/windows-preview.html
+
+  The menu picks a day file (from .tmp-g4/, made with scripts/games-make.js and games-bank.js, or
+  from data/samples/games/ when that exists), the mode, and how the clock runs: real, frozen, fast
+  (60x) or with 10 seconds left. The query string sets the same: ?day=.tmp-g4/mini6.json&mode=race&clock=frozen
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../../../app/style.css">
+<link rel="stylesheet" href="../../../app/desks/games/games.css">
+<style>
+  /* the Games world behind the glass, as the page will have it */
+  /* style.css sizes html and body to the screen for the room; here the page must grow with a tall window */
+  html,body{height:auto;min-height:100%;overflow:visible}
+  body{margin:0;background:#0A3323}
+  .world{position:fixed;inset:-14px;z-index:0;background:url(../../../app/assets/games/games-day.webp) 50% 50% / cover no-repeat;filter:blur(3px) saturate(1.05)}
+  .world::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,51,35,.28),rgba(10,51,35,0) 55%),rgba(16,86,102,.4)}
+  .ppage{position:relative;z-index:1;display:grid;grid-template-columns:260px minmax(0,1fr);gap:24px;padding:40px 32px;align-items:start}
+  .pmenu{position:sticky;top:24px;border-radius:28px;padding:18px;display:flex;flex-direction:column;gap:12px;font-size:13px}
+  .pmenu h1{margin:0;font:600 17px/1.2 var(--font-display);color:var(--rosy-light)}
+  .pmenu label{display:flex;flex-direction:column;gap:4px}
+  .pmenu select,.pmenu input{min-height:40px;border-radius:12px;border:1px solid var(--glass-edge);background:var(--pill-tint);color:var(--beige);padding:0 10px;font:inherit}
+  .pmenu select option{color:#0A3323}
+  .pmenu button{min-height:40px;border-radius:999px;border:1px solid var(--glass-edge);background:var(--pill-tint);color:var(--beige);font-weight:600}
+  .pmenu .log{font-size:12px;color:var(--on-glass-muted);white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto}
+  .pstage{display:flex;justify-content:center;padding-top:20px}
+  @media (max-width:800px){.ppage{grid-template-columns:1fr}.pmenu{position:static}}
+</style>
+</head>
+<body>
+<div class="world" aria-hidden="true"></div>
+<div class="ppage">
+  <aside class="pmenu glass" aria-label="Preview controls">
+    <h1>Game windows: preview</h1>
+    <label>Day file <select id="day"></select></label>
+    <label>Or a path <input id="path" placeholder=".tmp-g4/bank/… .json"></label>
+    <label>Mode <select id="mode"><option value="solo">Solo</option><option value="team">With Wila</option><option value="race">Race Wila</option></select></label>
+    <label>Clock <select id="clock"><option value="real">Real time</option><option value="frozen">Frozen</option><option value="fast">Fast (60x)</option><option value="low">10 seconds left</option></select></label>
+    <button type="button" id="open">Open</button>
+    <div class="log" id="log" aria-live="polite"></div>
+  </aside>
+  <main class="pstage"><div id="window"></div></main>
+</div>
+<script type="module">
+  import { createGameWindow } from '../../../app/desks/games/window.js';
+
+  const $ = (s) => document.querySelector(s);
+  const KNOWN = ['.tmp-g4/mini4.json', '.tmp-g4/mini6.json', '.tmp-g4/nono5.json', '.tmp-g4/nono10.json', '.tmp-g4/iq-matrix.json', '.tmp-g4/iq8.json', '.tmp-g4/long.json',
+    '.tmp-g4/bank/mini-grid-d3-1058571821.json', '.tmp-g4/bank/nonogram-d5-1804269172.json', '.tmp-g4/bank/iq-patterns-d7-2982088625.json', '.tmp-g4/bank/nonogram-d5-long-3198733233.json', '.tmp-g4/bank/mini-grid-d6-long-657770045.json',
+    'data/samples/games/mini-grid-d5.json', 'data/samples/games/nonogram-d5.json', 'data/samples/games/iq-patterns-d5.json'];
+  const ROOT = '../../../';
+  let win = null;
+  const log = (line) => { $('#log').textContent = `${line}\n${$('#log').textContent}`.slice(0, 4000); };
+
+  // Only files that exist go in the menu (a HEAD per known name).
+  async function fillMenu() {
+    const sel = $('#day');
+    for (const name of KNOWN) {
+      try {
+        const r = await fetch(ROOT + name, { method: 'HEAD' });
+        if (!r.ok) continue;
+      } catch { continue; }
+      const o = document.createElement('option');
+      o.value = name; o.textContent = name;
+      sel.appendChild(o);
+    }
+  }
+
+  function clockFor(kind, day) {
+    const start = Date.now();
+    if (kind === 'frozen') return () => start;
+    if (kind === 'fast') return () => start + (Date.now() - start) * 60;
+    // 10 s left: the first reading (the round's start) is now; every later one is (limit - 10) s further on.
+    if (kind === 'low') { const limit = Number(day.time_limit_s) || 480; let first = true; return () => { if (first) { first = false; return start; } return Date.now() + (limit - 10) * 1000; }; }
+    return Date.now;
+  }
+
+  async function open() {
+    const name = $('#path').value.trim() || $('#day').value;
+    const mode = $('#mode').value;
+    const clock = $('#clock').value;
+    if (!name) { log('Pick a day file first.'); return; }
+    let day;
+    try {
+      const r = await fetch(ROOT + name, { cache: 'no-store' });
+      if (!r.ok) throw new Error(`${r.status}`);
+      day = await r.json();
+    } catch (e) { log(`Could not load ${name}: ${e.message}`); return; }
+    if (win) win.unmount();
+    win = createGameWindow($('#window'), {
+      day, mode, now: clockFor(clock, day), slot: day.long && (day.weekday === 'sat' || day.weekday === 'sun') ? 'long' : 'day',
+      onRound: (line) => log(`onRound: ${JSON.stringify(line)}`),
+      onMode: (m) => log(`onMode: ${m}`),
+    });
+    window.gameWindow = win;
+    const q = new URLSearchParams({ day: name, mode, clock });
+    history.replaceState(null, '', `?${q}`);
+    log(`Opened ${name} (${mode}, ${clock} clock)`);
+  }
+
+  $('#open').addEventListener('click', open);
+  const q = new URLSearchParams(location.search);
+  await fillMenu();
+  if (q.get('day')) { $('#path').value = q.get('day'); }
+  if (q.get('mode')) $('#mode').value = q.get('mode');
+  if (q.get('clock')) $('#clock').value = q.get('clock');
+  if (q.get('day')) await open();
+</script>
+</body>
+</html>
