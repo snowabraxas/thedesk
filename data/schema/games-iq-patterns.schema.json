@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "the-desk/games-iq-patterns.schema.json",
+  "title": "Games puzzle: iq-patterns",
+  "description": "A puzzle of format iq-patterns in a Games day file (games.schema.json): its board, solution and what a hint reveals. Two kinds of board, by board.type. A matrix: cells has 9 pieces row by row with the last one null (the missing piece), options has 6 pieces, and solution.rule_spec says how each attribute varies (row: the same across a row; col: the same down a column; diag: the same along each (row + col) mod 3 diagonal; rowcycle: cycles through the three values along each row, starting from a different one per row; const: the same everywhere). A sequence: items has 5 to 7 whole numbers from -999 to 9999 with the last one null, options has 6 numbers, and solution.rule_spec.kind names the rule (arithmetic with step, geometric with ratio, second-difference with step and growth, alternating and interleaved with steps [p, q], fibonacci-like). solution.answer is the index (0 to 5) of the one option that fits. On top of this schema the validator checks that the given pieces or numbers follow the rule, that exactly one option fits and that it is answer, and that hints name a part of the rule that varies or grey out wrong options only, never all of them.",
+  "type": "object",
+  "required": ["board", "solution"],
+  "additionalProperties": true,
+  "properties": {
+    "format": { "const": "iq-patterns" },
+    "board": {
+      "type": "object",
+      "required": ["type", "options"],
+      "additionalProperties": true,
+      "properties": {
+        "type": { "enum": ["matrix", "sequence"] },
+        "options": { "type": "array", "minItems": 6, "maxItems": 6, "description": "6 choices: pieces for a matrix, whole numbers for a sequence. Exactly one fits the rule." }
+      }
+    },
+    "solution": {
+      "type": "object",
+      "required": ["answer", "rule", "rule_spec"],
+      "additionalProperties": true,
+      "properties": {
+        "answer": { "type": "integer", "minimum": 0, "maximum": 5, "description": "The index in board.options of the one option that fits" },
+        "rule": { "type": "string", "maxLength": 300, "pattern": "[^\\s\\p{Cc}\\p{Cf}\\p{Cs}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}\\p{M}\\p{Co}\\u{2800}\\u{3164}\\u{ffa0}\\u{115f}\\u{1160}\\u{1d159}]", "description": "The rule in words, shown with the answer, e.g. Each number is double the one before." },
+        "rule_spec": { "type": "object", "additionalProperties": true, "description": "The rule for the engine: see matrix_rule_spec and sequence_rule_spec" }
+      }
+    },
+    "hints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": { "reveals": { "$ref": "#/$defs/reveals" } }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "board": { "type": "object", "additionalProperties": true, "properties": { "type": { "const": "matrix" } }, "required": ["type"] } }, "required": ["board"] },
+      "then": {
+        "properties": {
+          "board": { "$ref": "#/$defs/matrix_board" },
+          "solution": { "type": "object", "additionalProperties": true, "properties": { "rule_spec": { "$ref": "#/$defs/matrix_rule_spec" } } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "board": { "type": "object", "additionalProperties": true, "properties": { "type": { "const": "sequence" } }, "required": ["type"] } }, "required": ["board"] },
+      "then": {
+        "properties": {
+          "board": { "$ref": "#/$defs/sequence_board" },
+          "solution": { "type": "object", "additionalProperties": true, "properties": { "rule_spec": { "$ref": "#/$defs/sequence_rule_spec" } } }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "piece": {
+      "type": "object",
+      "required": ["shape", "count", "color", "fill"],
+      "additionalProperties": true,
+      "description": "One piece of a matrix, e.g. { \"shape\": \"circle\", \"count\": 1, \"color\": \"teal\", \"fill\": \"solid\" }",
+      "properties": {
+        "shape": { "enum": ["circle", "square", "triangle"] },
+        "count": { "type": "integer", "minimum": 1, "maximum": 3, "description": "How many of the shape are drawn" },
+        "color": { "enum": ["teal", "rosy", "moss"] },
+        "fill": { "enum": ["solid", "outline"] }
+      }
+    },
+    "matrix_board": {
+      "type": "object",
+      "required": ["cells", "options"],
+      "additionalProperties": true,
+      "properties": {
+        "cells": {
+          "type": "array",
+          "minItems": 9,
+          "maxItems": 9,
+          "description": "The 3×3 grid row by row: 8 pieces, then null for the missing bottom-right piece",
+          "prefixItems": [
+            { "$ref": "#/$defs/piece" },
+            { "$ref": "#/$defs/piece" },
+            { "$ref": "#/$defs/piece" },
+            { "$ref": "#/$defs/piece" },
+            { "$ref": "#/$defs/piece" },
+            { "$ref": "#/$defs/piece" },
+            { "$ref": "#/$defs/piece" },
+            { "$ref": "#/$defs/piece" },
+            { "type": "null" }
+          ],
+          "items": false
+        },
+        "options": { "type": "array", "minItems": 6, "maxItems": 6, "items": { "$ref": "#/$defs/piece" } }
+      }
+    },
+    "matrix_rule_spec": {
+      "type": "object",
+      "required": ["shape", "count", "color", "fill"],
+      "additionalProperties": true,
+      "description": "How each attribute varies across the grid; fill has two values, so it can't be rowcycle",
+      "properties": {
+        "shape": { "enum": ["row", "col", "diag", "rowcycle", "const"] },
+        "count": { "enum": ["row", "col", "diag", "rowcycle", "const"] },
+        "color": { "enum": ["row", "col", "diag", "rowcycle", "const"] },
+        "fill": { "enum": ["row", "col", "diag", "const"] }
+      }
+    },
+    "sequence_board": {
+      "type": "object",
+      "required": ["items", "options"],
+      "additionalProperties": true,
+      "properties": {
+        "items": { "type": "array", "minItems": 5, "maxItems": 7, "description": "5 to 7 entries: whole numbers from -999 to 9999, the last one null (the missing number)" },
+        "options": { "type": "array", "minItems": 6, "maxItems": 6, "items": { "type": "integer", "minimum": -999, "maximum": 9999 } }
+      }
+    },
+    "sequence_rule_spec": {
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": true,
+      "description": "The rule behind the numbers: arithmetic { step }, geometric { ratio }, second-difference { step, growth }, alternating { steps: [p, q] }, interleaved { steps: [p, q] }, fibonacci-like {}",
+      "properties": {
+        "kind": { "enum": ["arithmetic", "geometric", "second-difference", "alternating", "interleaved", "fibonacci-like"] },
+        "step": { "type": "integer" },
+        "ratio": { "type": "integer" },
+        "growth": { "type": "integer" },
+        "steps": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer" } }
+      }
+    },
+    "reveals": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Either { \"rule_part\": \"shape\" } (a matrix attribute, or kind / steps for a sequence: the window shows that part of the rule) or { \"eliminate\": [0, 4] } (option indexes to grey out, never the answer and never all the wrong ones)",
+      "properties": {
+        "rule_part": { "type": "string", "maxLength": 20 },
+        "eliminate": { "type": "array", "minItems": 1, "maxItems": 4, "items": { "type": "integer", "minimum": 0, "maximum": 5 } }
+      }
+    }
+  }
+}

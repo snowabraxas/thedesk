@@ -1,0 +1,147 @@
+{
+  "desk": "games",
+  "date": "2026-11-28",
+  "weekday": "sat",
+  "long": false,
+  "kind": "spatial",
+  "title": "Nonogram",
+  "difficulty": 3,
+  "time_limit_s": 468,
+  "note": "",
+  "seed": 2286376274,
+  "puzzles": [
+    {
+      "id": "p1",
+      "format": "nonogram",
+      "rules": "The numbers say how many squares in a row or column are filled, in order. Tap once to fill, twice to mark a square empty.",
+      "board": {
+        "rows": 6,
+        "cols": 6,
+        "row_clues": [
+          [
+            6
+          ],
+          [
+            1
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            3,
+            2
+          ],
+          [
+            1,
+            2,
+            1
+          ],
+          [
+            1,
+            1,
+            1
+          ]
+        ],
+        "col_clues": [
+          [
+            1,
+            2
+          ],
+          [
+            1,
+            2,
+            1
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            1,
+            1,
+            2
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            2,
+            3
+          ]
+        ]
+      },
+      "solution": {
+        "cells": [
+          "######",
+          ".....#",
+          ".#.#..",
+          "###.##",
+          "#.##.#",
+          ".#.#.#"
+        ]
+      },
+      "solutions_found": 1,
+      "hints": [
+        {
+          "text": "Row 1: the 6 fills the whole row.",
+          "reveals": {
+            "row": 0,
+            "col": 0,
+            "filled": true
+          }
+        },
+        {
+          "text": "Row 4: the clue 3 2 fits only one way now, so column 1 is filled.",
+          "reveals": {
+            "row": 3,
+            "col": 0,
+            "filled": true
+          }
+        },
+        {
+          "text": "Row 5: the clue 1 2 1 fits only one way now, so column 1 is filled.",
+          "reveals": {
+            "row": 4,
+            "col": 0,
+            "filled": true
+          }
+        },
+        {
+          "text": "Column 1: the clue 1 2 fits only one way now, so row 2 stays empty.",
+          "reveals": {
+            "row": 1,
+            "col": 0,
+            "filled": false
+          }
+        },
+        {
+          "text": "Column 2: the clue 1 2 1 fits only one way now, so row 2 stays empty.",
+          "reveals": {
+            "row": 1,
+            "col": 1,
+            "filled": false
+          }
+        },
+        {
+          "text": "Column 3: the clue 1 2 fits only one way now, so row 2 stays empty.",
+          "reveals": {
+            "row": 1,
+            "col": 2,
+            "filled": false
+          }
+        }
+      ]
+    }
+  ],
+  "wila": {
+    "nudge": "Today's game is ready: spatial, about 8 minutes.",
+    "teammate_tips": [
+      "Row 1 says 6. In a 6-wide grid, that row is full. Start there.",
+      "Row 4's clue fills it exactly: there's only one way to place 3 2.",
+      "Mark the squares you know are empty as you go: it makes the next lines easier."
+    ],
+    "race_pace_s": 328
+  }
+}

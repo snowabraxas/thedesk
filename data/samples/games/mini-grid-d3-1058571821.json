@@ -1,0 +1,124 @@
+{
+  "desk": "games",
+  "date": "2026-11-28",
+  "weekday": "sat",
+  "long": false,
+  "kind": "logic",
+  "title": "Mini grid",
+  "difficulty": 3,
+  "time_limit_s": 480,
+  "note": "",
+  "seed": 1058571821,
+  "puzzles": [
+    {
+      "id": "p1",
+      "format": "mini-grid",
+      "rules": "Fill the grid so every row, column and 2×2 box holds 1 to 4 once.",
+      "board": {
+        "size": 4,
+        "box": [
+          2,
+          2
+        ],
+        "givens": [
+          [
+            1,
+            4,
+            3,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            1
+          ],
+          [
+            4,
+            2,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0
+          ]
+        ]
+      },
+      "solution": {
+        "grid": [
+          [
+            1,
+            4,
+            3,
+            2
+          ],
+          [
+            2,
+            3,
+            4,
+            1
+          ],
+          [
+            4,
+            2,
+            1,
+            3
+          ],
+          [
+            3,
+            1,
+            2,
+            4
+          ]
+        ]
+      },
+      "solutions_found": 1,
+      "hints": [
+        {
+          "text": "Row 1, column 4 is 2: it's the only number left for that square.",
+          "reveals": {
+            "row": 0,
+            "col": 3,
+            "value": 2
+          }
+        },
+        {
+          "text": "Row 2, column 2 is 3: it's the only number left for that square.",
+          "reveals": {
+            "row": 1,
+            "col": 1,
+            "value": 3
+          }
+        },
+        {
+          "text": "Row 2, column 1 is 2: it's the only number left for that square.",
+          "reveals": {
+            "row": 1,
+            "col": 0,
+            "value": 2
+          }
+        },
+        {
+          "text": "Row 2, column 3 is 4: it's the only number left for that square.",
+          "reveals": {
+            "row": 1,
+            "col": 2,
+            "value": 4
+          }
+        }
+      ]
+    }
+  ],
+  "wila": {
+    "nudge": "Today's game is ready: logic, about 8 minutes.",
+    "teammate_tips": [
+      "Start with row 1: it already has three numbers.",
+      "Column 1 has two numbers already: a good second step.",
+      "The top-left box has only two empty squares."
+    ],
+    "race_pace_s": 336
+  }
+}
