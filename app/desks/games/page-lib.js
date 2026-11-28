@@ -170,8 +170,9 @@ export function stopsFor({ date, history = {}, kind = '' }) {
     const state = i < todayIdx ? (solved ? 'solved' : 'missed') : i === todayIdx ? (solved ? 'today-solved' : 'today') : 'ahead';
     const big = BIG_STOPS.includes(day);
     const [px, py] = STOP_XY[day];
-    const label = stopLabel(day, stopKind);
-    const what = label.slice(label.indexOf('·') + 2);
+    // A past day that went by without a game shows just its name: no "?" to answer any more.
+    const label = state === 'missed' && !stopKind ? DAY_SHORT[day] : stopLabel(day, stopKind);
+    const what = label.includes('·') ? label.slice(label.indexOf('·') + 2) : '?';
     return {
       day,
       date: d,
@@ -260,6 +261,8 @@ const HOUSE_LINE = {
 
 /** Wila's line in the capsule: the day file's nudge when it has one, else a house line for the day's state. */
 export function wilaLineFor(day, state = 'today') {
+  // Once today is solved, the house's solved line is truer than the morning nudge.
+  if (state === 'today-solved' && isObj(day)) return HOUSE_LINE['today-solved'];
   const nudge = isObj(day) && isObj(day.wila) ? str(day.wila.nudge).trim() : '';
   if (nudge) return nudge;
   if (!isObj(day)) return HOUSE_LINE.none;
