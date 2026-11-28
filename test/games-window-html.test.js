@@ -259,16 +259,25 @@ describe('window-html: IQ patterns', () => {
     assert.ok(out.includes(`<span class="gw-seqitem missing answer" data-seq="${items.length - 1}">${SEQUENCE.puzzles[0].board.options[a]}</span>`));
   });
 
-  test('the hints used so far stay listed under an IQ board', () => {
+  test('earlier hints stay listed under an IQ board; the latest sits in the status line until the message moves on', () => {
     const st = startRound(MATRIX, { now: T0 });
     assert.equal(hintListHtml([]), '');
     assert.ok(!html(st).includes('gw-hints'));
     useHint(st);
+    assert.ok(!html(st).includes('gw-hints'), 'one hint: only the status line shows it');
     useHint(st);
-    const out = html(st);
+    let out = html(st);
     assert.ok(out.includes('<ul class="gw-hints" aria-label="Hints so far">'));
-    assert.equal(count(out, /<li>/g), 2);
-    assert.ok(out.includes(`<li>${MATRIX.puzzles[0].hints[0].text.replace(/'/g, '&#39;')}</li>`));
+    assert.equal(count(out, /<li>/g), 1, 'the first hint in the list, the second in the status line');
+    const first = MATRIX.puzzles[0].hints[0].text.replace(/'/g, '&#39;');
+    const second = MATRIX.puzzles[0].hints[1].text.replace(/'/g, '&#39;');
+    assert.ok(out.includes(`<li>${first}</li>`));
+    assert.ok(out.includes(`<p role="status" class="gw-msg">${second}</p>`));
+    assert.equal(count(out, new RegExp(second.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')), 1, 'the latest hint appears once');
+    pickOption(st, 0);
+    out = html(st);
+    assert.equal(count(out, /<li>/g), 2, 'a pick clears the message, so both hints are in the list');
+    assert.ok(out.includes(`<li>${second}</li>`));
   });
 });
 

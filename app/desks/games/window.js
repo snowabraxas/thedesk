@@ -10,6 +10,9 @@ import { check, cycleCell, dims, giveUp, nextTip, pickOption, resultOf, retry as
 import { windowHtml } from './window-html.js';
 
 const FOCUS_KEYS = ['cell', 'opt', 'act', 'mode'];
+/** A finger held on a square this long clears it (a right-click does the same with a mouse). */
+export const LONG_PRESS_MS = 500;
+const PRESS_END = ['pointerup', 'pointercancel', 'pointerleave', 'pointermove'];
 
 /**
  * @param {HTMLElement} container  where the window is drawn (emptied on unmount)
@@ -29,6 +32,7 @@ export function createGameWindow(container, { day, slot = 'day', mode = 'solo', 
   let timer = null;
   let cursor = firstEditable(); // the cell or option that keeps the tab stop (roving tabindex)
   let puzzleIndex = state.index;
+  let press = null; // a finger held on a square: { i, cleared, x, y, timer }
 
   function firstEditable() {
     const ps = state.puzzles[state.index];
@@ -52,7 +56,12 @@ export function createGameWindow(container, { day, slot = 'day', mode = 'solo', 
     }
     container.innerHTML = windowHtml(state, { ...roundView(state, now()), cursor });
     if (key && !container.contains(document.activeElement)) {
-      const again = container.querySelector(`[data-${key}="${CSS.escape(val)}"]`) || container.querySelector('.gw-actions [data-act]');
+      // A cell or option that the round's end (time's up) just disabled: on to the row's main action
+      // (Try again), as Check hands over to Play another round.
+      const boardDone = (key === 'cell' || key === 'opt') && state.status !== 'playing';
+      const again = (boardDone && container.querySelector('.gw-actions .act.primary'))
+        || container.querySelector(`[data-${key}="${CSS.escape(val)}"]`)
+        || container.querySelector('.gw-actions [data-act]');
       if (again) again.focus({ preventScroll: true });
     }
   }
@@ -154,11 +163,53 @@ export function createGameWindow(container, { day, slot = 'day', mode = 'solo', 
     const b = e.target.closest('button');
     if (!b || !container.contains(b)) return;
     if (b.dataset.cell !== undefined) {
-      if (cycleCell(state, Number(b.dataset.cell))) draw();
+      const i = Number(b.dataset.cell);
+      // The click that ends a long press is not a tap: the press already cleared the square.
+      if (press && press.cleared && press.i === i) {
+        press = null;
+        return;
+      }
+      if (cycleCell(state, i)) draw();
     } else if (b.dataset.opt !== undefined) {
       if (pickOption(state, Number(b.dataset.opt))) draw();
     } else if (b.dataset.act) act(b.dataset.act);
     else if (b.dataset.mode) changeMode(b.dataset.mode);
+  }
+
+  // Clearing a square without cycling through every number: a right-click, or a finger held on it
+  // for about LONG_PRESS_MS. Only a square that held something counts as changed.
+  function clearCell(i) {
+    const ps = state.puzzles[state.index];
+    if (!ps || !ps.cells.length) return false;
+    const had = ps.cells[i] !== 0;
+    return setCell(state, i, 0) && had;
+  }
+  function onContextmenu(e) {
+    const b = e.target.closest('button');
+    if (!b || !container.contains(b) || b.dataset.cell === undefined) return;
+    e.preventDefault();
+    const i = Number(b.dataset.cell);
+    // A finger's long press reaches here too (the browser's own long-press menu): that is the clear.
+    if (press && press.i === i) {
+      clearTimeout(press.timer);
+      press.cleared = true;
+    }
+    if (clearCell(i)) draw();
+  }
+  function onPointerdown(e) {
+    if (press) clearTimeout(press.timer);
+    press = null;
+    const b = e.target.closest('button');
+    if (!b || !container.contains(b) || b.dataset.cell === undefined || e.pointerType !== 'touch' || !e.isPrimary) return;
+    const i = Number(b.dataset.cell);
+    press = { i, cleared: false, x: e.clientX, y: e.clientY, timer: setTimeout(() => { press.cleared = true; if (clearCell(i)) draw(); }, LONG_PRESS_MS) };
+  }
+  // Lifting the finger before the time, or sliding it away, keeps the tap a tap (its click follows).
+  function onPointerend(e) {
+    if (!press || press.cleared) return;
+    if (e.type === 'pointermove' && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 10) return;
+    clearTimeout(press.timer);
+    if (e.type !== 'pointerup') press = null;
   }
 
   function onKeydown(e) {
@@ -233,6 +284,9 @@ export function createGameWindow(container, { day, slot = 'day', mode = 'solo', 
   }
 
   container.addEventListener('click', onClick);
+  container.addEventListener('contextmenu', onContextmenu);
+  container.addEventListener('pointerdown', onPointerdown);
+  for (const type of PRESS_END) container.addEventListener(type, onPointerend);
   container.addEventListener('keydown', onKeydown);
   container.addEventListener('focusin', onFocusin);
   draw();
@@ -243,7 +297,11 @@ export function createGameWindow(container, { day, slot = 'day', mode = 'solo', 
     unmount() {
       stopTimer();
       finish();
+      if (press) clearTimeout(press.timer);
       container.removeEventListener('click', onClick);
+      container.removeEventListener('contextmenu', onContextmenu);
+      container.removeEventListener('pointerdown', onPointerdown);
+      for (const type of PRESS_END) container.removeEventListener(type, onPointerend);
       container.removeEventListener('keydown', onKeydown);
       container.removeEventListener('focusin', onFocusin);
       container.innerHTML = '';

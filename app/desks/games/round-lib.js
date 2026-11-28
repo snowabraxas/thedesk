@@ -545,7 +545,9 @@ export function boardView(state) {
       type: board.type === 'sequence' ? 'sequence' : 'matrix',
       pick: ps.pick,
       options: options.map((o, i) => ({ i, letter: OPTION_LETTERS[i] || String(i + 1), text: optionText(puzzle, i), piece: isObj(o) ? o : null, on: ps.pick === i, out: ps.out[i], answer: answerShown && answer === i })),
-      hintTexts: ps.hintTexts.slice(),
+      // The hints used so far, for the list under the options: the latest one is left out while it is
+      // still the status line (it would show twice), and joins the list once the message moves on.
+      hintTexts: ps.hintTexts.length && state.msg === ps.hintTexts[ps.hintTexts.length - 1] ? ps.hintTexts.slice(0, -1) : ps.hintTexts.slice(),
     };
     if (base.type === 'sequence') return { ...base, items: list(board.items).map((v) => (Number.isFinite(v) ? v : null)), answerText: answerShown ? optionText(puzzle, answer) : '' };
     const cells = Array.from({ length: 9 }, (_, i) => list(board.cells)[i]);
