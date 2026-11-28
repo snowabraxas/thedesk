@@ -170,10 +170,10 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
    date line ending in an ellipsis if it must (a golden-hour preview on a long date, "Wednesday, September 30
    · Golden hour (preview)", needed more than a 980px painting has). A second row would hide Opportunities. */
 @media (min-width:980px) and (min-height:552px){
-  .hud{flex-wrap:nowrap}
-  .brand{flex:0 1 auto;min-width:0}
-  .when{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .chips{flex:none;flex-wrap:nowrap}
+  .frame .hud{flex-wrap:nowrap}
+  .hud .brand{flex:0 1 auto;min-width:0}
+  .hud .when{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hud .chips{flex:none;flex-wrap:nowrap}
 }
 /* While the painting is under 1100px wide (the window under 1100 x 619) the overlay HUD's spacing tightens a
    little, so the date rarely needs its ellipsis. */
@@ -232,7 +232,8 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .lvl .bar{width:70px;height:7px;border-radius:4px;background:rgba(255,255,255,.2);overflow:hidden;display:inline-block}
 .lvl .bar span{display:block;height:100%;width:0;background:var(--rosy-brown);transition:width .6s}
 
-.dialogue{position:absolute;z-index:3;left:1.6%;bottom:3%;width:min(440px,40%);padding:16px 18px 14px;border-radius:var(--radius-lg)}
+/* At least 430px wide, so her longest line (93 characters) takes two lines and the card stays below the typewriter. */
+.dialogue{position:absolute;z-index:3;left:1.6%;bottom:3%;width:min(440px,max(40%,430px));padding:16px 18px 14px;border-radius:var(--radius-lg)}
 .dialogue .who{display:flex;align-items:center;gap:8px;font:600 14px/1 var(--font-display);color:var(--rosy-ink)}
 .dialogue .dot{width:14px;height:14px;border-radius:50%;background:var(--orb);box-shadow:0 0 8px rgba(211,150,140,.8)}
 .dialogue p{margin:8px 0 12px;font-size:16px;line-height:1.45}

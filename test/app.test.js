@@ -464,8 +464,10 @@ describe('N6: polish at 390 px and contrast', () => {
     // (a mouse or keyboard too, not only touch: the bookshelf's hover tag was under the Preview chip).
     const wide = mediaAll(css(), '(min-width:980px) and (min-height:552px)');
     // And laid over the painting the HUD is one row, always: the date line gives way, never the row.
-    assert.match(rulesFor(wide, '.hud').join(';'), /flex-wrap:nowrap/);
-    assert.match(rulesFor(wide, '.when').join(';'), /white-space:nowrap;overflow:hidden;text-overflow:ellipsis/);
+    assert.match(rulesFor(wide, '.frame .hud').join(';'), /flex-wrap:nowrap/);
+    assert.match(rulesFor(wide, '.hud .when').join(';'), /white-space:nowrap;overflow:hidden;text-overflow:ellipsis/);
+    // Wila's card is wide enough for her longest line in two lines, so it stays below the typewriter.
+    assert.match(rulesFor(css(), '.dialogue').join(';'), /width:min\(440px,max\(40%,430px\)\)/);
     assert.equal(mediaBlock(css(), '(hover:none) and (min-width:1024px)'), '', 'not a touch-only block');
     assert.match(rulesFor(wide, '.hs[data-id=opps] .tag').join(';'), /bottom:auto;top:100%/, 'Opportunities under its box');
     assert.ok(pxOf(rulesFor(wide, '.hs[data-id=sched] .tag').join(';'), 'bottom') >= 8, "the Scheduler's inside the foot of its board");
@@ -511,11 +513,13 @@ describe('N6: polish at 390 px and contrast', () => {
 
   test('theme map labels are drawn after every node and spread apart, and the night halo never touches "you"', () => {
     const js = read('app.js');
-    assert.match(js, /mapSvg\.innerHTML = g \+ `<g class="labels">\$\{labels\}<\/g>`;\s*spreadLabels\(W, H\);/);
-    // Each label's place comes from map-lib.js (test/map-lib.test.js), against every node and the "you" ring.
-    assert.match(js, /import \{ placeLabels \} from '\.\/map-lib\.js';/);
-    assert.match(js, /mapSvg\.querySelectorAll\('\.node \.node-ring, circle\.you-ring'\)/, 'labels keep off the nodes too');
-    assert.match(js, /placeLabels\(labels, circles, W, H\)/);
+    assert.match(js, /mapSvg\.innerHTML = g \+ '<g class="labels"><\/g>';\s*drawLabels\(T, nodes, \{ x: cx, y: cy, r: 24 \}, W, H\);/);
+    // Which labels, what they say and where come from map-lib.js (test/map-lib.test.js), against every node
+    // and the "you" ring; then what was drawn is checked and anything touching is left out.
+    assert.match(js, /import \{ layoutLabels, maxLabels \} from '\.\/map-lib\.js';/);
+    assert.match(js, /const circles = \[\.\.\.nodes, you\];/, 'labels keep off the nodes too');
+    assert.match(js, /layoutLabels\(items, circles, W, H, \{ measure, h: bb\.height, oy: bb\.y \}\)/);
+    assert.match(js, /worst\.t\.remove\(\)/);
     // The narrow side column's map is taller, so its labels have room above and below their nodes.
     assert.match(css(), /#mapCard\{container-type:inline-size\}\s*@container \(max-width:280px\)\{\.fig\{height:330px\}\}/);
     assert.match(css(), /\.backdrop\[data-phase=night\] ~ #feed \.map text:not\(\.you-label\)\{stroke:#1A4E4C\}/);

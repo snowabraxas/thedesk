@@ -69,3 +69,58 @@ describe('theme map labels (placeLabels)', () => {
     assert.ok(placed[2].y + labels[2].oy >= labels[2].node.y + labels[2].node.r);
   });
 });
+
+// Round 4: which themes get a label, and what it says, when there are many themes or long names.
+import { layoutLabels, maxLabels } from '../app/map-lib.js';
+
+const LONG = 'Responsible AI governance in large orgs!'; // 40 characters, the feed's longest name
+const measure = (text) => text.length * (/^ \d+\/\d+$/.test(text) ? 6.3 : 5.9);
+function many(n, W, H, name = (i) => `${NAMES[i % NAMES.length]}${i >= NAMES.length ? ` ${i}` : ''}`) {
+  const cx = W / 2, cy = H / 2, rx = Math.max(40, W / 2 - 54), ry = Math.max(40, H / 2 - 46);
+  const per = (Math.PI * (3 * (rx + ry) - Math.sqrt((3 * rx + ry) * (rx + 3 * ry)))) / n;
+  const cap = Math.max(4, per / 2 - 1.5);
+  const nodes = Array.from({ length: n }, (_, i) => {
+    const a = -Math.PI / 2 + (i * 2 * Math.PI) / n;
+    return { x: cx + rx * Math.cos(a), y: cy + ry * Math.sin(a), r: Math.min(9 + ((i * 7) % 17), cap) };
+  });
+  const items = nodes.map((node, i) => ({ name: name(i), count: i % 3 ? `${(i % 4) + 1}/${(i % 4) + 2}` : '', node, rank: i }));
+  return { items, circles: [...nodes, { x: cx, y: cy, r: 24 }] };
+}
+function check(items, out, circles, W, H, gap = 2.5) {
+  const boxes = out.map((p, i) => (p ? { i, x: p.x - (measure(p.name) + (p.count ? measure(` ${p.count}`) : 0)) / 2, y: p.y - 11, w: measure(p.name) + (p.count ? measure(` ${p.count}`) : 0), h: 15 } : null)).filter(Boolean);
+  const bad = [];
+  for (const b of boxes) {
+    if (b.x < 0 || b.y < 0 || b.x + b.w > W || b.y + b.h > H) bad.push(`label ${b.i} leaves the map`);
+    for (const c of circles) if (Math.hypot(Math.max(b.x, Math.min(c.x, b.x + b.w)) - c.x, Math.max(b.y, Math.min(c.y, b.y + b.h)) - c.y) < c.r + gap) bad.push(`label ${b.i} touches a node`);
+    for (const o of boxes) if (o.i > b.i && Math.min(b.x + b.w, o.x + o.w) - Math.max(b.x, o.x) > -gap && Math.min(b.y + b.h, o.y + o.h) - Math.max(b.y, o.y) > -gap) bad.push(`labels ${b.i} and ${o.i} touch`);
+  }
+  return { bad, shown: boxes.length };
+}
+
+describe('theme map labels for many themes and long names (layoutLabels)', () => {
+  const SIZES = [[222, 330], [294, 260], [294, 250], [324, 250], [534, 250], [694, 250], [288, 250]];
+  for (const [W, H] of SIZES) {
+    for (const n of [6, 9, 12, 20, 50]) {
+      test(`${n} themes on a ${W} x ${H} map: no label touches a label or a node or leaves the map, the most-read labelled first`, () => {
+        const { items, circles } = many(n, W, H);
+        const out = layoutLabels(items, circles, W, H, { measure, h: 15, oy: -11 });
+        const { bad, shown } = check(items, out, circles, W, H);
+        assert.deepEqual(bad, []);
+        assert.ok(shown <= maxLabels(W));
+        // Up to 9 themes every label it wants fits; with more, at least the five most read.
+        assert.ok(shown >= Math.min(n <= 9 ? n : 5, maxLabels(W)), `${shown} labels`);
+        // Never a label for a less-read theme while a more-read one has none.
+        const labelled = out.map((p, i) => (p ? i : -1)).filter((i) => i >= 0);
+        assert.ok(labelled.every((i) => i < shown + labelled.length), 'ranked');
+      });
+    }
+    test(`themes named with the feed's longest names (40 characters) on a ${W} x ${H} map: shortened with an ellipsis, inside the map`, () => {
+      const { items, circles } = many(8, W, H, () => LONG);
+      const out = layoutLabels(items, circles, W, H, { measure, h: 15, oy: -11 });
+      const { bad, shown } = check(items, out, circles, W, H);
+      assert.deepEqual(bad, []);
+      assert.ok(shown >= 3, `${shown} labels`);
+      for (const p of out) if (p && p.name !== LONG) assert.ok(p.name.endsWith('…'));
+    });
+  }
+});

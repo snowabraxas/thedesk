@@ -8,7 +8,7 @@ import {
 } from './lib.js';
 import { createNewsPage } from './news.js';
 import { createRefresher, readSignals, tvLook } from './tv-lib.js';
-import { placeLabels } from './map-lib.js';
+import { layoutLabels, maxLabels } from './map-lib.js';
 
 /* ================= constants ================= */
 const FEED_URL = '/api/feed';
@@ -391,33 +391,68 @@ function drawMap() {
   T.forEach(t => { const [x, y] = pos[t.id]; g += `<line class="spoke ${t.score > 0 ? 'lit' : ''}" x1="${f1(cx)}" y1="${f1(cy)}" x2="${f1(x)}" y2="${f1(y)}"/>`; });
   Object.entries(links).forEach(([k, n]) => { const [a, b] = k.split('|'); if (pos[a] && pos[b]) g += `<line class="link" x1="${f1(pos[a][0])}" y1="${f1(pos[a][1])}" x2="${f1(pos[b][0])}" y2="${f1(pos[b][1])}" stroke-width="${1 + n}"/>`; });
   g += `<circle class="you-ring" cx="${f1(cx)}" cy="${f1(cy)}" r="24"/><circle class="you" cx="${f1(cx)}" cy="${f1(cy)}" r="16"/><text class="you-label" x="${f1(cx)}" y="${f1(cy + 4)}" text-anchor="middle">you</text>`;
-  let labels = '';
+  // Crowded maps (the feed allows 50 themes) get smaller nodes, so neighbours don't overlap.
+  const per = Math.PI * (3 * (rx + ry) - Math.sqrt((3 * rx + ry) * (rx + 3 * ry))) / Math.max(1, T.length);
+  const rCap = Math.max(4, per / 2 - 1.5);
+  const nodes = [];
   T.forEach((t, i) => {
-    const [x, y] = pos[t.id]; const r = 9 + Math.min(16, t.score * 4); const full = t.total ? t.reads / t.total : 0;
-    const name = String(t.name ?? ''); const label = W < 300 ? name.replace(/^The /, '') : name;
-    const ly = y > cy + 1 ? y + r + 14 : y - r - 7;
+    const [x, y] = pos[t.id]; const r = Math.min(9 + Math.min(16, t.score * 4), rCap); const full = t.total ? t.reads / t.total : 0;
+    nodes.push({ x, y, r });
     const fill = full > 0 ? `<rect class="node-fill" clip-path="url(#tm${i})" x="${f1(x - r)}" y="${f1(y + r - 2 * r * full)}" width="${f1(2 * r)}" height="${f1(2 * r * full)}"/>` : '';
-    g += `<g class="node ${t.score > 0 ? 'touched' : ''}"><clipPath id="tm${i}"><circle cx="${f1(x)}" cy="${f1(y)}" r="${r}"/></clipPath>
-      <circle class="node-bg" cx="${f1(x)}" cy="${f1(y)}" r="${r}"/>${fill}<circle class="node-ring" cx="${f1(x)}" cy="${f1(y)}" r="${r}"/></g>`;
-    labels += `<text x="${f1(x)}" y="${f1(ly)}" text-anchor="middle">${esc(label)}${t.reads ? `<tspan class="cnt"> ${t.reads}/${t.total}</tspan>` : ''}</text>`;
+    g += `<g class="node ${t.score > 0 ? 'touched' : ''}"><clipPath id="tm${i}"><circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}"/></clipPath>
+      <circle class="node-bg" cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}"/>${fill}<circle class="node-ring" cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}"/></g>`;
   });
   // The labels come last, so no node is drawn over a label.
-  mapSvg.innerHTML = g + `<g class="labels">${labels}</g>`;
-  spreadLabels(W, H);
+  mapSvg.innerHTML = g + '<g class="labels"></g>';
+  drawLabels(T, nodes, { x: cx, y: cy, r: 24 }, W, H);
   mapSvg.setAttribute('aria-label', T.length ? 'Theme map. ' + T.map(t => `${String(t.name ?? '')}: ${t.reads} of ${t.total} read`).join('. ') + '.' : 'Theme map: no themes yet.');
 }
-// Every label next to its own node, touching no other label and no node, and inside the map (map-lib.js
-// picks each place from the labels' measured boxes). getBBox leaves out the halo, so 3px is kept clear.
-function spreadLabels(W, H) {
-  const els = [...mapSvg.querySelectorAll('.labels text')];
-  const circles = [...mapSvg.querySelectorAll('.node .node-ring, circle.you-ring')].map(c => ({ x: Number(c.getAttribute('cx')), y: Number(c.getAttribute('cy')), r: Number(c.getAttribute('r')) }));
-  const nodes = [...mapSvg.querySelectorAll('.node .node-ring')];
-  const labels = els.map((t, i) => {
-    const b = t.getBBox(), x = Number(t.getAttribute('x')), y = Number(t.getAttribute('y'));
-    const n = nodes[i];
-    return { w: b.width, h: b.height, ox: b.x - x, oy: b.y - y, node: { x: Number(n.getAttribute('cx')), y: Number(n.getAttribute('cy')), r: Number(n.getAttribute('r')) } };
+// The labels: which themes get one (the most read, when there are more than fit), what each says (its count
+// dropped, or its name shortened, when it must) and where (map-lib.js), from the labels' real font. Then a
+// check of what was drawn, so a label the measure got wrong is left out rather than touching anything.
+// getBBox leaves out the halo, so 3px is kept clear.
+const SVG_NS = 'http://www.w3.org/2000/svg';
+let measureCanvas = null;
+function drawLabels(T, nodes, you, W, H) {
+  const group = mapSvg.querySelector('.labels');
+  const probe = document.createElementNS(SVG_NS, 'text');
+  probe.setAttribute('x', '0'); probe.setAttribute('y', '0'); probe.textContent = 'Hg';
+  group.appendChild(probe);
+  const bb = probe.getBBox(), cs = getComputedStyle(probe);
+  probe.remove();
+  const ctx = (measureCanvas ||= document.createElement('canvas').getContext('2d'));
+  const font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`, bold = `600 ${cs.fontSize} ${cs.fontFamily}`;
+  const measure = (text) => { ctx.font = /^ \d+\/\d+$/.test(text) ? bold : font; return ctx.measureText(text).width; };
+  const order = T.map((t, i) => i).sort((a, b) => T[b].score - T[a].score || T[b].total - T[a].total || a - b);
+  const rank = new Map(order.map((i, k) => [i, k]));
+  const items = T.map((t, i) => {
+    const name = String(t.name ?? '');
+    return { name: W < 300 ? name.replace(/^The /, '') : name, count: t.reads ? `${t.reads}/${t.total}` : '', node: nodes[i], rank: rank.get(i) };
   });
-  placeLabels(labels, circles, W, H).forEach((p, i) => { els[i].setAttribute('x', p.x.toFixed(1)); els[i].setAttribute('y', p.y.toFixed(1)); });
+  const circles = [...nodes, you];
+  const placed = layoutLabels(items, circles, W, H, { measure, h: bb.height, oy: bb.y });
+  const els = [];
+  placed.forEach((p, i) => {
+    if (!p) return;
+    const t = document.createElementNS(SVG_NS, 'text');
+    t.setAttribute('x', p.x.toFixed(1)); t.setAttribute('y', p.y.toFixed(1)); t.setAttribute('text-anchor', 'middle');
+    t.textContent = p.name;
+    if (p.count) { const c = document.createElementNS(SVG_NS, 'tspan'); c.setAttribute('class', 'cnt'); c.textContent = ` ${p.count}`; t.appendChild(c); }
+    group.appendChild(t); els.push({ t, rank: items[i].rank });
+  });
+  // What was drawn, checked: anything touching (under 2.5px) or outside goes, the least read first.
+  const clear = (a, b) => Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) <= -2.5 || Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) <= -2.5;
+  const offNode = (a) => circles.every(c => Math.hypot(Math.max(a.x, Math.min(c.x, a.x + a.width)) - c.x, Math.max(a.y, Math.min(c.y, a.y + a.height)) - c.y) >= c.r + 2.5);
+  for (let guard = 0; guard < els.length; guard++) {
+    const boxes = els.map(e => e.t.getBBox());
+    const bad = els.filter((e, k) => { const a = boxes[k]; return a.x < 0 || a.y < 0 || a.x + a.width > W || a.y + a.height > H || !offNode(a) || boxes.some((b, m) => m !== k && !clear(a, b)); });
+    if (!bad.length) break;
+    const worst = bad.reduce((a, b) => (b.rank > a.rank ? b : a));
+    worst.t.remove(); els.splice(els.indexOf(worst), 1);
+  }
+  mapSvg.dataset.themes = String(T.length);
+  mapSvg.dataset.labelled = String(els.length);
+  mapSvg.dataset.wanted = String(Math.min(T.length, maxLabels(W)));
 }
 const mapRO = new ResizeObserver(drawMap); mapRO.observe(mapSvg);
 function renderFeed() { renderShelves(); renderList(); renderStats(); renderBadges(); renderRail(); drawMap(); }
