@@ -4,14 +4,16 @@
 // least `count` small day files across the formats (3 per format at difficulties 3, 5 and 7 by
 // default, then 4, 6, 8 and the rest when more are asked for) plus 2 long games (difficulties 5
 // and 6). Each file is a complete, checked day file, named <format>-d<difficulty>-<seed>.json
-// (long ones <format>-d<difficulty>-long-<seed>.json). Seeds come from the file's own name, so a
-// rerun makes the same names and skips the files already there. The date is the day it was made;
-// the server rewrites it when it serves a spare. DESK_HOME defaults to ~/agent-house.
+// (long ones <format>-d<difficulty>-long-<seed>.json), checked against the full Games contract
+// (server/games-schema.js). Seeds come from the file's own name, so a rerun makes the same names
+// and skips the files already there. The date is the day it was made; the server rewrites it when
+// it serves a spare. DESK_HOME defaults to ~/agent-house.
 import fs from 'node:fs';
 import path from 'node:path';
 import { writeFileAtomic } from '../server/atomic-file.js';
 import { deskDir, resolveDeskHome } from '../server/config.js';
-import { FORMATS, checkDay, hash32, makeDay } from '../server/games-engine.js';
+import { FORMATS, hash32, makeDay } from '../server/games-engine.js';
+import { validateDay } from '../server/games-schema.js';
 import { torontoDate } from '../server/news.js';
 import { plain, readJsonFile, show } from '../server/schema-common.js';
 
@@ -89,7 +91,7 @@ async function main(opts) {
   for (const name of (await fs.promises.readdir(dir)).filter((n) => n.endsWith('.json')).sort()) {
     present.add(name);
     const read = await readJsonFile(path.join(dir, name));
-    const check = read.ok ? checkDay(read.value) : read;
+    const check = read.ok ? validateDay(read.value) : read;
     if (!check.ok) {
       console.error(`invalid: ${plain(name)} (left alone, not counted): ${check.errors[0]}`);
       continue;
@@ -103,7 +105,7 @@ async function main(opts) {
     const name = nameOf(target);
     if (present.has(name)) return `kept: ${name}`;
     const day = makeDay({ format: target.format, difficulty: target.difficulty, date, long: target.long, seed: seedOf(target) });
-    const check = checkDay(day);
+    const check = validateDay(day);
     if (!check.ok) return { failed: `invalid: the engine made ${name} but it fails its own check (not written): ${check.errors[0]}` };
     await writeFileAtomic(path.join(dir, name), `${JSON.stringify(day, null, 2)}\n`);
     present.add(name);

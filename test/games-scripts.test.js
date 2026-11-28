@@ -262,7 +262,7 @@ describe('npm run games:bank', () => {
     fs.writeFileSync(path.join(out, 'broken.json'), '{');
     const r = bank(['--count', '1', '--out', out]);
     assert.equal(r.status, 0, r.stderr);
-    assert.equal(r.stderr, `invalid: broken.json (left alone, not counted): ${path.join(out, 'broken.json')}: not valid JSON (Expected property name or '}' in JSON at position 1 (line 1 column 2))\ninvalid: junk.json (left alone, not counted): desk: must be "games" (got "news")\n`);
+    assert.equal(r.stderr, `invalid: broken.json (left alone, not counted): ${path.join(out, 'broken.json')}: not valid JSON (Expected property name or '}' in JSON at position 1 (line 1 column 2))\ninvalid: junk.json (left alone, not counted): this looks like a News file: run npm run validate-news\n`);
     assert.match(r.stdout, /^made: mini-grid-d3-\d+\.json\nmade: nonogram-d5-long-\d+\.json\nmade: mini-grid-d6-long-\d+\.json\nbank: 1 small and 2 long valid files in /);
     assert.equal(fs.readdirSync(out).length, 5);
     assert.equal(fs.readFileSync(path.join(out, 'junk.json'), 'utf8'), '{"desk": "news"}');

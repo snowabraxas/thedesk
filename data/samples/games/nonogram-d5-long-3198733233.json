@@ -1,0 +1,456 @@
+{
+  "desk": "games",
+  "date": "2026-11-28",
+  "weekday": "sat",
+  "long": true,
+  "kind": "spatial",
+  "title": "Tower run: three nonograms",
+  "difficulty": 5,
+  "time_limit_s": 1500,
+  "note": "",
+  "seed": 3198733233,
+  "puzzles": [
+    {
+      "id": "p1",
+      "format": "nonogram",
+      "rules": "The numbers say how many squares in a row or column are filled, in order. Tap once to fill, twice to mark a square empty.",
+      "board": {
+        "rows": 8,
+        "cols": 8,
+        "row_clues": [
+          [
+            5
+          ],
+          [
+            1,
+            1,
+            2
+          ],
+          [
+            1,
+            3,
+            2
+          ],
+          [
+            6
+          ],
+          [
+            1,
+            1,
+            1
+          ],
+          [
+            1,
+            2,
+            1,
+            1
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            3,
+            1
+          ]
+        ],
+        "col_clues": [
+          [
+            3,
+            1
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            6
+          ],
+          [
+            4,
+            1,
+            1
+          ],
+          [
+            1,
+            3,
+            1
+          ],
+          [
+            1,
+            1,
+            1
+          ],
+          [
+            2,
+            1,
+            1
+          ],
+          [
+            2,
+            2
+          ]
+        ]
+      },
+      "solution": {
+        "cells": [
+          ".#####..",
+          "#..#..##",
+          "#.###.##",
+          "######..",
+          "..#.#.#.",
+          "#.##.#.#",
+          "..#....#",
+          "..###.#."
+        ]
+      },
+      "solutions_found": 1,
+      "hints": [
+        {
+          "text": "Row 1: the 5 covers column 4 wherever it sits, so it's filled.",
+          "reveals": {
+            "row": 0,
+            "col": 3,
+            "filled": true
+          }
+        },
+        {
+          "text": "Row 3: the clue 1 3 2 fits only one way now, so column 1 is filled.",
+          "reveals": {
+            "row": 2,
+            "col": 0,
+            "filled": true
+          }
+        },
+        {
+          "text": "Row 4: the 6 covers column 3 wherever it sits, so it's filled.",
+          "reveals": {
+            "row": 3,
+            "col": 2,
+            "filled": true
+          }
+        },
+        {
+          "text": "Row 6: the clue 1 2 1 1 fits only one way now, so column 1 is filled.",
+          "reveals": {
+            "row": 5,
+            "col": 0,
+            "filled": true
+          }
+        },
+        {
+          "text": "Column 1: the 3 covers row 2 wherever it sits, so it's filled.",
+          "reveals": {
+            "row": 1,
+            "col": 0,
+            "filled": true
+          }
+        },
+        {
+          "text": "Column 3: the clue 1 6 fits only one way now, so row 1 is filled.",
+          "reveals": {
+            "row": 0,
+            "col": 2,
+            "filled": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "p2",
+      "format": "nonogram",
+      "rules": "The numbers say how many squares in a row or column are filled, in order. Tap once to fill, twice to mark a square empty.",
+      "board": {
+        "rows": 8,
+        "cols": 8,
+        "row_clues": [
+          [
+            1,
+            1,
+            2
+          ],
+          [
+            6,
+            1
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            1,
+            2,
+            2
+          ],
+          [
+            8
+          ],
+          [
+            3
+          ],
+          [
+            1,
+            1
+          ]
+        ],
+        "col_clues": [
+          [
+            2,
+            2
+          ],
+          [
+            2,
+            1,
+            1,
+            1
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            2,
+            1,
+            1
+          ],
+          [
+            1,
+            3
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            4,
+            2
+          ]
+        ]
+      },
+      "solution": {
+        "cells": [
+          ".#..#.##",
+          "######.#",
+          "#......#",
+          ".#....##",
+          "#.##.##.",
+          "########",
+          ".....###",
+          ".#..#..."
+        ]
+      },
+      "solutions_found": 1,
+      "hints": [
+        {
+          "text": "Row 2: the clue 6 1 fits only one way now, so column 1 is filled.",
+          "reveals": {
+            "row": 1,
+            "col": 0,
+            "filled": true
+          }
+        },
+        {
+          "text": "Row 5: the 2 covers column 4 wherever it sits, so it's filled.",
+          "reveals": {
+            "row": 4,
+            "col": 3,
+            "filled": true
+          }
+        },
+        {
+          "text": "Row 6: the 8 fills the whole row.",
+          "reveals": {
+            "row": 5,
+            "col": 0,
+            "filled": true
+          }
+        },
+        {
+          "text": "Column 1: no run can land on row 4, so it stays empty.",
+          "reveals": {
+            "row": 3,
+            "col": 0,
+            "filled": false
+          }
+        },
+        {
+          "text": "Column 2: the clue 2 1 1 1 fits only one way now, so row 1 is filled.",
+          "reveals": {
+            "row": 0,
+            "col": 1,
+            "filled": true
+          }
+        },
+        {
+          "text": "Column 3: no run can land on row 1, so it stays empty.",
+          "reveals": {
+            "row": 0,
+            "col": 2,
+            "filled": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "p3",
+      "format": "nonogram",
+      "rules": "The numbers say how many squares in a row or column are filled, in order. Tap once to fill, twice to mark a square empty.",
+      "board": {
+        "rows": 8,
+        "cols": 8,
+        "row_clues": [
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            5
+          ],
+          [
+            1,
+            1,
+            1,
+            1
+          ],
+          [
+            2,
+            3,
+            1
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            8
+          ],
+          [
+            3,
+            2
+          ],
+          [
+            3,
+            1,
+            2
+          ]
+        ],
+        "col_clues": [
+          [
+            1,
+            5
+          ],
+          [
+            3,
+            3
+          ],
+          [
+            3
+          ],
+          [
+            4,
+            1
+          ],
+          [
+            2,
+            5
+          ],
+          [
+            7
+          ],
+          [
+            2,
+            2,
+            1
+          ],
+          [
+            5,
+            1
+          ]
+        ]
+      },
+      "solution": {
+        "cells": [
+          "#..####.",
+          ".#.#####",
+          ".#.#.#.#",
+          "##.###.#",
+          "#...####",
+          "########",
+          "###.##..",
+          "###.#.##"
+        ]
+      },
+      "solutions_found": 1,
+      "hints": [
+        {
+          "text": "Row 1: the 4 covers column 5 wherever it sits, so it's filled.",
+          "reveals": {
+            "row": 0,
+            "col": 4,
+            "filled": true
+          }
+        },
+        {
+          "text": "Row 2: the 5 covers column 4 wherever it sits, so it's filled.",
+          "reveals": {
+            "row": 1,
+            "col": 3,
+            "filled": true
+          }
+        },
+        {
+          "text": "Row 4: the clue 2 3 1 fits only one way now, so column 1 is filled.",
+          "reveals": {
+            "row": 3,
+            "col": 0,
+            "filled": true
+          }
+        },
+        {
+          "text": "Row 5: the 4 covers column 5 wherever it sits, so it's filled.",
+          "reveals": {
+            "row": 4,
+            "col": 4,
+            "filled": true
+          }
+        },
+        {
+          "text": "Row 6: the 8 fills the whole row.",
+          "reveals": {
+            "row": 5,
+            "col": 0,
+            "filled": true
+          }
+        },
+        {
+          "text": "Row 7: the 3 covers column 3 wherever it sits, so it's filled.",
+          "reveals": {
+            "row": 6,
+            "col": 2,
+            "filled": true
+          }
+        }
+      ]
+    }
+  ],
+  "wila": {
+    "nudge": "The long game is ready: three nonograms, about 25 minutes.",
+    "teammate_tips": [
+      "Row 4 has a 6: wherever it sits in a 8-wide grid, its middle squares overlap. Start there.",
+      "Row 3's clue fills it exactly: there's only one way to place 1 3 2.",
+      "Mark the squares you know are empty as you go: it makes the next lines easier.",
+      "Three puzzles in a row: pace yourself, about eight minutes each."
+    ],
+    "race_pace_s": 1050
+  }
+}

@@ -11,11 +11,13 @@
 //   --out         write here instead (a relative path is taken from where the command was typed)
 // Without --out it writes $DESK_HOME/desks/games/today.json (today-long.json with --long on a
 // Saturday or Sunday) and a copy in days/<date>.json (days/<date>-long.json). DESK_HOME defaults
-// to ~/agent-house. The day is checked before anything is written; a failed check exits 1.
+// to ~/agent-house. The day is checked against the full Games contract (server/games-schema.js:
+// the schemas plus the solver re-run) before anything is written; a failed check exits 1.
 import path from 'node:path';
 import { writeFileAtomic } from '../server/atomic-file.js';
 import { deskDir, resolveDeskHome } from '../server/config.js';
-import { ENGINE_VERSION, FORMATS, checkDay, makeDay } from '../server/games-engine.js';
+import { ENGINE_VERSION, FORMATS, makeDay } from '../server/games-engine.js';
+import { validateDay } from '../server/games-schema.js';
 import { torontoDate } from '../server/news.js';
 import { isCalendarDate, plain, readJsonFile, show } from '../server/schema-common.js';
 
@@ -86,7 +88,7 @@ async function main(opts) {
   }
 
   const day = makeDay({ format: opts.format, difficulty, date, long: opts.long, seed });
-  const check = checkDay(day);
+  const check = validateDay(day);
   if (!check.ok) {
     console.error(`invalid: the engine made a day that fails its own check (nothing written)\n${check.errors.map((e) => `  - ${e}`).join('\n')}`);
     process.exitCode = 1;
