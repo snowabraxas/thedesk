@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:wfw="http://wellformedweb.org/CommentAPI/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:sy="http://purl.org/rss/1.0/modules/syndication/" xmlns:slash="http://purl.org/rss/1.0/modules/slash/">
+<channel>
+	<title>Maarten&#039;s Newsletter</title>
+	<atom:link href="https://mdalmijn.com/feed" rel="self" type="application/rss+xml" />
+	<link>https://mdalmijn.com</link>
+	<description>Product, agile and AI</description>
+	<lastBuildDate>Thu, 27 Nov 2026 08:12:40 +0000</lastBuildDate>
+	<item>
+		<title>Why &#8220;evals&#8221; are the new PRD</title>
+		<link>https://mdalmijn.com/p/why-evals-are-the-new-prd/</link>
+		<comments>https://mdalmijn.com/p/why-evals-are-the-new-prd/#respond</comments>
+		<dc:creator><![CDATA[Maarten Dalmijn]]></dc:creator>
+		<pubDate>Thu, 27 Nov 2026 08:12:40 +0000</pubDate>
+		<category><![CDATA[AI]]></category>
+		<guid isPermaLink="false">https://mdalmijn.com/?p=12345</guid>
+		<description><![CDATA[<p>You can&#8217;t spec an AI product the old way. Here is what to do instead.</p>]]></description>
+		<content:encoded><![CDATA[<p>You can&#8217;t spec an AI product the old way.</p>
+<p>Here is what to do instead, in three steps.</p>
+<ul><li>Discover failures</li><li>Write evals</li><li>Ship</li></ul>]]></content:encoded>
+		<wfw:commentRss>https://mdalmijn.com/p/why-evals-are-the-new-prd/feed/</wfw:commentRss>
+		<slash:comments>0</slash:comments>
+	</item>
+	<item>
+		<title>A post with only a description</title>
+		<link>https://mdalmijn.com/p/only-a-description/</link>
+		<dc:creator><![CDATA[Maarten Dalmijn]]></dc:creator>
+		<pubDate>Mon, 24 Nov 2026 07:00:00 +0000</pubDate>
+		<guid isPermaLink="false">https://mdalmijn.com/?p=12346</guid>
+		<description><![CDATA[Just the description, with &amp; in it.]]></description>
+	</item>
+</channel>
+</rss>
