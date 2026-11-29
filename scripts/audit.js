@@ -886,7 +886,9 @@ async function run() {
       const where = `${view} ${phase} @${sz.w}x${sz.h}, ${st.name}`;
       if (st.when && !(await st.when(page))) { console.log(`state    ${where.padEnd(30)} not on this Desk`); await ctx.close(); return; }
       try { await st.act(page); } catch (e) { fail(`state ${where}: couldn't open it (${String(e.message || e).split('\n')[0]})`); console.log(`state    ${where.padEnd(30)} couldn't open it`); await ctx.close(); return; }
-      await frames(page);
+      // A state can bring a font the page hadn't used yet (the notes drawer's handwriting): measured once it has
+      // arrived, so nothing moves between the shots.
+      await page.evaluate(() => document.fonts.ready); await frames(page);
       const runs = await contrast(page, st.root);
       const low = runs.filter(r => r.worst < MIN_RATIO).sort((a, b) => a.worst - b.worst);
       const worst = runs.reduce((m, r) => (r.worst < m.worst ? r : m), { worst: Infinity });
