@@ -184,10 +184,16 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
   .hud .chip{padding-inline:11px}
 }
 @media (min-width:980px) and (min-height:552px){
+  /* The laptop's ends 40px short of its right edge, so its shadow stays off the count badge on the corner
+     (the digits fell to 4.41 under it at 980 to 1000px). */
+  .hs[data-id=feed] .tag{left:auto;right:40px;transform:translate(0,6px)}
+  .hs[data-id=feed]:hover .tag,.hs[data-id=feed]:focus-visible .tag{transform:translate(0,-4px)}
   .hs[data-id=opps] .tag{bottom:auto;top:100%}
   .hs[data-id=sched] .tag{bottom:12px}
   .hs[data-id=books] .tag{top:64px}
 }
+/* Its ::before covers the 2px white ring too, so every pixel of the badge opens the Feed. */
+.hs .badge::before{content:"";position:absolute;inset:-2px;border-radius:inherit}
 .hs .badge{position:absolute;right:-6px;top:-6px;min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:var(--rosy-brown);color:var(--dark-green);font:600 13px/24px var(--font-display);text-align:center;box-shadow:0 0 0 2px rgba(252,251,243,.85),0 2px 6px rgba(6,30,24,.3);animation:hop 1.6s ease-in-out infinite}
 @keyframes breathe{0%,100%{opacity:.25}50%{opacity:.75}}
 @keyframes hop{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
@@ -255,7 +261,7 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 @media (hover:none),(max-width:979px){
   .hs .tag{font-size:10px;padding:.4em .6em}
   .hs.tv .tag{left:auto;right:2px;bottom:calc(100% - 4px);transform:none}
-  .hs[data-id=lang] .tag{left:2px;transform:none}
+  .hs[data-id=lang] .tag{left:1px;transform:none}
   .hs.tv .bmark{top:7px;left:-8%;width:14px}
 }
 /* Wider touch screens and windows from 721px (a tablet, a phone held sideways): the workout's tag sits inside
@@ -263,7 +269,7 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
    the monitor above them; the TV's a little lower on its top edge, clear of the board's foot above it. */
 @media (hover:none) and (min-width:721px),(min-width:721px) and (max-width:979px){
   .hs[data-id=workout] .tag{top:4px;bottom:auto;transform:translate(-50%,0)}
-  .hs[data-id=feed] .tag{top:20px;bottom:auto;transform:translate(-50%,0)} /* under the count badge (24px, 6px above the box) */
+  .hs[data-id=feed] .tag{left:50%;right:auto;top:20px;bottom:auto;transform:translate(-50%,0)} /* under the count badge (24px, 6px above the box) */
   .hs.tv .tag{bottom:calc(100% - 8px)}
 }
 /* A phone-sized painting (the painting above the HUD and Wila's card, so nothing here can lie over them).
@@ -703,14 +709,16 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
   .backdrop[data-view=feed][data-phase=night] ~ #feed .badges li:not(.got){background:rgba(10,51,35,.16)}
   .backdrop[data-view=feed][data-phase=night] ~ #feed .badges li.got{background:rgba(79,104,52,.42)}
 }
-@media (max-width:1365px){
-  /* The News desk up to 1365px wide: the Product Feed's deeper boost, at night too ("Today's top 3" sat on
-     the lamp-lit wall at night at 1200 to 1365; under 1200 the glance tiles sit under the stories and scroll
-     over the bright TV corner), and its glance tiles a faint shade at the top behind their rosy headings.
-     At 1440 they sit beside the stories and keep 4.5:1 without either, so News there is unchanged. */
+/* The News desk under 1440px wide: the Product Feed's deeper boost, at night too ("Today's top 3" sat on the
+   lamp-lit wall at night up to 1439px: 4.48 at 1366x768; under 1200 the glance tiles sit under the stories and
+   scroll over the bright TV corner), and its glance tiles a faint shade at the top behind their rosy
+   headings. At 1440 they sit beside the stories and keep 4.5:1 without either, so News there is unchanged. */
+@media (max-width:1439px){
   .backdrop[data-view=news]{--veil-boost:rgba(16,86,102,.5)}
   .backdrop[data-view=news][data-phase=night] .veil{background:linear-gradient(180deg,rgba(10,51,35,.28),rgba(10,51,35,0) 55%),linear-gradient(var(--veil-boost),var(--veil-boost)),var(--room-veil)}
   #news .nside .card{background-image:linear-gradient(rgba(10,51,35,.18),rgba(10,51,35,0) 64px)}
+}
+@media (max-width:1365px){
   .backdrop[data-view=feed][data-phase=night] .veil{background:linear-gradient(180deg,rgba(10,51,35,.28),rgba(10,51,35,0) 55%),linear-gradient(var(--veil-boost),var(--veil-boost)),var(--room-veil)}
 }
 @media (max-width:1199px){
@@ -740,7 +748,7 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
   html:has(#feed:not([hidden])),html:has(#news:not([hidden])){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))}
   .fwrap{grid-template-columns:minmax(0,1fr);gap:16px;padding:14px 12px calc(104px + env(safe-area-inset-bottom))}
   .rail{position:fixed;top:auto;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:30;flex-direction:row;justify-content:space-around;padding:6px 8px;background:var(--glass-deep)}
-  .rail .rb{flex:0 1 52px;min-width:44px}
+  .rail .rb{flex:0 1 52px;min-width:44px;height:auto;aspect-ratio:1}
   .capsule{gap:12px;padding:12px}
   .mentor{border-radius:var(--radius-md);padding:10px 14px}
   /* On a phone the ring and XP sit straight on the capsule glass (an inner pill would lighten it under 4.5:1 at golden hour). */

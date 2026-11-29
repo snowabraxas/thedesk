@@ -11,7 +11,7 @@
 // the map's accessible name lists every theme.
 
 const DIRECTIONS = 24;
-const STEPS = [0, 6, 14, 24, 36];
+const STEPS = [0, 6, 14, 24, 36, 50];
 /** At most this many labels on a map this wide. */
 export const maxLabels = (W) => (W < 300 ? 7 : 9);
 
@@ -103,11 +103,13 @@ export function placeLabels(labels, circles, W, H, { gap = 3, pad = 2 } = {}) {
  */
 export function layoutLabels(items, circles, W, H, { measure, h, oy, gap = 3, pad = 2 }) {
   const maxW = Math.min(W - 2 * pad, Math.max(90, Math.round(0.62 * W)));
+  // Shortened a whole character at a time (an emoji or an accented letter is never split).
   const fit = (name, width) => {
     if (measure(name) <= width) return name;
-    let n = name;
-    while (n.length > 1 && measure(`${n.trimEnd()}…`) > width) n = n.slice(0, -1);
-    return `${n.trimEnd()}…`;
+    const chars = graphemes(name);
+    let n = chars.length;
+    while (n > 1 && measure(`${chars.slice(0, n).join('').trimEnd()}…`) > width) n--;
+    return `${chars.slice(0, n).join('').trimEnd()}…`;
   };
   // Each label's tries, from the full name and count to a short name alone.
   const variants = (it) => {
@@ -117,6 +119,10 @@ export function layoutLabels(items, circles, W, H, { measure, h, oy, gap = 3, pa
     out.push({ name: fit(it.name, maxW), count: '' });
     out.push({ name: fit(it.name, maxW * 0.7), count: '' });
     out.push({ name: fit(it.name, maxW * 0.5), count: '' });
+    // Last, a short word or two at a small fixed width, the same on every map (so a wide map never labels
+    // fewer themes than a narrow one).
+    out.push({ name: fit(it.name, Math.min(maxW * 0.5, SHORTEST)), count: '' });
+    out.push({ name: fit(it.name, Math.min(maxW * 0.5, SHORTEST * 0.7)), count: '' });
     return out.filter((v, i, all) => i === 0 || v.name !== all[i - 1].name || v.count !== all[i - 1].count);
   };
   const order = items.map((it, i) => ({ it, i })).sort((a, b) => a.it.rank - b.it.rank || a.i - b.i);
@@ -142,6 +148,52 @@ export function layoutLabels(items, circles, W, H, { measure, h, oy, gap = 3, pa
     else shown = shown.filter((s) => s !== worst.s);
   }
   return items.map(() => null);
+}
+
+/** The narrowest a label gets before it gives way, in px. */
+const SHORTEST = 56;
+
+/** A text's characters as a reader sees them (grapheme clusters; code points where Intl.Segmenter is missing). */
+export function graphemes(text) {
+  const s = String(text);
+  if (typeof Intl !== 'undefined' && Intl.Segmenter) return [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s)].map((g) => g.segment);
+  return Array.from(s);
+}
+
+/**
+ * n points round an ellipse, the same distance apart along it (equal angles bunch up at its narrow ends),
+ * the first at the top, going clockwise.
+ * @returns {{ x: number, y: number }[]}
+ */
+export function ellipsePoints(n, cx, cy, rx, ry) {
+  const STEPS = 720;
+  const at = (k) => { const a = -Math.PI / 2 + (k * 2 * Math.PI) / STEPS; return { x: cx + rx * Math.cos(a), y: cy + ry * Math.sin(a) }; };
+  const len = [0];
+  for (let k = 1; k <= STEPS; k++) { const a = at(k - 1), b = at(k); len.push(len[k - 1] + Math.hypot(b.x - a.x, b.y - a.y)); }
+  const total = len[STEPS];
+  const out = [];
+  let k = 0;
+  for (let i = 0; i < n; i++) {
+    const want = (i * total) / n;
+    while (k < STEPS && len[k + 1] < want) k++;
+    const a = at(k), b = at(k + 1), f = len[k + 1] > len[k] ? (want - len[k]) / (len[k + 1] - len[k]) : 0;
+    out.push({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f });
+  }
+  return out;
+}
+
+/**
+ * The largest radius each node can have without touching its nearest neighbour: half the distance between
+ * their centres, less a pixel, and never under 3px.
+ * @param {{ x: number, y: number, r: number }[]} nodes
+ * @returns {number[]}
+ */
+export function roomFor(nodes) {
+  return nodes.map((a, i) => {
+    let near = Infinity;
+    nodes.forEach((b, j) => { if (j !== i) near = Math.min(near, Math.hypot(a.x - b.x, a.y - b.y)); });
+    return Math.max(3, Math.min(a.r, near / 2 - 1));
+  });
 }
 
 /** How far apart two angles are, in radians (0 to pi). */

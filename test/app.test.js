@@ -506,9 +506,12 @@ describe('N6: polish at 390 px and contrast', () => {
     assert.equal(rulesFor(top, '.backdrop[data-view=feed][data-phase=night] .veil').length, 0, 'not at every width');
     assert.match(rulesFor(mediaBlock(css(), '(max-width:1365px)'), '.backdrop[data-view=feed][data-phase=night] .veil').join(';'), /var\(--veil-boost\)/);
     assert.match(rulesFor(mediaBlock(css(), '(min-width:1700px)'), '.backdrop[data-view=feed][data-phase=night] ~ #feed .glass').join(';'), /--glass-tint:rgba\(16,86,102,\.62\)/);
-    // News: the same boost and night veil up to 1365px ("Today's top 3" on the lamp-lit wall at 1200 to 1365),
-    // and its glance tiles a top shade; nothing of it at 1440, where News stays as Snow liked it.
-    const narrow = mediaBlock(css(), '(max-width:1365px)');
+    // News: the same boost and night veil under 1440px ("Today's top 3" on the lamp-lit wall at night: 4.48 at
+    // 1366x768), and its glance tiles a top shade; nothing of it at 1440, where News stays as Snow liked it.
+    const narrow = mediaBlock(css(), '(max-width:1439px)');
+    const reach = (q) => Number((q.match(/max-width:(\d+)px/) || [])[1]);
+    assert.ok(reach('(max-width:1439px)') >= 1366, 'covers 1366x768 at night');
+    assert.ok(reach('(max-width:1439px)') < 1440, 'never 1440');
     assert.match(rulesFor(narrow, '.backdrop[data-view=news][data-phase=night] .veil').join(';'), /var\(--veil-boost\)/);
     assert.match(rulesFor(narrow, '.backdrop[data-view=news]').join(';'), /--veil-boost:rgba\(16,86,102,\.5\)/);
     assert.match(rulesFor(narrow, '#news .nside .card').join(';'), /background-image:linear-gradient/);
@@ -520,7 +523,10 @@ describe('N6: polish at 390 px and contrast', () => {
     assert.match(js, /mapSvg\.innerHTML = g \+ '<g class="labels"><\/g>';\s*drawLabels\(T, nodes, \{ x: cx, y: cy, r: 24 \}, W, H\);/);
     // Which labels, what they say and where come from map-lib.js (test/map-lib.test.js), against every node
     // and the "you" ring; then what was drawn is checked and anything touching is left out.
-    assert.match(js, /import \{ layoutLabels, maxLabels \} from '\.\/map-lib\.js';/);
+    assert.match(js, /import \{ ellipsePoints, layoutLabels, maxLabels, roomFor \} from '\.\/map-lib\.js';/);
+    // Round 5: nodes spaced along the ellipse, none touching its neighbour, each named on hover.
+    assert.match(js, /const room = roomFor\(/);
+    assert.match(js, /<title>\$\{esc\(tip\)\}<\/title>/);
     assert.match(js, /const circles = \[\.\.\.nodes, you\];/, 'labels keep off the nodes too');
     assert.match(js, /layoutLabels\(items, circles, W, H, \{ measure, h: bb\.height, oy: bb\.y \}\)/);
     assert.match(js, /worst\.t\.remove\(\)/);

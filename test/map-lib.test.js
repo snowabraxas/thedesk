@@ -71,7 +71,7 @@ describe('theme map labels (placeLabels)', () => {
 });
 
 // Round 4: which themes get a label, and what it says, when there are many themes or long names.
-import { layoutLabels, maxLabels } from '../app/map-lib.js';
+import { ellipsePoints, graphemes, layoutLabels, maxLabels, roomFor } from '../app/map-lib.js';
 
 const LONG = 'Responsible AI governance in large orgs!'; // 40 characters, the feed's longest name
 const measure = (text) => text.length * (/^ \d+\/\d+$/.test(text) ? 6.3 : 5.9);
@@ -79,10 +79,11 @@ function many(n, W, H, name = (i) => `${NAMES[i % NAMES.length]}${i >= NAMES.len
   const cx = W / 2, cy = H / 2, rx = Math.max(40, W / 2 - 54), ry = Math.max(40, H / 2 - 46);
   const per = (Math.PI * (3 * (rx + ry) - Math.sqrt((3 * rx + ry) * (rx + 3 * ry)))) / n;
   const cap = Math.max(4, per / 2 - 1.5);
-  const nodes = Array.from({ length: n }, (_, i) => {
-    const a = -Math.PI / 2 + (i * 2 * Math.PI) / n;
-    return { x: cx + rx * Math.cos(a), y: cy + ry * Math.sin(a), r: Math.min(9 + ((i * 7) % 17), cap) };
-  });
+  // As drawMap does: the nodes the same distance apart along the ellipse.
+  const placed = ellipsePoints(n, cx, cy, rx, ry).map((pt, i) => ({ ...pt, r: Math.min(9 + ((i * 7) % 17), cap) }));
+  // As drawMap does: each node no bigger than half the way to its nearest neighbour.
+  const room = roomFor(placed);
+  const nodes = placed.map((nd, i) => ({ ...nd, r: room[i] }));
   const items = nodes.map((node, i) => ({ name: name(i), count: i % 3 ? `${(i % 4) + 1}/${(i % 4) + 2}` : '', node, rank: i }));
   return { items, circles: [...nodes, { x: cx, y: cy, r: 24 }] };
 }
@@ -107,8 +108,8 @@ describe('theme map labels for many themes and long names (layoutLabels)', () =>
         const { bad, shown } = check(items, out, circles, W, H);
         assert.deepEqual(bad, []);
         assert.ok(shown <= maxLabels(W));
-        // Up to 9 themes every label it wants fits; with more, at least the five most read.
-        assert.ok(shown >= Math.min(n <= 9 ? n : 5, maxLabels(W)), `${shown} labels`);
+        // Every label it wants fits: one per theme, up to 9 (7 under 300px), the most read.
+        assert.equal(shown, Math.min(n, maxLabels(W)), `${shown} labels`);
         // Never a label for a less-read theme while a more-read one has none.
         const labelled = out.map((p, i) => (p ? i : -1)).filter((i) => i >= 0);
         assert.ok(labelled.every((i) => i < shown + labelled.length), 'ranked');
@@ -119,8 +120,50 @@ describe('theme map labels for many themes and long names (layoutLabels)', () =>
       const out = layoutLabels(items, circles, W, H, { measure, h: 15, oy: -11 });
       const { bad, shown } = check(items, out, circles, W, H);
       assert.deepEqual(bad, []);
-      assert.ok(shown >= 3, `${shown} labels`);
+      assert.equal(shown, Math.min(8, maxLabels(W)), `${shown} labels`);
       for (const p of out) if (p && p.name !== LONG) assert.ok(p.name.endsWith('…'));
     });
+    test(`12 themes with the feed's longest names on a ${W} x ${H} map: every label it wants, none touching`, () => {
+      const { items, circles } = many(12, W, H, () => LONG);
+      const out = layoutLabels(items, circles, W, H, { measure, h: 15, oy: -11 });
+      const { bad, shown } = check(items, out, circles, W, H);
+      assert.deepEqual(bad, []);
+      assert.equal(shown, maxLabels(W), `${shown} labels`);
+    });
+    test(`nodes on a ${W} x ${H} map never overlap, up to 50 themes`, () => {
+      for (const n of [9, 12, 20, 50]) {
+        const { items } = many(n, W, H);
+        const nodes = items.map((it) => it.node);
+        nodes.forEach((a, i) => nodes.forEach((b, j) => { if (j > i) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= a.r + b.r + 1.99, `${n} themes: nodes ${i} and ${j} overlap`); }));
+      }
+    });
   }
+});
+
+describe('shortening a name never splits a character', () => {
+  test('emoji, flags and accented letters stay whole before the ellipsis', () => {
+    // Written as escapes (the code itself holds no raw invisible characters): a woman technologist with a
+    // skin tone (four code points joined by U+200D), a flag (two), test tubes, accented letters.
+    const tech = '\u{1F469}\u{1F3FD}\u200D\u{1F4BB}', flag = '\u{1F1E8}\u{1F1E6}', tube = '\u{1F9EA}';
+    const name = `\u00C9vals ${tube}${tube} for ${flag} teams ${tech} and more words here`;
+    assert.equal(graphemes(`${tech}${flag}\u00E9`).length, 3);
+    const W = 222, H = 330;
+    const node = { x: 111, y: 60, r: 10 };
+    for (const width of [40, 60, 80, 100]) {
+      const out = layoutLabels([{ name, count: '', node, rank: 0 }], [node, { x: 111, y: 165, r: 24 }], W, H, { measure: (t) => graphemes(t).length * 7, h: 15, oy: -11 });
+      const shown = out[0] && out[0].name;
+      if (!shown) continue;
+      assert.ok(!/[\uD800-\uDBFF]$/.test(shown.replace(/…$/, '')), `no lone high surrogate: ${JSON.stringify(shown)}`);
+      assert.ok(name.startsWith(shown.replace(/…$/, '').trimEnd()), 'a prefix of the whole name');
+    }
+  });
+});
+
+describe('nodes round the map (ellipsePoints)', () => {
+  test('the same distance apart along the ellipse, the first at the top', () => {
+    const pts = ellipsePoints(12, 111, 165, 57, 119);
+    assert.ok(Math.abs(pts[0].x - 111) < 0.01 && Math.abs(pts[0].y - 46) < 0.01);
+    const gaps = pts.map((p, i) => { const q = pts[(i + 1) % pts.length]; return Math.hypot(q.x - p.x, q.y - p.y); });
+    assert.ok(Math.max(...gaps) - Math.min(...gaps) < 4, `gaps ${Math.min(...gaps).toFixed(1)} to ${Math.max(...gaps).toFixed(1)}`);
+  });
 });

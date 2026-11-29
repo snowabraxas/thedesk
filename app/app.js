@@ -8,7 +8,7 @@ import {
 } from './lib.js';
 import { createNewsPage } from './news.js';
 import { createRefresher, readSignals, tvLook } from './tv-lib.js';
-import { layoutLabels, maxLabels } from './map-lib.js';
+import { ellipsePoints, layoutLabels, maxLabels, roomFor } from './map-lib.js';
 
 /* ================= constants ================= */
 const FEED_URL = '/api/feed';
@@ -219,6 +219,8 @@ function renderScene() {
   $('#backdrop').dataset.phase = p;
   const now = new Date();
   $('#when').textContent = now.toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' }) + ' · ' + PHASE_LABEL[p] + (preview ? ' (preview)' : ' in Toronto');
+  // Laid over the painting the date can end in an ellipsis: the whole of it on hover.
+  $('#when').title = $('#when').textContent;
   const m = moon(now);
   $('#moonChip').innerHTML = `<svg width="16" height="16" viewBox="0 0 100 100" aria-hidden="true"><circle class="moon-lit" cx="50" cy="50" r="40"/><path class="moon-dark" d="${moonPath(m.age)}"/></svg>${esc(m.name)}`;
   $('#phaseName').textContent = preview ? PHASE_LABEL[preview] : 'auto';
@@ -381,7 +383,8 @@ function drawMap() {
   if (!ready) return;
   const W = mapSvg.clientWidth, H = mapSvg.clientHeight; if (!W || !H) return;
   const T = themeScores(); const cx = W / 2, cy = H / 2, rx = Math.max(40, W / 2 - 54), ry = Math.max(40, H / 2 - 46);
-  const pos = {}; T.forEach((t, i) => { const ang = -Math.PI / 2 + i * 2 * Math.PI / T.length; pos[t.id] = [cx + rx * Math.cos(ang), cy + ry * Math.sin(ang)]; });
+  // The nodes the same distance apart round the ellipse (equal angles bunched them at its narrow ends).
+  const pos = {}; ellipsePoints(T.length, cx, cy, rx, ry).forEach((pt, i) => { pos[T[i].id] = [pt.x, pt.y]; });
   const links = {};
   feed.articles.filter(a => own(S.read, a.id) && Array.isArray(a.themes) && a.themes.length > 1).forEach(a => {
     for (let i = 0; i < a.themes.length; i++) for (let j = i + 1; j < a.themes.length; j++) { const k = [a.themes[i], a.themes[j]].sort().join('|'); links[k] = (links[k] || 0) + 1; }
@@ -391,15 +394,16 @@ function drawMap() {
   T.forEach(t => { const [x, y] = pos[t.id]; g += `<line class="spoke ${t.score > 0 ? 'lit' : ''}" x1="${f1(cx)}" y1="${f1(cy)}" x2="${f1(x)}" y2="${f1(y)}"/>`; });
   Object.entries(links).forEach(([k, n]) => { const [a, b] = k.split('|'); if (pos[a] && pos[b]) g += `<line class="link" x1="${f1(pos[a][0])}" y1="${f1(pos[a][1])}" x2="${f1(pos[b][0])}" y2="${f1(pos[b][1])}" stroke-width="${1 + n}"/>`; });
   g += `<circle class="you-ring" cx="${f1(cx)}" cy="${f1(cy)}" r="24"/><circle class="you" cx="${f1(cx)}" cy="${f1(cy)}" r="16"/><text class="you-label" x="${f1(cx)}" y="${f1(cy + 4)}" text-anchor="middle">you</text>`;
-  // Crowded maps (the feed allows 50 themes) get smaller nodes, so neighbours don't overlap.
-  const per = Math.PI * (3 * (rx + ry) - Math.sqrt((3 * rx + ry) * (rx + 3 * ry))) / Math.max(1, T.length);
-  const rCap = Math.max(4, per / 2 - 1.5);
+  // Each node at most half the way to its nearest neighbour, less a pixel, so on a crowded map (the feed
+  // allows 50 themes) no two touch. Each has its theme's whole name and count on hover (unlabelled ones too).
+  const room = roomFor(T.map(t => ({ x: pos[t.id][0], y: pos[t.id][1], r: 9 + Math.min(16, t.score * 4) })));
   const nodes = [];
   T.forEach((t, i) => {
-    const [x, y] = pos[t.id]; const r = Math.min(9 + Math.min(16, t.score * 4), rCap); const full = t.total ? t.reads / t.total : 0;
+    const [x, y] = pos[t.id]; const r = room[i]; const full = t.total ? t.reads / t.total : 0;
     nodes.push({ x, y, r });
+    const tip = `${String(t.name ?? '')}: ${t.reads} of ${t.total} read`;
     const fill = full > 0 ? `<rect class="node-fill" clip-path="url(#tm${i})" x="${f1(x - r)}" y="${f1(y + r - 2 * r * full)}" width="${f1(2 * r)}" height="${f1(2 * r * full)}"/>` : '';
-    g += `<g class="node ${t.score > 0 ? 'touched' : ''}"><clipPath id="tm${i}"><circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}"/></clipPath>
+    g += `<g class="node ${t.score > 0 ? 'touched' : ''}"><title>${esc(tip)}</title><clipPath id="tm${i}"><circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}"/></clipPath>
       <circle class="node-bg" cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}"/>${fill}<circle class="node-ring" cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}"/></g>`;
   });
   // The labels come last, so no node is drawn over a label.
@@ -566,6 +570,9 @@ function openDrawer(id) {
   setBehindDrawer(true);
   renderNotes();
   $('#noteText').focus({ preventScroll: true });
+  // Snow's notes are in her handwriting font, which may still be loading the first time: once it is, the note
+  // box keeps its place in view (the layout grows a little when the font arrives).
+  document.fonts?.load(getComputedStyle($('#noteText')).font).then(() => { if (!$('#drawer').hidden) document.activeElement?.scrollIntoView?.({ block: 'nearest' }); }, () => {});
 }
 function closeDrawer() {
   $('#drawer').hidden = true; $('#scrim').hidden = true; setBehindDrawer(false); renderFeed();
