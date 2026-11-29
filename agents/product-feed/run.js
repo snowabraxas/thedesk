@@ -6,23 +6,28 @@
 //   2. log the start to logs/agent-runs.log (shared by every desk) and logs/product-feed.log (details)
 //   3. keep the OpenClaw workspace's AGENTS.md in step with the repo's
 //   4. gather the candidates (gather.js); with nothing new, stop here and keep the last edition
-//   5. ask the agent to write the edition: Claude first, then the local backup model when
-//      Claude's run isn't good (an outage, the monthly cap, a bad file)
-//   6. check what it wrote (the same check The Desk makes); when neither run is good, put
+//   5. ask the OpenClaw agent (Claude) to read the candidates and write the edition
+//   6. when that run isn't good (an outage, the monthly cap, a bad file), write the edition here
+//      instead (backup-writer.js): a local Ollama model summarises each candidate's excerpt over
+//      Ollama's own HTTP API, with no tools and no web, and this runner builds, checks and writes
+//      the edition, marked "Written by the backup model today" in its note
+//   7. check what was written (the same check The Desk makes); when neither is good, put
 //      feed.json back the way it was so The Desk keeps yesterday's edition
-//   7. log the end, with how long it took, and print that one line (OpenClaw keeps it as the summary)
+//   8. log the end, with how long it took, and print that one line (OpenClaw keeps it as the summary)
 //
 // Settings come from the environment, each with a default:
 //   PRODUCT_FEED_MODEL           anthropic/claude-sonnet-5-5
-//   PRODUCT_FEED_BACKUP_MODEL    ollama/qwen2.5-coder-64k:latest
+//   PRODUCT_FEED_BACKUP_MODEL    ollama/qwen2.5-coder-64k:latest (must be ollama/<name>; the name goes to Ollama)
 //   PRODUCT_FEED_TIMEOUT         seconds for Claude's run, 1500
-//   PRODUCT_FEED_BACKUP_TIMEOUT  seconds for the backup's run, 1200
+//   PRODUCT_FEED_BACKUP_TIMEOUT  seconds per Ollama call in the backup, 120
+//   OLLAMA_URL                   http://127.0.0.1:11434
 //   OPENCLAW_BIN                 ~/.openclaw/bin/openclaw when it exists, else openclaw on PATH
 //   OPENCLAW_WORKSPACE           ~/.openclaw/workspace-product-feed
 //   DESK_HOME                    ~/agent-house
 // Exit codes: 0 ok (or nothing new), 1 the run failed, 2 something to set up first, 3 a run is already going.
-// --dry-run logs every step and prints the exact openclaw commands without running them (no lock,
-// no snapshot, the brief isn't copied); it still gathers.
+// --dry-run logs every step, prints the exact openclaw command for Claude and what the backup would
+// do, and runs neither (no lock, no snapshot, the brief isn't copied); it still gathers.
+// --backup-only skips Claude and writes the edition here with the local model.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -34,23 +39,34 @@ import { checkFeedFile } from '../../server/feed-schema.js';
 import { localTimestamp, rotateLog } from '../../server/log-file.js';
 import { torontoDate } from '../../server/news.js';
 import { isCalendarDate, plain, show } from '../../server/schema-common.js';
+import { BACKUP_NOTE, DEFAULT_OLLAMA_URL, writeBackupEdition } from './backup-writer.js';
 import { cutText } from './feed-parser.js';
 import { gather, workDir } from './gather.js';
 import { SourcesError } from './sources-yaml.js';
 
+export { BACKUP_NOTE };
 export const DEFAULTS = {
   model: 'anthropic/claude-sonnet-5-5',
   backupModel: 'ollama/qwen2.5-coder-64k:latest',
   timeout: 1500,
-  backupTimeout: 1200,
+  backupTimeout: 120,
+  ollamaUrl: DEFAULT_OLLAMA_URL,
   bin: '~/.openclaw/bin/openclaw',
   workspace: '~/.openclaw/workspace-product-feed',
 };
+/** Snow's themes (AGENTS.md), by name: the backup writer's top picks come from these first. */
+export const FAVOURED_THEMES = ['Evals', 'Agents', 'The AI PM role', 'How teams operate', 'AI adoption', 'Growth'];
 export const LOCK_MAX_AGE_MS = 3 * 60 * 60 * 1000;
-export const BACKUP_NOTE = 'Written by the backup model today';
 const MAX_NOTE = 300; // the schema's limit
 const OUTPUT_SHOWN = 2000;
-const USAGE = 'Usage: npm run feed:run -- [--dry-run] [--backup-only] [--date YYYY-MM-DD]';
+const USAGE_LINE = 'Usage: npm run feed:run -- [--dry-run] [--backup-only] [--date YYYY-MM-DD]';
+const USAGE = `${USAGE_LINE}
+  Gathers the candidates, asks the OpenClaw agent (Claude) to write the edition, and when that run
+  isn't good writes it here from the feed excerpts with the local Ollama model ("Written by the
+  backup model today"). Checks the result against the contract; restores feed.json when neither is good.
+  --dry-run       gather, print the openclaw command and what the backup would do, run neither
+  --backup-only   skip Claude: write the edition here with the local Ollama model
+  --date          the edition's day (default: today in Toronto)`;
 
 export function parseArgs(argv) {
   const opts = { dryRun: false, backupOnly: false, date: null };
@@ -75,14 +91,21 @@ function seconds(env, name, fallback) {
   return Number(raw);
 }
 
-/** The settings, from the environment with the defaults above. */
+/** The settings, from the environment with the defaults above. Throws with a clear message when one can't work. */
 export function settingsFrom(env, home = os.homedir()) {
   const defaultBin = expandHome(DEFAULTS.bin, home);
+  const backupModel = (env.PRODUCT_FEED_BACKUP_MODEL ?? '').trim() || DEFAULTS.backupModel;
+  if (!/^ollama\/\S+$/.test(backupModel)) {
+    throw new Error(`PRODUCT_FEED_BACKUP_MODEL must name an Ollama model as ollama/<name>, like ${DEFAULTS.backupModel} (got ${show(backupModel)}): the backup writes through Ollama's own API, not OpenClaw`);
+  }
+  const ollamaUrl = ((env.OLLAMA_URL ?? '').trim() || DEFAULTS.ollamaUrl).replace(/\/+$/, '');
+  if (!/^https?:\/\/[^\s/]+$/.test(ollamaUrl)) throw new Error(`OLLAMA_URL must be an address like ${DEFAULTS.ollamaUrl} (got ${show(ollamaUrl)})`);
   return {
     model: (env.PRODUCT_FEED_MODEL ?? '').trim() || DEFAULTS.model,
-    backupModel: (env.PRODUCT_FEED_BACKUP_MODEL ?? '').trim() || DEFAULTS.backupModel,
+    backupModel,
     timeout: seconds(env, 'PRODUCT_FEED_TIMEOUT', DEFAULTS.timeout),
     backupTimeout: seconds(env, 'PRODUCT_FEED_BACKUP_TIMEOUT', DEFAULTS.backupTimeout),
+    ollamaUrl,
     bin: (env.OPENCLAW_BIN ?? '').trim() ? expandHome(env.OPENCLAW_BIN.trim(), home) : fs.existsSync(defaultBin) ? defaultBin : 'openclaw',
     workspace: expandHome((env.OPENCLAW_WORKSPACE ?? '').trim() || DEFAULTS.workspace, home),
   };
@@ -142,7 +165,7 @@ const sameBytes = (a, b) => (a === null || b === null ? a === b : a.equals(b));
  * @param {object} [options.env]
  * @param {string[]} [options.args] the command line options
  * @param {string} [options.home] for ~ in the settings
- * @param {typeof fetch} [options.fetchImpl] passed to gather
+ * @param {typeof fetch} [options.fetchImpl] passed to gather (the feeds) and to the backup writer (Ollama)
  * @param {(pid: number) => boolean} [options.isPidAlive]
  * @param {(text: string) => void} [options.stdout]
  * @param {(text: string) => void} [options.stderr]
@@ -167,7 +190,7 @@ export async function run({
     return 0;
   }
   if (opts.error) {
-    stderr(`product-feed: ${opts.error}\n${USAGE}\n`);
+    stderr(`product-feed: ${opts.error}\n${USAGE_LINE}\n`);
     return 2;
   }
   let settings;
@@ -261,7 +284,7 @@ export async function run({
   async function steps() {
     // b. The start, in both logs.
     both(`started${opts.dryRun ? ' (dry run)' : ''}${opts.backupOnly ? ' (backup only)' : ''}`);
-    log(`edition ${date}; desk folder ${dir}; models ${settings.model} then ${settings.backupModel}; openclaw ${settings.bin}`);
+    log(`edition ${date}; desk folder ${dir}; models ${settings.model} then ${settings.backupModel} (Ollama at ${settings.ollamaUrl}); openclaw ${settings.bin}`);
 
     // c. The brief in the OpenClaw workspace follows the repo's.
     const repoBrief = path.join(repoRoot, 'agents', 'product-feed', 'AGENTS.md');
@@ -311,13 +334,13 @@ export async function run({
     const snapshot = opts.dryRun ? null : readBytes(feedFile);
     if (!opts.dryRun) log(`feed.json before the run: ${snapshot ? `${snapshot.length} bytes` : 'absent'}`);
 
-    // f. The messages that start the agent.
-    const fill = (name) =>
-      fs.readFileSync(path.join(repoRoot, 'agents', 'product-feed', name), 'utf8').replaceAll('{{date}}', date).replaceAll('{{deskDir}}', dir).replaceAll('{{liveDir}}', repoRoot);
-    const messages = { claude: path.join(work, 'task-main.md'), backup: path.join(work, 'task-backup.md') };
-    await writeFileAtomic(messages.claude, fill('task.md'));
-    await writeFileAtomic(messages.backup, fill('task-backup.md'));
-    log(`wrote ${messages.claude} and ${messages.backup} for ${date}`);
+    // f. The message that starts the agent (Claude only; the backup needs none).
+    const taskFile = path.join(work, 'task-main.md');
+    if (!opts.backupOnly) {
+      const task = fs.readFileSync(path.join(repoRoot, 'agents', 'product-feed', 'task.md'), 'utf8').replaceAll('{{date}}', date).replaceAll('{{deskDir}}', dir).replaceAll('{{liveDir}}', repoRoot);
+      await writeFileAtomic(taskFile, task);
+      log(`wrote ${taskFile} for ${date}`);
+    }
 
     // The run is good when the agent exited 0 and left a valid edition dated today, with its copy.
     async function checkEdition(which) {
@@ -346,14 +369,14 @@ export async function run({
       return { ok: true, articles: feed.articles.length };
     }
 
-    // g, h. The agent, Claude first and the backup model when that wasn't good.
+    // g. The OpenClaw agent, with Claude: it reads the candidates and writes the edition.
     const reasons = [];
-    async function agentRun(which) {
-      const main = which === 'claude';
-      const timeout = main ? settings.timeout : settings.backupTimeout;
+    async function claudeRun() {
+      const which = 'claude';
+      const timeout = settings.timeout;
       const argv = [
-        'agent', '--agent', 'product-feed', '--model', main ? settings.model : settings.backupModel,
-        '--message-file', messages[which], '--session-key', `agent:product-feed:edition-${date}-${main ? 'main' : 'backup'}`,
+        'agent', '--agent', 'product-feed', '--model', settings.model,
+        '--message-file', taskFile, '--session-key', `agent:product-feed:edition-${date}-main`,
         '--timeout', String(timeout), '--json',
       ];
       const command = [settings.bin, ...argv].map(shellQuote).join(' ');
@@ -365,7 +388,7 @@ export async function run({
       const t0 = now();
       const r = exec(settings.bin, argv, { cwd: repoRoot, timeoutMs: (timeout + 60) * 1000, env });
       const took = formatDuration(now() - t0);
-      fs.writeFileSync(path.join(work, main ? 'last-main.json' : 'last-backup.json'), String(r.stdout ?? ''));
+      fs.writeFileSync(path.join(work, 'last-main.json'), String(r.stdout ?? ''));
       let exitText;
       if (r.status === 0) exitText = 'exit 0';
       else if (typeof r.status === 'number') exitText = `exit ${r.status}`;
@@ -393,9 +416,45 @@ export async function run({
       return { which, articles: check.articles };
     }
 
+    // h. The backup, in this process: the local model summarises the excerpts, the writer makes the files.
+    async function backupRun() {
+      const withExcerpts = gathered.candidates.filter((c) => c && typeof c.excerpt === 'string' && c.excerpt.trim() !== '').length;
+      const where = `${settings.backupModel} at ${settings.ollamaUrl} from ${withExcerpts} candidates with excerpts`;
+      if (opts.dryRun) {
+        log(`would write the backup edition with ${where}`);
+        return null;
+      }
+      log(`backup: writing the edition here with ${where}`);
+      const r = await writeBackupEdition({
+        deskHome: house,
+        date,
+        candidates: gathered.candidates,
+        themesToFavour: FAVOURED_THEMES,
+        model: settings.backupModel.slice('ollama/'.length),
+        ollamaUrl: settings.ollamaUrl,
+        fetchImpl,
+        log,
+        now,
+        callTimeoutMs: settings.backupTimeout * 1000,
+      });
+      if (!r.ok) {
+        log(`backup: ${r.reason}`);
+        reasons.push(`backup: ${r.reason}`);
+        return false;
+      }
+      const check = await checkEdition('backup');
+      if (!check.ok) {
+        log(`backup: ${check.reason}`);
+        reasons.push(`backup: ${check.reason}`);
+        return false;
+      }
+      log(`backup: wrote a valid ${date} edition with ${check.articles} articles (${r.leftOut} left out, ${r.skipped} skipped)`);
+      return { which: 'backup', articles: check.articles };
+    }
+
     let good = null;
-    if (!opts.backupOnly) good = await agentRun('claude');
-    if (!good) good = await agentRun('backup');
+    if (!opts.backupOnly) good = await claudeRun();
+    if (!good) good = await backupRun();
     if (opts.dryRun) return end(0, `dry run finished in ${elapsed()} (nothing was run)`);
 
     // i. Neither was good: leave The Desk with the edition it had.

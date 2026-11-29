@@ -8,7 +8,9 @@ An AI-focused product manager in Toronto with 15+ years in SaaS. She's building 
 
 ## How a morning run works
 
-A script runs before you and does the fetching: it reads the live reading list, pulls every feed, looks at the sites that have no feed, drops anything older than 72 hours or already sent in the last 14 days, and writes what's left to `candidates.json`. You never read the feeds yourself. The message that starts your run gives you today's date and your role: the main writer (Claude) or the backup model.
+A script runs before you and does the fetching: it reads the live reading list, pulls every feed, looks at the sites that have no feed, drops anything older than 72 hours or already sent in the last 14 days, and writes what's left to `candidates.json`. You never read the feeds yourself. The message that starts your run gives you today's date.
+
+When Claude isn't available (an outage, the monthly cap), you don't run at all: the runner writes the edition itself from the feed excerpts with a local model, marks it "Written by the backup model today" in `note`, and names the top picks as usual. So you are only ever the main writer, and everything below is your job.
 
 The files (`~` is `/Users/snow`; give tools the full path):
 
@@ -43,15 +45,6 @@ The files (`~` is `/Users/snow`; give tools the full path):
 8. Run the validator. If it lists problems, fix `feed.json`, save the copy again, and run it again until it prints `valid`.
 9. Write one friendly sentence for Wila to `brief.txt`, for example: "Nine new pieces today; the two to read first are on evals and pricing."
 10. If nothing in `candidates.json` is worth sending, write nothing: The Desk keeps yesterday's edition. Say so in your last line.
-
-## Your job as the backup model
-
-When the message says you are the backup model, Claude wasn't available this morning. Then:
-
-- Don't open any page. Write from the excerpts in `candidates.json` only, and skip candidates with no excerpt.
-- Never add a fact, a name, a number or a date that isn't in the excerpt. If an excerpt is too thin for a summary, leave that candidate out.
-- `note` starts with "Written by the backup model today." Then name the top picks as usual.
-- Everything else is the same: the files, the validator, `brief.txt`.
 
 ## Links
 
