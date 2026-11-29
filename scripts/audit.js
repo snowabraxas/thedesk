@@ -41,6 +41,7 @@
 // and night), reduced motion, saves answered here (the Desk it looks at never changes). Use a test Desk
 // (scripts/screens-home.js), never port 4321. Exits 1 if any check fails.
 import path from 'node:path';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import zlib from 'node:zlib';
@@ -54,7 +55,7 @@ const list = (name, dflt) => flag(name, dflt).split(',').filter(Boolean);
 const size = s => { const [w, h] = s.split('x').map(Number); return { w, h: h || (w <= 760 ? 844 : 900) }; };
 const base = new URL(argv.find(a => !a.startsWith('--')));
 const VIEWS = list('views', 'room,feed,news');
-const SIZES = list('sizes', '1440x900,1366x768,1300x760,1100x800,1024x768,980x600,900x800,768x1024,844x390,390x844,430x740,390x700,375x667,360x740').map(size);
+const SIZES = list('sizes', '1440x900,1366x768,1300x760,1100x800,1024x768,1000x620,980x600,900x800,768x1024,844x390,390x844,430x740,390x700,375x667,360x740').map(size);
 const PHASES = list('phases', 'morning,golden,night');
 const TAG_SIZES = list('tags', '320x700,360x740,375x667,390x844,430x740,768x1024,820x1180,1024x768,1180x820,844x390,932x430').map(size);
 const STEP = Number(flag('step', '60'));
@@ -80,7 +81,8 @@ const LONG = { at: new Date('2026-09-30T18:00:00-04:00'), xp: 1150 };
 const ART = JSON.parse(readFileSync(new URL('../data/room-art.json', import.meta.url), 'utf8'));
 // A mouse: a desktop window zoomed to 400% (320 CSS px), a narrow window, and the laptop layout.
 const MOUSE_TAG_SIZES = [{ w: 320, h: 568 }, { w: 768, h: 1024 }, { w: 980, h: 600 }, { w: 1024, h: 768 }, { w: 1280, h: 800 }, { w: 1440, h: 900 }];
-// Under the HUD or Wila's card, an object may lose at most this share of its art (the top of the bookcase).
+// Under the HUD, only the bookcase may lose any of its art, at most this share (its top); nothing else may lie
+// under the HUD or Wila's card at all.
 const UNDER_ALLOWED = 10;
 const SCROLLBAR_SIZES = [{ w: 1440, h: 900 }, { w: 1100, h: 800 }, { w: 900, h: 800 }, { w: 768, h: 1024 }, { w: 390, h: 844 }, { w: 320, h: 568 }];
 
@@ -194,16 +196,21 @@ const contextFor = async (browser, { w, h }, touch = isTouch({ w, h })) => {
 // Runs one step with a time limit. If it runs out the step fails, named, and its browser contexts are closed
 // (which ends whatever it was still waiting on); the run goes on with the next step.
 let current = 'starting';
+// Which step a log line or a failure comes from: one from a step that already timed out is dropped (its
+// pages are closing; what it still says would be counted twice).
+const STEP_OF = new AsyncLocalStorage();
 async function limit(label, ms, fn) {
   current = label;
   let timer;
   const before = new Set(OPEN);
+  const step = { label, dead: false };
   const out = await Promise.race([
-    fn().then(() => 'done', e => e),
+    STEP_OF.run(step, fn).then(() => 'done', e => e),
     new Promise(res => { timer = setTimeout(() => res('timeout'), ms); }),
   ]);
   clearTimeout(timer);
   if (out === 'done') return;
+  step.dead = true;
   const why = out === 'timeout' ? `timed out after ${Math.round(ms / 1000)}s` : `failed: ${String(out?.message || out).split('\n')[0]}`;
   console.log(`STEP     ${label}: ${why}`);
   fail(`${label}: ${why}`);
@@ -340,7 +347,8 @@ const COLLECT_TEXT = (root) => {
     if (hidden(f)) { i++; continue; }
     const s = getComputedStyle(f), r = f.getBoundingClientRect();
     const pad = { l: parseFloat(s.paddingLeft) + parseFloat(s.borderLeftWidth), t: parseFloat(s.paddingTop) + parseFloat(s.borderTopWidth) };
-    const box = new DOMRect(r.left + pad.l, r.top + Math.max(pad.t, (r.height - parseFloat(s.fontSize) * 1.3) / 2), Math.min(r.width - 2 * pad.l, 220), parseFloat(s.fontSize) * 1.25);
+    const top = f.tagName === 'TEXTAREA' ? r.top + pad.t : r.top + Math.max(pad.t, (r.height - parseFloat(s.fontSize) * 1.3) / 2); // a text area's words start at its top
+    const box = new DOMRect(r.left + pad.l, top, Math.min(r.width - 2 * pad.l, 220), parseFloat(s.fontSize) * 1.25);
     if (f.value) push(f, f.value, [box], s.color);
     else if (f.placeholder) { const ps = getComputedStyle(f, '::placeholder'); const c = rgba(ps.color); c[3] *= Number(ps.opacity || 1); push(f, `[placeholder] ${f.placeholder}`, [box], `rgba(${c.join(',')})`); }
     else i++;
@@ -358,40 +366,52 @@ async function shotPair(page) {
 
 // Contrast down the whole page at the real screen size, in steps.
 async function contrast(page, root = null) {
-  const { height, inner, from, to, fixed, now } = await page.evaluate(root => {
+  const { height, inner, from, to, fixed, now, inside } = await page.evaluate(root => {
     const el = root && document.querySelector(root);
     let fixed = false;
     for (let e = el; e; e = e.parentElement) if (getComputedStyle(e).position === 'fixed') fixed = true;
     const r = el ? el.getBoundingClientRect() : null;
-    return { height: document.documentElement.scrollHeight, inner: innerHeight, now: scrollY, fixed, from: r ? scrollY + r.top - 80 : 0, to: r ? scrollY + r.bottom + 80 : document.documentElement.scrollHeight };
+    // A fixed state that scrolls inside (the notes drawer's pane on a short screen): how far it scrolls.
+    let inside = 0;
+    if (el && fixed) for (const d of [el, ...el.querySelectorAll('*')]) { const st = getComputedStyle(d); if (/(auto|scroll)/.test(st.overflowY) && d.scrollHeight > d.clientHeight + 1) { d.dataset.auditScroller = '1'; inside = d.scrollHeight - d.clientHeight; break; } }
+    return { height: document.documentElement.scrollHeight, inner: innerHeight, now: scrollY, fixed, inside, from: r ? scrollY + r.top - 80 : 0, to: r ? scrollY + r.bottom + 80 : document.documentElement.scrollHeight };
   }, root);
   const stops = [];
-  if (fixed) stops.push(now); // a toast or a drawer: where it is now
+  if (fixed) { for (let y = 0; y < inside; y += STEP) stops.push(-1 - y); stops.push(-1 - inside); } // a toast or a drawer: where it is, its own scroller stepped through
   else {
     const last = Math.max(0, Math.min(height - inner, to - inner));
     for (let y = Math.max(0, Math.min(from, last)); y < last; y += STEP) stops.push(y);
     stops.push(last);
   }
-  const best = new Map();
+  const best = new Map(), blind = new Map(), seen = new Map();
   for (const y of stops) {
-    await page.evaluate(top => window.scrollTo(0, top), y);
+    if (y >= 0) await page.evaluate(top => window.scrollTo(0, top), y);
+    else await page.evaluate(top => { const d = document.querySelector('[data-audit-scroller]'); if (d) d.scrollTop = top; }, -1 - y);
     await frames(page);
     const runs = await page.evaluate(COLLECT_TEXT, root);
     const { img, mask } = await shotPair(page);
     for (const run of runs) {
+      seen.set(run.key, run);
       if (run.covered) { best.set(run.key, { text: run.text, where: `${run.where}, covered by ${run.covered}`, worst: 0, at: y }); continue; }
       let worst = Infinity;
-      for (const b of run.boxes) {
-        const g = worstOver(img, b, run.color, mask);
-        worst = Math.min(worst, Number.isFinite(g) ? g : worstOver(img, b, run.color)); // letters not in the mask: the whole box
-      }
-      if (!Number.isFinite(worst)) continue;
+      for (const b of run.boxes) worst = Math.min(worst, worstOver(img, b, run.color, mask));
+      // Text that should show but leaves no mark between the two shots (covered by something that lets taps
+      // through, transparent, filtered away) is not measured against its box: it fails as not visible.
+      if (!Number.isFinite(worst)) { if (run.boxes.some(b => b.w > 2 && b.h > 2)) blind.set(run.key, { text: run.text, where: `${run.where}, letters not visible`, worst: 0, at: y }); continue; }
       const prev = best.get(run.key);
       if (!prev || worst < prev.worst) best.set(run.key, { text: run.text, where: run.where, worst, at: y });
     }
   }
+  for (const [k, b] of blind) if (!best.has(k)) best.set(k, b);
   await page.evaluate(() => window.scrollTo(0, 0));
-  return [...best.values()];
+  const out = [...best.values()];
+  // In a state's own part, every piece of visible text must have been measured somewhere.
+  if (root) {
+    const want = await page.evaluate(root => { const el = document.querySelector(root); const out = []; if (!el) return out; const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); for (let t = w.nextNode(); t; t = w.nextNode()) { const txt = t.textContent.trim(); if (!txt || t.parentElement.closest('.sr,[aria-hidden="true"],script,style')) continue; const r = document.createRange(); r.selectNodeContents(t); if ([...r.getClientRects()].some(b => b.width > 1 && b.height > 1)) out.push(txt.slice(0, 48)); } return out; }, root);
+    const got = new Set(out.map(r => r.text));
+    for (const t of want) if (!got.has(t)) out.push({ text: t, where: `${root}, never measured`, worst: 0, at: -1 });
+  }
+  return out;
 }
 
 // The largest all-"this control" circle around each control. Every pixel around it is hit-tested and a
@@ -446,9 +466,12 @@ const MEASURE_TARGETS = async (arg) => {
   // A hotspot under the line whose desk has a row in the phone's desk list that fits a finger is reachable
   // through that row (WCAG 2.5.5's equivalent control): it passes, listed apart.
   // Only the objects whose art leaves no room on a phone (data/room-art.json: the record player and the mat;
-  // at 320 the bookcase and the monitor too), and never under 24px (WCAG 2.5.8's floor).
-  const allowed = new Set(['lang', 'workout', ...(innerWidth <= 340 ? ['books', 'projects'] : [])]);
-  for (const t of out) if (!t.ok && t.id && allowed.has(t.id) && t.diameter >= 24) { const row = out.find(x => x.row === t.id); if (row && row.ok) { t.ok = true; t.equivalent = row.diameter; } }
+  // at 320 the bookcase and the monitor too), each no smaller than it measures now (so a change that shrinks
+  // one still fails): the record player 27px at 320, 30 from 360; the mat 33.5 at 320, 39.5 from 360; the
+  // bookcase 40.5 and the monitor 38.5 at 320.
+  const small = innerWidth <= 340;
+  const floor = { lang: small ? 27 : 30, workout: small ? 33.5 : 39.5, ...(small ? { books: 40.5, projects: 38.5 } : {}) };
+  for (const t of out) if (!t.ok && t.id && t.id in floor && t.diameter >= floor[t.id]) { const row = out.find(x => x.row === t.id); if (row && row.ok) { t.ok = true; t.equivalent = row.diameter; } }
   return out;
 };
 
@@ -499,6 +522,38 @@ const CHECK_TAGS = (only) => {
   window.scrollTo(0, 0);
   return { tags: out, expected, measured: out.filter(t => t.total > 0).length };
 };
+// Each tag that should show leaves its letters on screen: shot with all letters hidden and with them marked,
+// the difference must fill a fair share of each tag's letter boxes (a tag under a layer that lets taps
+// through, transparent, or filtered away leaves almost none). only: just that object's tag.
+async function tagGlyphs(page, only = null) {
+  const out = [];
+  const groups = await page.evaluate(only => {
+    const touchPhone = matchMedia('(hover:none) and (max-width:720px)').matches;
+    const ys = new Map();
+    for (const tag of document.querySelectorAll('#hotspots .hs .tag')) {
+      const id = tag.closest('.hs').dataset.id;
+      if ((only && id !== only) || (touchPhone && id === 'lang') || getComputedStyle(tag).display === 'none') continue;
+      const r = tag.getBoundingClientRect();
+      const y = r.top >= 0 && r.bottom <= innerHeight ? 0 : Math.max(0, Math.round(scrollY + r.top + r.height / 2 - innerHeight / 2));
+      ys.set(y, [...(ys.get(y) || []), id]);
+    }
+    return [...ys.entries()];
+  }, only);
+  for (const [y, ids] of groups) {
+    await page.evaluate(top => window.scrollTo(0, top), y); await frames(page);
+    const { img, mask } = await shotPair(page);
+    const boxes = await page.evaluate(ids => ids.map(id => { const tag = document.querySelector(`#hotspots .hs[data-id="${id}"] .tag`); const r = document.createRange(); r.selectNodeContents(tag); return { id, rects: [...r.getClientRects()].filter(b => b.width > 1).map(b => ({ x: b.left, y: b.top, w: b.width, h: b.height })) }; }), ids);
+    for (const { id, rects } of boxes) {
+      let n = 0, hit = 0;
+      for (const b of rects) for (let yy = Math.max(0, Math.floor(b.y)); yy < Math.min(img.h, Math.ceil(b.y + b.h)); yy++) for (let xx = Math.max(0, Math.floor(b.x)); xx < Math.min(img.w, Math.ceil(b.x + b.w)); xx++) { n++; if (mask[yy * img.w + xx]) hit++; }
+      out.push({ id, cover: n ? hit / n : 0 });
+    }
+  }
+  await page.evaluate(() => window.scrollTo(0, 0));
+  return out;
+}
+const GLYPH_MIN = 0.3; // a tag's letters, grown by a pixel, fill about half its letter boxes; covered ones almost none
+
 // Every part of each object's art (data/room-art.json, measured from the painting) and Wila's orb must open
 // that object: no other hotspot's hit area or tag, and not Wila, takes it (the laptop's badge, painted in
 // front of the monitor, is the laptop's), no more than 2% opens nothing (the measure is by eye) and no dead
@@ -557,28 +612,39 @@ const CHECK_NEIGHBOURS = ([art, under_allowed]) => {
     if (t.patch > 8) taken.push(`a dead patch ${t.patch}px across`);
     const under = [...t.over.entries()].map(([k, n]) => `${k} ${pc(n)}%`);
     const underPc = pc([...t.over.values()].reduce((a, b) => a + b, 0));
-    if (underPc > under_allowed) taken.push(`under the HUD or Wila's card ${underPc}%`);
+    if (underPc > (id === 'books' ? under_allowed : 0)) taken.push(`under the HUD or Wila's card ${underPc}%`);
     if (taken.length || under.length) out.push({ id, total: t.total, taken, under });
   }
   return out;
 };
 // The theme map: there, with the labels it wants (one per theme up to the map's limit; drawMap records the
 // numbers), and no label within 2.5px of another label or a node (true circles), every label inside the map.
-// crowded: a stress test with more themes or longer names than fit, where the least-read may give way:
-// then at least five labels (or all it wants, if fewer).
-const CHECK_MAP = (crowded = false) => {
+// Nodes never overlap each other either.
+const CHECK_MAP = async () => {
   const svg = document.querySelector('#mapSvg');
   if (!svg || !svg.clientWidth) return { labels: 0, problems: ['the map is missing'] };
+  // What it should show, from the edition it was served: a node per theme, a label per theme up to 9 (7 on a
+  // map under 300px wide).
+  const served = await fetch('/api/feed').then(r => r.json()).catch(() => null);
+  const themeCount = Array.isArray(served?.themes) ? served.themes.length : NaN;
   svg.scrollIntoView({ block: 'center' });
   const sr = svg.getBoundingClientRect();
   const labels = [...svg.querySelectorAll('.labels text')].map(t => ({ t: t.textContent.trim(), r: t.getBoundingClientRect() }));
   const k = sr.width / svg.clientWidth;
   const circles = [...svg.querySelectorAll('.node .node-ring, circle.you-ring')].map(c => ({ x: sr.left + Number(c.getAttribute('cx')) * k, y: sr.top + Number(c.getAttribute('cy')) * k, r: Number(c.getAttribute('r')) * k }));
   const problems = [];
-  const themes = Number(svg.dataset.themes), wanted = Number(svg.dataset.wanted);
-  if (themes > 0 && !labels.length) problems.push('no labels');
-  if (crowded ? labels.length < Math.min(5, wanted) : labels.length !== wanted) problems.push(`${labels.length} labels for ${themes} themes (wants ${crowded ? `at least ${Math.min(5, wanted)}` : wanted})`);
+  const nodes = svg.querySelectorAll('.node').length;
+  const wanted = Math.min(themeCount, svg.clientWidth < 300 ? 7 : 9);
+  if (!Number.isFinite(themeCount)) problems.push("couldn't read the served themes");
+  else {
+    if (nodes !== themeCount) problems.push(`${nodes} nodes for ${themeCount} themes`);
+    if (themeCount > 0 && !labels.length) problems.push('no labels');
+    if (labels.length !== wanted) problems.push(`${labels.length} labels for ${themeCount} themes (wants ${wanted})`);
+  }
+  for (const k of ['themes', 'labelled', 'wanted']) if (!Number.isFinite(Number(svg.dataset[k])) || svg.dataset[k] === undefined) problems.push(`data-${k} missing or not a number`);
   const GAP = 2.5;
+  const rings = [...svg.querySelectorAll('.node .node-ring')].map(c => ({ x: Number(c.getAttribute('cx')), y: Number(c.getAttribute('cy')), r: Number(c.getAttribute('r')) }));
+  rings.forEach((a, i) => rings.forEach((b, j) => { if (j > i && Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r - 0.01) problems.push(`nodes ${i} and ${j} overlap`); }));
   labels.forEach((a, i) => {
     const r = a.r;
     if (r.left < sr.left - 0.5 || r.top < sr.top - 0.5 || r.right > sr.right + 0.5 || r.bottom > sr.bottom + 0.5) problems.push(`"${a.t}" leaves the map`);
@@ -612,7 +678,7 @@ const CHECK_OVERFLOW = () => {
 // ---------- run ----------
 const failures = [];
 const report = { contrast: [], targets: [], tags: [], neighbours: [], map: [], scrollbars: [], hover: [] };
-const fail = (msg) => { failures.push(msg); };
+const fail = (msg) => { if (STEP_OF.getStore()?.dead) return; failures.push(msg); };
 const tagText = t => `${t.id}${t.covered.length ? ` on ${t.covered.join('+')}` : ''}${t.under.length ? ` under ${t.under.join('+')}` : ''}${t.off ? ` ${t.off}/${t.total} clipped` : ''}`;
 function mapCheck({ labels, problems }, where) {
   report.map.push({ where, labels, problems });
@@ -623,7 +689,7 @@ async function run() {
   const started = Date.now();
   let progress = Date.now();
   const log = console.log.bind(console);
-  console.log = (...a) => { progress = Date.now(); log(...a); };
+  console.log = (...a) => { if (STEP_OF.getStore()?.dead) return; progress = Date.now(); log(...a); };
   setInterval(() => {
     const stalled = (Date.now() - progress) / 60000, total = (Date.now() - started) / 60000;
     if (stalled > STALL || total > MAX_MINUTES) {
@@ -654,7 +720,7 @@ async function run() {
         report.targets.push({ where: tw, total: t.length, small, viaRow });
         console.log(`targets  ${tw.padEnd(30)} ${t.length} controls, ${small.length} where a ${MIN_TARGET}px finger doesn't fit${small.length ? ': ' + small.map(x => `${x.name} (${x.diameter})`).join(', ') : ''}${viaRow.length ? `   (through their desk-list rows: ${viaRow.map(x => `${x.name} ${x.diameter}`).join(', ')})` : ''}`);
         for (const x of small) fail(`target ${tw}: "${x.name}" fits a ${x.diameter}px circle`);
-        if (view === 'feed' && phase === PHASES[0]) mapCheck(await page.evaluate(CHECK_MAP, false), `feed @${sz.w}x${sz.h}`);
+        if (view === 'feed' && phase === PHASES[0]) mapCheck(await page.evaluate(CHECK_MAP), `feed @${sz.w}x${sz.h}`);
       }
       if (HOVER && !isTouch(sz)) {
         // Every control with words on it, hovered; one that can't be hovered, or whose words aren't measured
@@ -688,6 +754,7 @@ async function run() {
     const roomCheck = async (page, at, sizeKey, state) => {
       await page.evaluate(() => window.scrollTo(0, 0)); await frames(page);
       const { tags: all, expected, measured } = await page.evaluate(CHECK_TAGS, null);
+      for (const g of await tagGlyphs(page)) if (g.cover < GLYPH_MIN) { const t = all.find(x => x.id === g.id); if (t) t.covered.push(`letters not visible (${Math.round(100 * g.cover)}% of their boxes)`); }
       const tags = all.filter(t => t.covered.length || t.under.length || t.off);
       const nbAll = await page.evaluate(CHECK_NEIGHBOURS, [ART, UNDER_ALLOWED]);
       const nb = nbAll.filter(n => n.taken.length), under = nbAll.filter(n => n.under.length);
@@ -753,6 +820,8 @@ async function run() {
           await page.mouse.move(pt.x, pt.y); await frames(page);
           hovered++;
           const { tags: [t], expected, measured } = await page.evaluate(CHECK_TAGS, id);
+          const [g] = await tagGlyphs(page, id);
+          if (t && g && g.cover < GLYPH_MIN) t.covered.push(`letters not visible (${Math.round(100 * g.cover)}% of their boxes)`);
           if (expected && !measured) bad.push({ id, text: id, covered: ['its tag shows no letters'], under: [], off: 0 });
           else if (t && (t.under.length || t.covered.length || t.off)) bad.push(t);
           await page.mouse.move(0, 0);
@@ -781,7 +850,7 @@ async function run() {
           return route.fulfill({ response: res, json: feed });
         });
         const page = await openView(ctx, 'feed', 'morning');
-        mapCheck(await page.evaluate(CHECK_MAP, st.name !== '3 more themes'), `feed @${sz.w}x${sz.h}, ${st.name}`);
+        mapCheck(await page.evaluate(CHECK_MAP), `feed @${sz.w}x${sz.h}, ${st.name}`);
         await ctx.close();
       });
     }
@@ -792,20 +861,26 @@ async function run() {
         { name: 'a toast', root: '#toast', act: async p => { await p.locator('#hotspots .hs[data-id=opps]').click({ force: true }); await holdToast(p); } },
       ],
       feed: [
-        { name: 'a Save menu', root: '#list details.savebox[open]', act: async p => { await p.locator('#list details.savebox summary').first().click(); } },
+        { name: 'a Save menu', root: '#list details.savebox[open] .menu', act: async p => { await p.locator('#list details.savebox summary').first().click(); } },
         { name: 'the notes drawer', root: '#drawer', act: async p => { await p.locator('#list [data-notes]').first().click(); await p.locator('#drawer:not([hidden])').waitFor(); } },
         // The field opens with its name selected; measured with the caret at the end (selected text takes the
         // system's selection colours, not the field's).
         { name: 'a folder rename field', root: '#shelfList', when: p => p.locator('#shelfList [data-edit]').count(), act: async p => { await p.locator('#shelfList [data-edit]').first().click(); await p.evaluate(() => { const i = document.querySelector('#shelfList input'); i?.setSelectionRange(i.value.length, i.value.length); }); } },
         { name: 'a toast', root: '#toast', act: async p => { const unread = p.locator('#list [data-read][aria-pressed="false"]'); if (await unread.count()) await unread.first().click(); else { await p.locator('#shelfList [data-del]').first().click(); await p.locator('#shelfList [data-del-yes]').click(); } await holdToast(p); } },
+        // On any Desk: a folder made and then deleted, which leaves an Undo in the toast.
+        { name: 'an Undo toast', root: '#toast', act: async p => { await p.fill('#folderName', 'Audit folder'); await p.locator('.newfolder .addbtn, #folderName + .addbtn').first().click(); await p.locator('#shelfList [data-del]').last().click(); await p.locator('#shelfList [data-del-yes]').click(); await holdToast(p); if (!(await p.locator('#toast button').count())) throw new Error('no Undo in the toast'); } },
       ],
       news: [
         { name: 'the more shelf', root: '#newsShelf', act: async p => { await p.click('#newsMoreBtn'); } },
         { name: 'a toast', root: '#toast', act: async p => { await p.locator('#newsStories [data-read][aria-pressed="false"]').first().click(); await holdToast(p); } },
       ],
     };
-    if (PASSES.has('states')) for (const sz of [{ w: 1440, h: 900 }, { w: 390, h: 844 }, { w: 844, h: 390 }]) for (const view of VIEWS) for (const st of STATES[view] || []) for (const phase of PHASES) await limit(`state ${view} ${phase} @${sz.w}x${sz.h}, ${st.name}`, 120e3, async () => {
-      if (sz.h < 500 && st.name !== 'the notes drawer') return; // the landscape phone: the drawer's case
+    // Every state at 1440x900 and 390x844; the notes drawer also on a phone held sideways; toasts also at
+    // 1366x768, 1024x768 and 768x1024 (the toast sits over a different part of the study at each).
+    const stateSizes = [{ w: 1440, h: 900 }, { w: 390, h: 844 }, { w: 844, h: 390 }, { w: 1366, h: 768 }, { w: 1024, h: 768 }, { w: 768, h: 1024 }];
+    const stateHere = (sz, st) => (sz.w === 1440 || sz.w === 390 ? true : sz.h < 500 ? st.name === 'the notes drawer' : /toast/.test(st.name));
+    if (PASSES.has('states')) for (const sz of stateSizes) for (const view of VIEWS) for (const st of STATES[view] || []) for (const phase of PHASES) await limit(`state ${view} ${phase} @${sz.w}x${sz.h}, ${st.name}`, 120e3, async () => {
+      if (!stateHere(sz, st)) return;
       const ctx = await contextFor(browser, sz);
       const page = await openView(ctx, view, phase);
       const where = `${view} ${phase} @${sz.w}x${sz.h}, ${st.name}`;
