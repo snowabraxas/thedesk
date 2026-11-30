@@ -1,23 +1,33 @@
 // The Games desk's routes, answered from under deskHome/desks/games:
+//   GET /api/games/today       { date, weekday, today, long, sources }: today's game (games-today.js). today.json when it is valid and
+//                              dated today, else a spare from bank/ (or the repo's samples) marked spare: true; today-long.json the same
+//                              way on Saturday and Sunday, else long is null. X-Desk-Games-Source names the today slot's source.
 //   GET /api/games/progress    { desk, history, summary }: Snow's rounds, with rank, XP, levels, streak, bests and badges computed fresh for today (games-progress.js)
 //   PUT /api/games/progress    { history: { "<date>/<slot>/<round>": {...} } }, merged by key into progress.json; answers { ok: true, summary }
-//   GET /api/games/today       today's game with the spare bank: comes in the second pass of G-3
 // index.js hands in its http helpers (sendJson, readBody, isJsonType, BodyTooLargeError), so this file
 // never imports index.js. Any other /api/games/* path answers 404 in JSON.
 import { torontoDate } from './news.js';
 import { MAX_PROGRESS_BYTES, checkProgressPut, createProgressStore, summarize } from './games-progress.js';
+import { createTodayLoader } from './games-today.js';
 import { CorruptStateError, StateTooLargeError } from './state-store.js';
 
 /**
  * @param {string} deskHome
- * @param {{ log?: { error: Function }, now?: () => number, fsp?: typeof import('node:fs').promises }} [options]
- *   now picks the moment that counts as "today"; fsp lets tests make a write fail part way.
+ * @param {{ log?: { error: Function, info?: Function }, now?: () => number, fsp?: typeof import('node:fs').promises, samplesDir?: string }} [options]
+ *   now picks the moment that counts as "today"; fsp lets tests make a write fail part way; samplesDir
+ *   is the repo's sample bank, the last fallback for the today route (tests point it elsewhere).
  * @returns {{ handle: (req, res, pathname: string, http: object) => Promise<void>, settled: () => Promise<void>, progress: object }}
  *   handle takes index.js's { sendJson, readBody, isJsonType, BodyTooLargeError }; settled resolves once every queued save is on disk.
  */
-export function createGamesRoutes(deskHome, { log = console, now = Date.now, fsp } = {}) {
+export function createGamesRoutes(deskHome, { log = console, now = Date.now, fsp, samplesDir } = {}) {
   const progress = createProgressStore(deskHome, { fsp, now, log });
+  const games = createTodayLoader(deskHome, { log, now, fsp, samplesDir, progress });
   const today = () => torontoDate(now());
+
+  async function getToday(res, http) {
+    const answer = await games.load();
+    return http.sendJson(res, 200, answer, { 'X-Desk-Games-Source': answer.sources.today });
+  }
 
   // Leave the file alone so it can be recovered. The page sees the 500 and doesn't save over it.
   function unreadable(res, http, err) {
@@ -73,8 +83,13 @@ export function createGamesRoutes(deskHome, { log = console, now = Date.now, fsp
   }
 
   async function handle(req, res, pathname, http) {
+    const isRead = req.method === 'GET' || req.method === 'HEAD';
+    if (pathname === '/api/games/today') {
+      if (isRead) return getToday(res, http);
+      return http.sendJson(res, 405, { error: 'Method not allowed' }, { Allow: 'GET, HEAD' });
+    }
     if (pathname === '/api/games/progress') {
-      if (req.method === 'GET' || req.method === 'HEAD') return getProgress(res, http);
+      if (isRead) return getProgress(res, http);
       if (req.method === 'PUT') return putProgress(req, res, http);
       return http.sendJson(res, 405, { error: 'Method not allowed' }, { Allow: 'GET, HEAD, PUT' });
     }

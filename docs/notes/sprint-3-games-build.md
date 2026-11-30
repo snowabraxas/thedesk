@@ -289,3 +289,20 @@ machine and Node version. Everything random in the engine goes through it (no `M
 Games XP lives in progress.json (the summary), not in Product Feed's `state.json`, so the two desks
 never fight over one counter. Showing Games rank in the room's level chip is a G-7 decision with the
 designer.
+
+## Decisions made during the build (28 Nov)
+
+What the stories settled beyond the contract above. The code is the reference; this is the why.
+
+- **The warm-up week.** `summary.next.difficulty` stays at 5 for the first 7 calendar days from the first play, and the walk from the 8th day on covers only the rounds played from that day (the warm-up's results never move the dial). A first pass walked every round and jumped a perfect first week to 10 on day 8.
+- **Clean and assisted mean every puzzle solved.** A history line with `result: "clean"` or `"assisted"` must have `solved` equal to `puzzles`, or the PUT is refused; the difficulty walk counts a win only then. The other results may carry any `solved` (a partial Tower is `gave-up` with `solved: 2`).
+- **When a round's line is written.** The window reports a round at done and at "See the answer"; a stuck round (time's up or gave up) is reported when it is left: "Try again", "See the map", closing the page (`finish()` in `app/desks/games/window.js`). `time_s` of a revealed round is the time it got stuck. A wrong check or a wrong IQ pick makes the solve assisted; a check that only found empty squares does not.
+- **Long bank files** are named `<format>-d<difficulty>-long-<seed>.json`; the server reads `long` from the content, never the name. Bank names must match `^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.json$` (they reach the log and the `X-Desk-Games-Source` header); anything else in `bank/` is ignored.
+- **`sources.today` can be `"none"`** (no live file, no bank, no sample: can't happen with the repo's samples in place) and the route still answers 200 with `today: null`.
+- **IQ sequences** come only at difficulties 7 to 10 (geometric or alternating, second-difference, interleaved, fibonacci-like); 1 to 6 are matrices. `arithmetic` is accepted by the validator but never generated.
+- **Friday is `games:make --long`.** `summary.next.long_difficulty` (one notch above) is what `--long` uses; on a Friday without `--long` the engine makes a small game at the plain difficulty. The agent brief (G-8) must say `--long` on Thursday night.
+- **`--seed`** is capped at 4294967295 (the generator keeps 32 bits). `solve()` refuses any board outside the contract's sizes before doing anything, so a raw call can never allocate a huge grid.
+- **Two `weekdayOf`s:** the engine's returns `"sat"`, `server/games-progress.js`'s returns 0 to 6. `games-today.js` uses the engine's.
+- **World plates.** `app/assets/games/games-{day,golden,night}.webp` were made from the lead PM's PNGs with Chrome's own encoder (sips on this Mac can't write webp): a Playwright page draws the PNG on a canvas and `toDataURL('image/webp', 0.82)`; the script is small enough to redo in a minute when the original art arrives.
+- **Games XP stays in progress.json.** The room's level chip still shows Product Feed's XP; whether Games rank shows in the room is a G-7 decision.
+- **The sprint board's commits** are made with the board file staged alone (`git add docs/sprints/...`), never `commit -a`: the main checkout may hold the lead PM's or the other session's uncommitted edits (commit d3d6665 swept two such files in by mistake; their content was unchanged).

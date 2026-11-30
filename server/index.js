@@ -6,6 +6,7 @@
 //   GET /api/news              News's morning edition; X-Desk-News-Source says which (news.js)
 //   GET /api/breaking          {"breaking": today's breaking story or null} (news.js)
 //   GET/PUT /api/news/state    Snow's News state: stories read, banners dismissed, shelf open
+//   GET /api/games/today       today's game, or a spare from the bank; X-Desk-Games-Source says which (games.js)
 //   GET/PUT /api/games/progress  Snow's Games rounds, with rank, XP, levels, streak, bests and badges worked out here (games.js)
 // The edition sources are live, last-good, edition:<YYYY-MM-DD.json> or sample.
 import fs from 'node:fs';
