@@ -19,7 +19,7 @@ Update this table the moment a story changes state (Not started, In progress, In
 | S2 The Desk runs from the repo | Developer, designer | Done | |
 | S3 Feed schema and validator | Developer, tester | Done | |
 | S4 Always on | Developer | Done | Reboot verified 27 Nov |
-| S5 The Product Feed agent | Snow and lead dev | In progress | 28 Nov: merged and live; OpenClaw agent `product-feed` created with its allowlist; the 6:00 job exists but is disabled until the capped API key replaces the subscription token in OpenClaw. Then the first run with Snow, enable the job, and 3 mornings to go |
+| S5 The Product Feed agent | Snow and lead dev | In progress | 30 Nov: first real run on Snow's data with the Ollama backup (12 articles, valid, live on 4321 in 56 s). The Claude run and the 6:00 job (created, disabled) wait for the capped API key in OpenClaw. Then 3 mornings to go |
 | S6 Stretch: talk with Wila | Build team | Not started | |
 
 ---
