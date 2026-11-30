@@ -676,6 +676,17 @@ describe('the Games desk in the house (G-5)', () => {
     assert.match(pj, /\$\('#gamesDay'\)\.textContent = /);
   });
 
+  test('page.js: Play pressed while today is still loading gets its window once the day lands, on the redraw after the load', () => {
+    const pj = read('desks/games/page.js');
+    assert.match(pj, /function mountIfWaiting\(\) \{\s*if \(view === 'play' && !win && currentDay\(\)\) mountWindow\(\);\s*\}/);
+    // Every full redraw runs it, before the switch is drawn, so open()'s render after the first load and refresh()'s after a late file both mount.
+    assert.match(pj, /renderAside\(st\);\s*mountIfWaiting\(\);\s*renderSwitch\(\);/);
+    assert.match(pj, /await loading;\s*if \(showing\(\)\) render\(\);/);
+    assert.match(pj, /await Promise\.all\(\[loadToday\(\), freshProgress\(\)\]\);\s*if \(showing\(\)\) render\(\);/);
+    // Games strings are curly, the save and load toasts included.
+    for (const [, , msg] of pj.matchAll(/toast\((['"`])((?:(?!\1).)*)\1/g)) assert.doesNotMatch(msg, /'/, `straight apostrophe in: ${msg}`);
+  });
+
   test('the Games page has no motion but the today stop’s soft glow, and reduced motion turns it off', () => {
     const css = stripCssComments(read('desks/games/page.css'));
     const animated = selectorsWith(css, /animation\s*:/);

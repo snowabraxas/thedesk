@@ -61,8 +61,8 @@ export function createGamesPage({ toast, isReady = () => true, phase = () => 'mo
     normalize: normalizeProgress,
     empty: blankProgress,
     getState: () => ({ desk: 'games', history: ownLines }),
-    onSaveFail: () => toast("I couldn't save that round just now. I'll keep it here and keep trying."),
-    onTooLarge: () => toast("Your Games progress has reached The Desk's 1 MB limit, so this round isn't saved."),
+    onSaveFail: () => toast('I couldn’t save that round just now. I’ll keep it here and keep trying.'),
+    onTooLarge: () => toast('Your Games progress has reached The Desk’s 1 MB limit, so this round isn’t saved.'),
   });
   // Leaving the page: a stuck round still records, and what is waiting goes out with keepalive.
   window.addEventListener('pagehide', () => {
@@ -78,7 +78,7 @@ export function createGamesPage({ toast, isReady = () => true, phase = () => 'mo
   async function loadProgress() {
     const r = await store.load();
     P = r.state;
-    if (!r.ok) toast("I couldn't open your Games progress, so rounds won't be saved for now. Try reloading in a bit.", 'Reload', () => location.reload());
+    if (!r.ok) toast('I couldn’t open your Games progress, so rounds won’t be saved for now. Try reloading in a bit.', 'Reload', () => location.reload());
   }
   // Two fetches of today can overlap (the tab coming back while the page opens): only the newest
   // answer is used, so a slow older one never brings back a file that has since turned live.
@@ -171,6 +171,7 @@ export function createGamesPage({ toast, isReady = () => true, phase = () => 'mo
     renderCapsule(st);
     renderMap(st);
     renderAside(st);
+    mountIfWaiting();
     renderSwitch();
     if (again && !s.contains(document.activeElement)) {
       const el = s.querySelector(again);
@@ -190,6 +191,12 @@ export function createGamesPage({ toast, isReady = () => true, phase = () => 'mo
     }
     const round = nextRound(history(), day.date, slot);
     win = createGameWindow(box, { day, slot, mode, round, now, onRound, onMode: (m) => { mode = m; } });
+  }
+  // Play pressed before today's game had landed (or while nothing could be served): the play view
+  // holds the "no game" card and no window. Once a day is here, any redraw (the first load landing,
+  // a refresh with a late file turned live) mounts it. A mounted window is never touched from here.
+  function mountIfWaiting() {
+    if (view === 'play' && !win && currentDay()) mountWindow();
   }
   // Leaving the window: a stuck round records (finish), then the clock stops and the box empties.
   function leaveWindow() {
