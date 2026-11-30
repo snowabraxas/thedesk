@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" version="2.0">
+  <channel>
+    <title><![CDATA[AI Product Playbook]]></title>
+    <description><![CDATA[Notes on building AI products]]></description>
+    <link>https://amankhan1.substack.com</link>
+    <atom:link href="https://amankhan1.substack.com/feed" rel="self" type="application/rss+xml"/>
+    <!-- a comment with an <item> inside it that must not count -->
+    <item>
+      <title><![CDATA[How I AI, ep. 7: evals & the "last mile"]]></title>
+      <description><![CDATA[A teaser with <b>bold</b> text.]]></description>
+      <link>https://amankhan1.substack.com/p/how-i-ai-ep-7-evals</link>
+      <guid isPermaLink="false">0fc1d2c3-1</guid>
+      <dc:creator><![CDATA[Aman Khan]]></dc:creator>
+      <pubDate>Fri, 27 Nov 2026 14:03:12 GMT</pubDate>
+      <enclosure url="https://api.substack.com/feed/podcast/1.mp3" length="52000000" type="audio/mpeg"/>
+      <itunes:duration>3755</itunes:duration>
+      <content:encoded><![CDATA[<p>Full show notes with <a href="https://example.com">a link</a> and a quote &#8220;here&#8221;.</p><script>alert(1)</script>]]></content:encoded>
+    </item>
+    <item>
+      <title><![CDATA[The AI PM role in 2027]]></title>
+      <description><![CDATA[Short teaser.]]></description>
+      <link>https://amankhan1.substack.com/p/the-ai-pm-role-in-2027</link>
+      <guid isPermaLink="false">0fc1d2c3-2</guid>
+      <dc:creator><![CDATA[Aman Khan]]></dc:creator>
+      <pubDate>Wed, 25 Nov 2026 12:00:00 GMT</pubDate>
+      <content:encoded><![CDATA[<h2>Section</h2><p>First paragraph.</p><p>Second paragraph.</p>]]></content:encoded>
+    </item>
+    <item>
+      <title>Relative &amp; entity-encoded title&#8217;s test</title>
+      <link>/p/relative-link?a=1&amp;b=2</link>
+      <pubDate>Tue, 24 Nov 2026 23:30:00 -0500</pubDate>
+      <description>&lt;p&gt;An entity-encoded &amp;ldquo;description&amp;rdquo; with&amp;nbsp;a&amp;hellip;&lt;/p&gt;</description>
+    </item>
+  </channel>
+</rss>

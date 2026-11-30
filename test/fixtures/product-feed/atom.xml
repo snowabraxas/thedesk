@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+  <title>Braintrust Blog</title>
+  <link href="https://www.braintrust.dev/blog" rel="alternate"/>
+  <link href="https://www.braintrust.dev/blog/atom" rel="self" type="application/atom+xml"/>
+  <id>https://www.braintrust.dev/blog</id>
+  <updated>2026-11-27T10:00:00.000Z</updated>
+  <entry>
+    <title>Evals are the new PRD</title>
+    <link rel="self" href="https://www.braintrust.dev/blog/evals-are-the-new-prd.atom"/>
+    <link rel="alternate" type="text/html" href="https://www.braintrust.dev/blog/evals-are-the-new-prd"/>
+    <id>https://www.braintrust.dev/blog/evals-are-the-new-prd</id>
+    <published>2026-11-27T10:00:00.000Z</published>
+    <updated>2026-11-27T12:00:00.000Z</updated>
+    <author><name>Ankur Goyal</name></author>
+    <summary>PRDs assume you can specify behaviour up front.</summary>
+    <content type="html">&lt;p&gt;PRDs assume you can specify behaviour up front. AI products &amp;amp; agents can&amp;#8217;t be specified that way.&lt;/p&gt;</content>
+  </entry>
+  <entry>
+    <title type="html">A &lt;em&gt;second&lt;/em&gt; entry</title>
+    <link href="/blog/a-second-entry-here"/>
+    <id>tag:braintrust.dev,2026:second</id>
+    <updated>2026-11-26T03:30:00Z</updated>
+    <summary>Only a summary, and only an updated date.</summary>
+  </entry>
+  <entry>
+    <title>An audio entry</title>
+    <link rel="alternate" href="https://www.braintrust.dev/podcast/an-audio-entry"/>
+    <link rel="enclosure" type="audio/mpeg" href="https://cdn.braintrust.dev/audio/1.mp3" length="1000"/>
+    <id>tag:braintrust.dev,2026:audio</id>
+    <published>2026-11-25T15:00:00Z</published>
+    <itunes:duration>45:00</itunes:duration>
+    <content type="text">Show notes in plain text.</content>
+  </entry>
+</feed>

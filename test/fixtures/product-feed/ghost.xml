@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/" version="2.0">
+  <channel>
+    <title><![CDATA[Daily Dose of Data Science]]></title>
+    <description><![CDATA[A daily column]]></description>
+    <link>https://blog.dailydoseofds.com/</link>
+    <image><url>https://blog.dailydoseofds.com/favicon.png</url><title>Daily Dose</title><link>https://blog.dailydoseofds.com/</link></image>
+    <generator>Ghost 5.0</generator>
+    <atom:link href="https://blog.dailydoseofds.com/feed" rel="self" type="application/rss+xml"/>
+    <item>
+      <title><![CDATA[Building agents that don't loop forever]]></title>
+      <description><![CDATA[A practical guide to stop conditions.]]></description>
+      <link>https://blog.dailydoseofds.com/p/building-agents-that-dont-loop-forever/</link>
+      <guid isPermaLink="false">6745a1b2c3d4e5f6a7b8c9d0</guid>
+      <category><![CDATA[Agents]]></category>
+      <dc:creator><![CDATA[Avi Chawla]]></dc:creator>
+      <pubDate>Thu, 27 Nov 2026 11:30:00 GMT</pubDate>
+      <media:content url="https://blog.dailydoseofds.com/content/images/2026/11/cover.png" medium="image"/>
+      <content:encoded><![CDATA[<img src="https://blog.dailydoseofds.com/content/images/2026/11/cover.png" alt="cover"><p>Agents loop when nothing tells them to stop.</p><figure><figcaption>A loop</figcaption></figure><p>Here are four stop conditions.</p>]]></content:encoded>
+    </item>
+  </channel>
+</rss>
