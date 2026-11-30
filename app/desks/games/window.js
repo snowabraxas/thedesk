@@ -20,14 +20,15 @@ const PRESS_END = ['pointerup', 'pointercancel', 'pointerleave', 'pointermove'];
  *   day: object,                      the day file
  *   slot?: 'day'|'long',
  *   mode?: 'solo'|'team'|'race',
+ *   round?: number,                   the round number (the page counts the day's recorded rounds; a retry adds one)
  *   now?: () => number,               the clock, in ms (Date.now; a frozen one in the preview)
  *   onRound?: (line: object) => void, once per round, when it ends
  *   onMode?: (mode: string) => void,  when Snow picks another mode
  * }} options
  * @returns {{ unmount: () => void, state: () => object, retry: () => void, finish: () => void }}
  */
-export function createGameWindow(container, { day, slot = 'day', mode = 'solo', now = Date.now, onRound, onMode } = {}) {
-  let state = startRound(day, { mode, slot, now: now() });
+export function createGameWindow(container, { day, slot = 'day', mode = 'solo', round = 1, now = Date.now, onRound, onMode } = {}) {
+  let state = startRound(day, { mode, slot, round, now: now() });
   let reported = false; // this round's line has gone to onRound
   let timer = null;
   let cursor = firstEditable(); // the cell or option that keeps the tab stop (roving tabindex)

@@ -9,6 +9,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Inter:wght@400;500;600&family=Caveat:wght@500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="desks/games/games.css">
+<link rel="stylesheet" href="desks/games/page.css">
 </head>
 <body>
 
@@ -179,6 +181,65 @@
       </div>
     </div>
   </div>
+</section>
+
+<!-- The Games desk (desks/games/page.js): the world with this week's quest path, and today's game
+     window beside the progress panel. Everything inside the empty containers is drawn from today's
+     game and Snow's progress. -->
+<section id="games" class="view games" hidden aria-labelledby="gamesTitle" data-games-view="map">
+  <div class="gworld">
+    <div class="gstage">
+      <img class="plate" data-phase="morning" src="assets/games/games-day.webp" alt="">
+      <img class="plate" data-phase="golden" src="assets/games/games-golden.webp" alt="">
+      <img class="plate" data-phase="night" src="assets/games/games-night.webp" alt="The Games world: floating cliffs with a winding path up to a tower, and an island with a castle">
+      <div class="gveil" aria-hidden="true"></div>
+      <div id="gamesPath" aria-hidden="true"></div>
+      <nav class="gstops" id="gamesStops" aria-label="This week’s quest path"></nav>
+    </div>
+  </div>
+
+  <div class="fwrap gwrap">
+    <nav class="rail glass" id="gamesRail" aria-label="Games sections">
+      <a class="rb back" href="#" aria-label="Back to the room" title="Back to the room">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-5h4v5"/></svg></a>
+      <button class="rb" type="button" data-games-go="today" aria-current="true" aria-label="Today’s game" title="Today’s game">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 20h6M10 20l-1-5h6l-1 5M8 15c-1-2 0-4 2-5-1-1-1-3 0-4h4c1 1 1 3 0 4 2 1 3 3 2 5"/></svg></button>
+      <span class="rb soon" role="img" aria-label="Your progress, coming after Snow’s pick" title="Your progress, coming after Snow’s pick">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 20V10M12 20V4M19 20v-7"/></svg></span>
+      <span class="rb soon" role="img" aria-label="Milestones, coming after Snow’s pick" title="Milestones, coming after Snow’s pick">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="9" r="5"/><path d="M9 13l-2 8 5-3 5 3-2-8"/></svg></span>
+      <span class="rb soon" role="img" aria-label="Opponents, coming in Phase 2" title="Opponents, coming in Phase 2">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M3 19c1-3 3-4 5-4s4 1 5 4M11 19c1-3 3-4 5-4s4 1 5 4"/></svg></span>
+    </nav>
+
+    <div class="fmain">
+      <header class="capsule glass">
+        <span class="orb" aria-hidden="true"></span>
+        <div class="ftitle">
+          <h1 id="gamesTitle"><span class="sr">Games: </span>Ready to play, Snow?</h1>
+          <p id="gamesDay">Finding today’s game…</p>
+        </div>
+        <p class="mentor pill"><strong>Wila</strong> · <span id="gamesWila">Settling in…</span></p>
+        <span class="pill grank" id="gamesRank"></span>
+        <span class="pill gstreak" id="gamesStreak"></span>
+        <button type="button" class="pill gtoggle" id="gamesToggle">Play</button>
+      </header>
+
+      <div class="gplay" id="gamesPlay" hidden>
+        <div class="gwin">
+          <h2 id="gamesPlayTitle" class="sr" tabindex="-1">Today’s game</h2>
+          <div id="gamesSwitch"></div>
+          <div id="gamesWindow"></div>
+        </div>
+        <aside class="gaside" id="gamesAside" aria-label="Your progress"></aside>
+      </div>
+    </div>
+  </div>
+
+  <section class="glass gweek" id="gamesWeek" aria-labelledby="gamesWeekTitle">
+    <h2 id="gamesWeekTitle">This week’s path</h2>
+    <div id="gamesWeekBody"></div>
+  </section>
 </section>
 
 <!-- Fixed layers live directly in <body>: an ancestor with transform, filter or backdrop-filter

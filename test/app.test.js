@@ -143,7 +143,7 @@ describe('app/style.css', () => {
   });
 
   test('no amber or yellow anywhere in the app', () => {
-    for (const file of ['style.css', 'app.js', 'news.js', 'news-html.js', 'news-lib.js', 'tv-lib.js', 'index.html', 'favicon.svg']) {
+    for (const file of ['style.css', 'app.js', 'news.js', 'news-html.js', 'news-lib.js', 'tv-lib.js', 'index.html', 'favicon.svg', 'desks/games/page.css', 'desks/games/page.js', 'desks/games/page-html.js', 'desks/games/page-lib.js']) {
       const text = read(file);
       for (const c of [...hexes(text), ...rgbs(text)]) assert.ok(!isAmberOrYellow(c.rgb), `${file}: ${c.text} is amber or yellow`);
     }
@@ -387,8 +387,8 @@ describe('app/app.js', () => {
     assert.match(js, /\{ id: 'feed', name: 'Product Feed', [^}]*go: 'feed' \}/);
     assert.match(js, /if \(o\.go\) return openDesk\(o\.go\);/);
     assert.match(js, /function openDesk\(desk\) \{ \$\('#frame'\)\.dataset\.zoom = desk; \$\('#frame'\)\.classList\.add\('zoom'\); setTimeout\(\(\) => \{ location\.hash = desk; \}, 750\); \}/);
-    assert.match(js, /const DESK_VIEWS = \{ '#feed': 'feed', '#news': 'news' \};/);
-    assert.match(js, /\$\('#feed'\)\.hidden = view !== 'feed'; \$\('#news'\)\.hidden = view !== 'news'; \$\('#room'\)\.hidden = view !== 'room';/);
+    assert.match(js, /const DESK_VIEWS = \{ '#feed': 'feed', '#news': 'news', '#games': 'games' \};/);
+    assert.match(js, /\$\('#feed'\)\.hidden = view !== 'feed'; \$\('#news'\)\.hidden = view !== 'news'; \$\('#room'\)\.hidden = view !== 'room'; \$\('#games'\)\.hidden = view !== 'games';/);
     assert.ok(selectorsWith(read('style.css'), /transform-origin/).has('.frame[data-zoom=news] .stage'), 'the zoom goes into the TV');
   });
 
@@ -430,7 +430,7 @@ describe('app/app.js', () => {
     assert.doesNotMatch(js, /let syncing/, 'the in-flight guard is createRefresher, not a flag that drops the second event');
     // One round: Product Feed's state (unless busy), and News's state with (outside the feed) the
     // edition and breaking story, without reloading Product Feed's state a second time.
-    assert.match(js, /const \[feedChanged, , gotFeed\] = await Promise\.all\(\[\s*busy\(\) \? false : reloadState\(\),\s*\$\('#feed'\)\.hidden \? news\.refresh\(\{ xp: false \}\) : news\.sync\(\),\s*feed\.articles\.length \? false : loadFeed\(\),\s*\]\);/);
+    assert.match(js, /const \[feedChanged, , gotFeed\] = await Promise\.all\(\[\s*busy\(\) \? false : reloadState\(\),\s*\$\('#feed'\)\.hidden \? news\.refresh\(\{ xp: false \}\) : news\.sync\(\),\s*feed\.articles\.length \? false : loadFeed\(\),\s*\$\('#games'\)\.hidden \? games\.sync\(\) : games\.refresh\(\),\s*\]\);/);
     assert.match(read('news.js'), /async function refresh\(\{ xp = true \} = \{\}\) \{/);
   });
 
@@ -492,10 +492,10 @@ describe('app/app.js', () => {
 
   test('a reload skipped or dropped because of a change here gets one more round once both states are idle', () => {
     const js = read('app.js');
-    assert.match(js, /if \(store\.missed \|\| news\.missed\(\)\) retryWhenIdle\(\);/);
+    assert.match(js, /if \(store\.missed \|\| news\.missed\(\) \|\| games\.missed\(\)\) retryWhenIdle\(\);/);
     // A fresh round (force): asked from inside the round that is finishing, a plain catchUp() would
     // only hand back that same round (see createRefresher's test: a call during a run shares it).
-    assert.match(js, /function retryWhenIdle\(\) \{\s*if \(retryQueued\) return;\s*retryQueued = true;\s*Promise\.all\(\[store\.whenIdle\(\), news\.whenIdle\(\)\]\)\.then\(\(\) => \{ retryQueued = false; if \(ready\) catchUp\(\{ force: true \}\); \}\);\s*\}/);
+    assert.match(js, /function retryWhenIdle\(\) \{\s*if \(retryQueued\) return;\s*retryQueued = true;\s*Promise\.all\(\[store\.whenIdle\(\), news\.whenIdle\(\), games\.whenIdle\(\)\]\)\.then\(\(\) => \{ retryQueued = false; if \(ready\) catchUp\(\{ force: true \}\); \}\);\s*\}/);
     assert.match(read('news.js'), /missed: \(\) => store\.missed,\s*\/\*\*[^*]*\*\/\s*whenIdle: \(\) => store\.whenIdle\(\),/);
   });
 
@@ -511,7 +511,7 @@ describe('app/app.js', () => {
 
   test('leaving a tab sends what is waiting at once (hidden or blur), so the tab switched to reads it', () => {
     const js = read('app.js');
-    assert.match(js, /function sendNow\(\) \{ if \(!ready\) return; store\.flush\(\); news\.flush\(\); \}/);
+    assert.match(js, /function sendNow\(\) \{ if \(!ready\) return; store\.flush\(\); news\.flush\(\); games\.flush\(\); \}/);
     assert.match(js, /document\.addEventListener\('visibilitychange', \(\) => \{ if \(document\.visibilityState === 'visible'\) syncTab\(\); else sendNow\(\); \}\);/);
     assert.match(js, /window\.addEventListener\('blur', sendNow\);/);
     assert.match(read('news.js'), /flush: \(\) => store\.flush\(\),/);
@@ -520,7 +520,7 @@ describe('app/app.js', () => {
   test('a tab catches up before it can act: on becoming visible, on focus, and when the feed opens', () => {
     const js = read('app.js');
     assert.match(js, /window\.addEventListener\('focus', syncTab\);/);
-    assert.match(js, /const \[feedChanged, , gotFeed\] = await Promise\.all\(\[\s*busy\(\) \? false : reloadState\(\),\s*\$\('#feed'\)\.hidden \? news\.refresh\(\{ xp: false \}\) : news\.sync\(\),\s*feed\.articles\.length \? false : loadFeed\(\),\s*\]\);/);
+    assert.match(js, /const \[feedChanged, , gotFeed\] = await Promise\.all\(\[\s*busy\(\) \? false : reloadState\(\),\s*\$\('#feed'\)\.hidden \? news\.refresh\(\{ xp: false \}\) : news\.sync\(\),\s*feed\.articles\.length \? false : loadFeed\(\),\s*\$\('#games'\)\.hidden \? games\.sync\(\) : games\.refresh\(\),\s*\]\);/);
     assert.match(js, /if \(ready\) \{ renderFeed\(\); reloadState\(\)\.then\(changed => \{ if \(changed && !\$\('#feed'\)\.hidden\) keepFocus\(renderFeed\); \}\); \}/);
   });
 
@@ -588,5 +588,110 @@ describe('app/app.js', () => {
 
   test('the "Sample picks" label shows only when the server marks the feed as a sample', () => {
     assert.match(read('app.js'), /feed\.sample === true \? '<span>Sample picks from real articles<\/span>' : ''/);
+  });
+});
+
+describe('the Games desk in the house (G-5)', () => {
+  test('the Games desk is its own hidden section: its world, the quest path, the rail, the capsule, the play layer and the week card', () => {
+    const html = read('index.html');
+    assert.match(html, /<link rel="stylesheet" href="desks\/games\/games\.css">\s*<link rel="stylesheet" href="desks\/games\/page\.css">/);
+    assert.match(html, /<section id="games" class="view games" hidden aria-labelledby="gamesTitle" data-games-view="map">/);
+    const games = html.match(/<section id="games"[\s\S]*?\n<\/section>/)[0];
+    // Its own world: the three plates, lit by app.js's renderScene like the study's (class plate, data-phase).
+    for (const [phase, file] of [['morning', 'games-day'], ['golden', 'games-golden'], ['night', 'games-night']]) {
+      assert.match(games, new RegExp(`<img class="plate" data-phase="${phase}" src="assets/games/${file}\\.webp"`));
+    }
+    assert.match(games, /<div class="gworld">\s*<div class="gstage">/);
+    assert.match(games, /<div id="gamesPath" aria-hidden="true"><\/div>\s*<nav class="gstops" id="gamesStops" aria-label="This week’s quest path"><\/nav>/);
+    assert.match(games, /<nav class="rail glass" id="gamesRail" aria-label="Games sections">\s*<a class="rb back" href="#" aria-label="Back to the room"/);
+    assert.match(games, /<button class="rb" type="button" data-games-go="today" aria-current="true" aria-label="Today’s game"/);
+    // Your progress and Milestones wait for Snow's pick (G-6); Opponents is Phase 2: promises, not controls.
+    assert.match(games, /<span class="rb soon" role="img" aria-label="Your progress, coming after Snow’s pick"/);
+    assert.match(games, /<span class="rb soon" role="img" aria-label="Milestones, coming after Snow’s pick"/);
+    assert.match(games, /<span class="rb soon" role="img" aria-label="Opponents, coming in Phase 2"/);
+    assert.match(games, /<h1 id="gamesTitle"><span class="sr">Games: <\/span>Ready to play, Snow\?<\/h1>/);
+    assert.match(games, /<button type="button" class="pill gtoggle" id="gamesToggle">Play<\/button>/);
+    assert.match(games, /<div class="gplay" id="gamesPlay" hidden>/);
+    assert.match(games, /<h2 id="gamesPlayTitle" class="sr" tabindex="-1">Today’s game<\/h2>\s*<div id="gamesSwitch"><\/div>\s*<div id="gamesWindow"><\/div>/);
+    assert.match(games, /<aside class="gaside" id="gamesAside" aria-label="Your progress"><\/aside>/);
+    assert.match(games, /<section class="glass gweek" id="gamesWeek" aria-labelledby="gamesWeekTitle">\s*<h2 id="gamesWeekTitle">This week’s path<\/h2>/);
+    // One h1; the h2s in the skeleton (the aside's and the window's are drawn).
+    assert.equal((games.match(/<h1\b/g) || []).length, 1);
+    assert.deepEqual([...games.matchAll(/<h2\b[^>]*id="(\w+)"/g)].map((m) => m[1]), ['gamesPlayTitle', 'gamesWeekTitle']);
+  });
+
+  test('the chessboard opens Games, #games is routed like #news, and the room zooms into the chessboard', () => {
+    const js = read('app.js');
+    assert.match(js, /import \{ createGamesPage \} from '\.\/desks\/games\/page\.js';/);
+    assert.match(js, /\{ id: 'games', name: 'Games', [^}]*go: 'games' \}/);
+    assert.match(js, /const games = createGamesPage\(\{ toast, isReady: \(\) => ready, phase \}\);/);
+    assert.match(js, /else if \(view === 'games'\) \{ renderScene\(\); games\.open\(\); window\.scrollTo\(0, 0\); \}/);
+    assert.match(js, /if \(view !== 'games'\) games\.close\(\);/);
+    assert.ok(selectorsWith(read('style.css'), /transform-origin/).has('.frame[data-zoom=games] .stage'), 'the zoom goes into the chessboard');
+    // The study's backdrop stays out of sight behind the Games world.
+    assert.ok(rulesFor(read('style.css'), '.backdrop[data-view=games]').some((b) => /display\s*:\s*none/.test(b)));
+    assert.ok(rulesFor(read('style.css'), '.view.games').some((b) => /min-height\s*:\s*100vh/.test(b)));
+  });
+
+  test('page.js: the progress through the state client with this tab’s own lines, the summary read back after a save', () => {
+    const pj = read('desks/games/page.js');
+    assert.match(pj, /import \{ GET_TIMEOUT, createStateClient, newestAnswer, timeoutSignal \} from '\.\.\/\.\.\/lib\.js';/);
+    assert.match(pj, /url: PROGRESS_URL,\s*normalize: normalizeProgress,\s*empty: blankProgress,\s*getState: \(\) => \(\{ desk: 'games', history: ownLines \}\),/);
+    assert.match(pj, /const PROGRESS_URL = '\/api\/games\/progress';/);
+    assert.match(pj, /const TODAY_URL = '\/api\/games\/today';/);
+    assert.match(pj, /const r = await fetch\(url, \{ cache: 'no-store', signal: timeoutSignal\(GET_TIMEOUT\) \}\);/);
+    assert.doesNotMatch(pj, /fetch\([^)]*\{ cache: 'no-store' \}\)/, 'no GET without a timeout');
+    assert.match(pj, /const take = todayAnswers\.start\(\);\s*try \{\s*const d = await getJson\(TODAY_URL\);\s*if \(take\(\)\) today = /);
+    assert.match(pj, /function onRound\(line\) \{\s*const key = roundKey\(line\);\s*if \(!key\) return;\s*ownLines\[key\] = line;\s*store\.save\(\);\s*toast\(rewardText\(line\)\);/);
+    assert.match(pj, /store\s*\.whenIdle\(\)\s*\.then\(freshProgress\)/, 'the summary comes back from the server once the save has landed');
+    assert.match(pj, /const freshProgress = |async function freshProgress\(\) \{\s*const r = await store\.catchUp\(applyProgress\);/);
+    assert.doesNotMatch(pj, /store\.reload\(/, 'never reloads without the load fallback');
+    assert.match(pj, /onTooLarge: \(\) => toast\(/);
+    assert.match(pj, /missed: \(\) => store\.missed,/);
+    assert.match(pj, /whenIdle: \(\) => store\.whenIdle\(\),/);
+    assert.match(pj, /flush: \(\) => store\.flush\(\),/);
+  });
+
+  test('page.js: the window is mounted with the day, slot, mode and round, and finished before it is left (map, close, pagehide)', () => {
+    const pj = read('desks/games/page.js');
+    assert.match(pj, /const round = nextRound\(history\(\), day\.date, slot\);\s*win = createGameWindow\(box, \{ day, slot, mode, round, now, onRound, onMode: \(m\) => \{ mode = m; \} \}\);/);
+    assert.match(pj, /function leaveWindow\(\) \{\s*if \(!win\) return;\s*const w = win;\s*win = null;\s*w\.finish\(\);\s*w\.unmount\(\);/);
+    assert.match(pj, /function showMap\(\) \{\s*leaveWindow\(\);/);
+    assert.match(pj, /function close\(\) \{\s*leaveWindow\(\);\s*view = 'map';/);
+    assert.match(pj, /window\.addEventListener\('pagehide', \(\) => \{\s*if \(win\) win\.finish\(\);\s*store\.flushOnExit\(\);\s*\}\);/);
+    // The weekend switch waits while a round is playing; a stop that isn't today's only explains itself.
+    assert.match(pj, /if \(playing\(\)\) return toast\(/);
+    assert.match(pj, /if \(s\.state === 'today' \|\| s\.state === 'today-solved'\) showPlay\(\);\s*else toast\(stopToast\(s\)\);/);
+    // window.js takes the round number the page counted.
+    assert.match(read('desks/games/window.js'), /round = 1, now = Date\.now, onRound, onMode \} = \{\}\) \{\s*let state = startRound\(day, \{ mode, slot, round, now: now\(\) \}\);/);
+  });
+
+  test('page.js puts agent text in the page only through textContent or page-html.js', () => {
+    const pj = read('desks/games/page.js');
+    for (const [, value] of pj.matchAll(/\.innerHTML = ([^;]+);/g)) {
+      assert.match(value, /^(rankPillHtml\(aside\.rank\)|streakPillHtml\(streakText\(P\.summary\)\)|pathSvg\(pathPoints\(st\)\)|stopsHtml\(st\)|weekCardHtml\(\{[^;]*\}\)|asideHtml\(asideView\(P\.summary, st\)\)|weekend\(\) \? weekendSwitchHtml\([^;]*\) : ''|noGameHtml\(\)|'')$/, value);
+    }
+    assert.doesNotMatch(pj, /insertAdjacentHTML|outerHTML|document\.write/);
+    assert.match(pj, /\$\('#gamesWila'\)\.textContent = wilaLineFor\(/);
+    assert.match(pj, /\$\('#gamesDay'\)\.textContent = /);
+  });
+
+  test('page.js: Play pressed while today is still loading gets its window once the day lands, on the redraw after the load', () => {
+    const pj = read('desks/games/page.js');
+    assert.match(pj, /function mountIfWaiting\(\) \{\s*if \(view === 'play' && !win && currentDay\(\)\) mountWindow\(\);\s*\}/);
+    // Every full redraw runs it, before the switch is drawn, so open()'s render after the first load and refresh()'s after a late file both mount.
+    assert.match(pj, /renderAside\(st\);\s*mountIfWaiting\(\);\s*renderSwitch\(\);/);
+    assert.match(pj, /await loading;\s*if \(showing\(\)\) render\(\);/);
+    assert.match(pj, /await Promise\.all\(\[loadToday\(\), freshProgress\(\)\]\);\s*if \(showing\(\)\) render\(\);/);
+    // Games strings are curly, the save and load toasts included.
+    for (const [, , msg] of pj.matchAll(/toast\((['"`])((?:(?!\1).)*)\1/g)) assert.doesNotMatch(msg, /'/, `straight apostrophe in: ${msg}`);
+  });
+
+  test('the Games page has no motion but the today stop’s soft glow, and reduced motion turns it off', () => {
+    const css = stripCssComments(read('desks/games/page.css'));
+    const animated = selectorsWith(css, /animation\s*:/);
+    assert.deepEqual([...animated].filter((s) => !s.startsWith('.gstop.today .gdot')).length, 0, [...animated].join(', '));
+    assert.match(mediaBlock(css, '(prefers-reduced-motion:reduce)'), /\.gstop\.today \.gdot\{animation:none\}/);
+    assert.doesNotMatch(css, /mix-blend-mode/);
   });
 });
