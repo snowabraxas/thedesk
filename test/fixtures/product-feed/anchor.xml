@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:anchor="https://anchor.fm/xmlns" xmlns:googleplay="http://www.google.com/schemas/play-podcasts/1.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.0">
+  <channel>
+    <title>How I AI</title>
+    <description>Conversations with people who use AI at work.</description>
+    <link>https://podcasters.spotify.com/pod/show/how-i-ai</link>
+    <itunes:author>ChatPRD</itunes:author>
+    <itunes:type>episodic</itunes:type>
+    <item>
+      <title><![CDATA[Claire Vo: running a product org with agents]]></title>
+      <description><![CDATA[<p>Claire walks through her agent setup.</p><p>Links: <a href="https://chatprd.ai">ChatPRD</a></p>]]></description>
+      <link>https://podcasters.spotify.com/pod/show/how-i-ai/episodes/claire-vo-agents-e2abc</link>
+      <guid isPermaLink="false">a1b2c3d4-ep1</guid>
+      <dc:creator>ChatPRD</dc:creator>
+      <pubDate>Thu, 27 Nov 2026 09:00:00 GMT</pubDate>
+      <enclosure url="https://anchor.fm/s/1035b1568/podcast/play/1/episode.mp3" length="61000000" type="audio/mpeg"/>
+      <itunes:summary>Claire walks through her agent setup.</itunes:summary>
+      <itunes:explicit>false</itunes:explicit>
+      <itunes:duration>3755</itunes:duration>
+      <itunes:image href="https://d3t3ozftmdmh3i.cloudfront.net/cover.jpg"/>
+      <itunes:episodeType>full</itunes:episodeType>
+    </item>
+    <item>
+      <title><![CDATA[Evals with Hamel Husain]]></title>
+      <description><![CDATA[How to find hidden failures.]]></description>
+      <link>https://podcasters.spotify.com/pod/show/how-i-ai/episodes/evals-with-hamel-e2def</link>
+      <guid isPermaLink="false">a1b2c3d4-ep2</guid>
+      <dc:creator>ChatPRD</dc:creator>
+      <pubDate>Mon, 24 Nov 2026 09:00:00 GMT</pubDate>
+      <enclosure url="https://anchor.fm/s/1035b1568/podcast/play/2/episode.mp3" length="58000000" type="audio/mpeg"/>
+      <itunes:duration>1:02:35</itunes:duration>
+    </item>
+  </channel>
+</rss>
