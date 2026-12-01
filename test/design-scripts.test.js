@@ -38,11 +38,11 @@ describe('scripts/audit.js: the News desk\'s friendly states (N7) in the states 
     assert.match(audit, /\.\.\.\(st\.n7 \? \{ each: runs\.map\(r => \(\{ text: r\.text, where: r\.where, ratio: \+r\.worst\.toFixed\(2\) \}\)\) \} : \{\}\)/, 'every run kept in --json, to read a state\'s own words apart');
   });
 
-  test("the room's desk list with the longest News rows (stale or no edition, with a breaking story), where the list shows", () => {
+  test("the room's desk list with the longest News rows (stale or no edition, with a breaking story), on a phone", () => {
     assert.match(audit, /row: 'No new edition · breaking story', edition: asEdition\(daysBefore\(3\)\)/);
     assert.match(audit, /row: 'Not ready yet · breaking story', fail: 'down'/);
     assert.match(audit, /n7room: true, name: `N7 desk list, \$\{n7\.name\}`, root: '#deskList'/);
-    assert.match(audit, /st\.n7room\s*\? sz\.w === 390 \|\| \(\(sz\.w === 844 \|\| sz\.w === 768\) && phase === PHASES\[0\]\)/);
+    assert.match(audit, /st\.n7room\s*\? sz\.w === 390\n/, 'on a phone: the list shows up to 720px wide');
   });
 
   test('every News page waits for the status panel to show (it is held a moment as the page opens)', () => {

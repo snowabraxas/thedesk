@@ -915,7 +915,7 @@ async function run() {
         { name: "Wila's line after Not now", root: '#dialogue', act: async p => { await p.click('#hideDialogue'); await p.click('#wilaOrb'); await p.locator('#dialogue:not([hidden])').waitFor(); } },
         { name: 'a toast', root: '#toast', act: async p => { await p.locator('#hotspots .hs[data-id=opps]').click({ force: true }); await holdToast(p); } },
         // N7: the desk list's News row in the states whose words are longest (a stale edition, or none, with
-        // the test Desk's breaking story), where the list shows (phones, sideways, the tablet).
+        // the test Desk's breaking story), on a phone (the list shows up to 720px wide), in every light.
         ...[
           { name: 'stale edition, breaking story', row: 'No new edition · breaking story', edition: asEdition(daysBefore(3)) },
           { name: 'no edition, breaking story', row: 'Not ready yet · breaking story', fail: 'down' },
@@ -967,11 +967,12 @@ async function run() {
     // 1366x768, 1024x768 and 768x1024 (the toast sits over a different part of the study at each). N7's News
     // states also at 1100x800 in every light (one column, the deeper veil under 1440), and at 844x390 and
     // 768x1024 in the morning (the phone held sideways, the tablet: nothing covered, every control a finger).
-    // Only the sizes --sizes names (all of these by default).
+    // The room's desk list with N7's longest News rows at 390 in every light. Only the sizes --sizes names
+    // (all of these by default).
     const stateSizes = [{ w: 1440, h: 900 }, { w: 390, h: 844 }, { w: 844, h: 390 }, { w: 1366, h: 768 }, { w: 1100, h: 800 }, { w: 1024, h: 768 }, { w: 768, h: 1024 }]
       .filter(sz => SIZES.some(x => x.w === sz.w && x.h === sz.h));
     const stateHere = (sz, st, phase) => (st.n7room
-      ? sz.w === 390 || ((sz.w === 844 || sz.w === 768) && phase === PHASES[0])
+      ? sz.w === 390
       : st.n7
       ? sz.w === 1440 || sz.w === 390 || sz.w === 1100 || ((sz.w === 844 || sz.w === 768) && phase === PHASES[0])
       : sz.w === 1100 ? false : sz.w === 1440 || sz.w === 390 ? true : sz.h < 500 ? st.name === 'the notes drawer' : /toast/.test(st.name));

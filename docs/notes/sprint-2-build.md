@@ -760,3 +760,50 @@ The status panels' words (late, stale, sample, can't reach) are 11.75 at worst: 
 **Screens re-shot** on the merged code into `docs/screens/n7/` (each state on its own test Desk made with `--day=2026-11-30`, shot with `--now=2026-11-30T10:00:00-05:00`, early at 5:00, on port 4452). Every Desk was byte-identical before and after its shots (md5 of every file, taken after the server's first load). Each state is shot at 1440 and 390 in morning light, first screen and full page. Fresh and both can't-reach states are also shot at night (at 1440 as asked, and at 390 too).
 
 `docs/screens/n7/`, 52 files: `<state>-news-morning-1440.png`, `-1440-screen.png`, `-390.png` and `-390-screen.png` for `early`, `fresh`, `late`, `sample`, `stale`, `stale-week`, `thin-0`, `thin-2`, `unreachable` (the edition kept) and `unreachable-none` (no edition), plus `<state>-news-night-{1440,390}{,-screen}.png` for `fresh`, `unreachable` and `unreachable-none`. Each shot's `#news[data-state]` was the state it names (thin ones are `fresh`). PNGs stay out of git.
+
+### N7 fixes after the merge's closing check (on eeb215e)
+
+The tester and the attacker both passed eeb215e with no blockers. These are the seven things they asked for. Each has tests, and each test fails with its fix taken out.
+
+1. **A stale edition plus a failed fetch lit the TV.** After a 503 or a refused connection the page's state is "can't reach", so `signals()` stopped calling the kept edition stale: the room said "News · 3 new" and glowed over a three-day-old edition. Now `signals()` judges the edition by its own date: `keptEditionState()` is `pageState` with `fetchFailed: false`, held like the page's until the server answers. Tests in `test/news-page.test.js`: stale, then 503; stale, then refused; a fresh edition kept under the panel still counts its unread stories.
+2. **The row and the TV's name with a breaking story.** A stale edition, or no edition, showed only "breaking story". `newsWords` in `tv-lib.js` now words both, from the signals:
+
+   | State | Desk-list row | TV's name (its full tag) |
+   | --- | --- | --- |
+   | unread | 3 new · breaking story | News · 3 new · breaking story |
+   | stale | No new edition · breaking story | News · No new edition · breaking story |
+   | no edition | Not ready yet · breaking story | News · Not ready yet · breaking story |
+   | all read | All read · breaking story | News · breaking story |
+   | no top stories | breaking story | News · breaking story |
+
+   Without a breaking story, the same words without " · breaking story". The TV's name now also says "No new edition" or "Not ready yet" (it said just "News"). An all-read TV is still just "News", as N5 made it.
+   - The mark, the glow and the short tag on phones ("News", "News · 3 new") are unchanged. The row is bold while something is new: unread stories, or a breaking story.
+   - Measured in Chrome: the row never clips at 320, 360, 375, 390 or 430. At 320 and 360 the longest rows wrap at the dot onto two lines (the row grows from 58 to 62px); from 375 they fit on one. The hovered tag with a mouse at 1024, 1280 and 1440 is one line, inside the painting, and nothing is painted over its letters.
+   - The audit's states pass now measures the desk list with the two longest rows at 390 in every light, and at 844x390 and 768x1024 in the morning.
+3. **The sample's date line** read "Monday 7 December", the sample file's made-up date a week ahead. While the sample shows, the date line is today's in Toronto: "Monday 30 November · Morning edition · Sample stories" (`dateLine` in `news-lib.js`). A real edition keeps its own date. The sample file is unchanged.
+4. **The room checks by itself.** While the room is on screen, News's midnight and 5:30 to 6:30 checks run there too. The checks run while `#news` or the room shows (`roomShown`), `renderRoom` ends with `news.watch()`, and each check's answer redraws the room (`onChecked`). They are counted from the last answer and stop on another desk or a hidden tab, as on the News page. Fake-clock test: stale at 5:50, the edition written at 5:55, and "3 new" (TV "News · 3 new") by 6:01 with no tab return. On another desk nothing is asked.
+5. **`editionLine` names the year** when the edition isn't from this year in Toronto: "Tuesday 1 January 2019 · Morning edition". New Year's Eve at 21:00 in Toronto is still this year.
+6. **Early-state shots have no breaking story.** `screens-home --state=early` writes yesterday's edition and no breaking story, and prints the shoot command at 5:00. The audit's early state answers no breaking story either.
+7. **The ~/agent-house guard in `screens-home` compares real paths.** Symlinks are followed (the real path of the nearest part that exists). Letter case is ignored on macOS and Windows. The same folder is also matched by device and inode. A symlink that leads nowhere is refused. Every file the script writes or removes is checked before anything is touched, which also covers a test Desk whose `desks` folder was later swapped for a symlink.
+   - The tests use a pretend HOME with its own agent-house, never the real one, and cover: `AGENT-HOUSE/x`, `Agent-House`, `HOME/agent-house/x`, a symlink into it, a symlink to the home holding it, a dangling symlink into it, and a swapped `desks` folder. In every case the pretend agent-house is unchanged, Snow's pretend `news.json` included.
+   - Against the old guard, the case, symlink and swapped-folder tests fail.
+
+**Checked after these fixes** (the app at f50a7a8; the room runs with the audit's desk-list states at 390 only, as committed after it, since the list shows up to 720px wide; the same test Desks on ports 4450 and 4451, md5-identical before and after; four runs side by side, each under `timeout 2400`).
+
+| Run | Fresh | Used |
+| --- | --- | --- |
+| News view, default sizes and lights | exit 0, 997 s | exit 0, 994 s |
+| Room view, contrast and states (`--passes=contrast,states`) | exit 0, 224 s | exit 0, 219 s |
+
+- `npm test`: 1,576 pass.
+- News: no text under 4.5:1 and no control under a 44px finger. The worst per state is unchanged (4.59 to 4.67, the glance caption "stories"). The early state now has no banner (80 runs, not 84); its worst is Wila's line with the 5:30 note, 4.83 at night at 1440.
+- Room: no text under 4.5:1 and none of 1,146 controls under a finger, on each Desk. The desk list with "No new edition · breaking story" and with "Not ready yet · breaking story" at 390 in every light is worst at 4.80 on the used Desk (its Product Feed row, "All read") and 5.13 on the fresh one; the News row itself is above that.
+
+**Screens re-shot** (test Desks in `.tmp-n7/s2` on port 4452, each md5-identical before and after its shots):
+- `sample-news-morning-{1440,390}{,-screen}.png`: today's date on the sample.
+- `early-news-morning-{1440,390}{,-screen}.png`: no banner at 5:00 (`--state=early`).
+- New:
+  - `stale-desklist-390.png` and `stale-breaking-desklist-390.png`: the desk list alone, at twice the pixels.
+  - `stale-room-morning-{390,1440}.png` and `stale-breaking-room-morning-{390,1440}.png`: the room, with the TV quiet; with the breaking story, the TV's mark shows.
+
+Not changed here: two tabs marking the same story read at the same instant pay XP twice (a known follow-up, not N7's).
