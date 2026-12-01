@@ -975,7 +975,8 @@ async function run() {
       const runs = await contrast(page, st.root);
       const low = runs.filter(r => r.worst < MIN_RATIO).sort((a, b) => a.worst - b.worst);
       const worst = runs.reduce((m, r) => (r.worst < m.worst ? r : m), { worst: Infinity });
-      report.contrast.push({ where, runs: runs.length, worst: +worst.worst.toFixed(2), worstText: worst.text, worstWhere: worst.where, low: low.map(r => ({ text: r.text, where: r.where, ratio: +r.worst.toFixed(2), scrolledTo: r.at })) });
+      // N7's states keep every run's worst in --json, so a state's own words (its panel, its heading) can be read apart from the page's.
+      report.contrast.push({ where, runs: runs.length, worst: +worst.worst.toFixed(2), worstText: worst.text, worstWhere: worst.where, low: low.map(r => ({ text: r.text, where: r.where, ratio: +r.worst.toFixed(2), scrolledTo: r.at })), ...(st.n7 ? { each: runs.map(r => ({ text: r.text, where: r.where, ratio: +r.worst.toFixed(2) })) } : {}) });
       console.log(`state    ${where.padEnd(30)} ${runs.length} runs, worst ${worst.worst.toFixed(2)} "${worst.text}"${low.length ? `  ${low.length} UNDER ${MIN_RATIO}` : ''}`);
       if (!runs.length) fail(`state ${where}: no text measured in ${st.root}`);
       for (const r of low.slice(0, 8)) { console.log(`    ${r.worst.toFixed(2)}  "${r.text}"  ${r.where} (scrolled to ${r.at})`); fail(`contrast ${where}: ${r.worst.toFixed(2)} "${r.text}"`); }

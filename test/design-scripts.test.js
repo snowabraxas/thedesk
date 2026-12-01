@@ -34,6 +34,7 @@ describe('scripts/audit.js: the News desk\'s friendly states (N7) in the states 
     assert.match(audit, /\.filter\(sz => SIZES\.some\(x => x\.w === sz\.w && x\.h === sz\.h\)\)/, 'only the sizes --sizes names');
     assert.match(audit, /if \(st\.n7 && HOVER && !isTouch\(sz\)\) await hoverControls\(page, where\);/);
     assert.match(audit, /if \(HOVER && !isTouch\(sz\)\) await hoverControls\(page, where\);/, 'the page pass hovers through the same function');
+    assert.match(audit, /\.\.\.\(st\.n7 \? \{ each: runs\.map\(r => \(\{ text: r\.text, where: r\.where, ratio: \+r\.worst\.toFixed\(2\) \}\)\) \} : \{\}\)/, 'every run kept in --json, to read a state\'s own words apart');
   });
 
   test('every News page waits for the status panel to show (it is held a moment as the page opens)', () => {
