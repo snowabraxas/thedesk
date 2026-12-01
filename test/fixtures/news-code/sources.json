@@ -1,0 +1,52 @@
+{
+  "about": "A small source list for the News collector's and runner's tests (test/news-run.test.js). Every address is on example sites.",
+  "sources": [
+    {
+      "name": "Lab blog", "label": "OpenAI", "bucket": "ai_ar", "outlet": "openai.com", "url": "https://lab.example/news/rss.xml",
+      "kind": "feed", "tier": "A", "role": "story", "free": "free", "window": "36h", "status": "keep",
+      "filters": { "exclude_url": ["/business/customer-stories/"] }
+    },
+    {
+      "name": "Wire (all)", "label": "TechCrunch", "bucket": "daily", "outlet": "techcrunch.com", "url": "https://wire.example/feed/",
+      "kind": "feed", "tier": "B", "role": "story", "free": "free", "window": "36h", "status": "keep"
+    },
+    {
+      "name": "Wire (AI)", "label": "TechCrunch", "bucket": "ai_ar", "outlet": "techcrunch.com", "url": "https://wire.example/category/ai/feed/",
+      "kind": "feed", "tier": "B", "role": "story", "free": "free", "window": "36h", "status": "keep"
+    },
+    {
+      "name": "Paper", "label": "Ars Technica", "bucket": "ai_ar", "outlet": "arstechnica.com", "url": "https://paper.example/ai/feed/",
+      "kind": "feed", "tier": "B", "role": "story", "free": "free", "window": "36h", "status": "keep",
+      "filters": { "also": ["https://paper.example/ai/feed/?paged=2"] }
+    },
+    {
+      "name": "Metered mag", "label": "The Verge", "bucket": "daily", "outlet": "theverge.com", "url": "https://metered.example/rss/ai.xml",
+      "kind": "feed", "tier": "B", "role": "corroborate", "free": "metered", "window": "36h", "status": "fix"
+    },
+    {
+      "name": "China wire", "label": "TechNode", "bucket": "china", "outlet": "technode.com", "url": "https://china-wire.example/feed/",
+      "kind": "feed", "tier": "B", "role": "story", "free": "free", "window": "36h", "status": "fix", "region_hint": "china",
+      "filters": { "truncate_kb": 16 }
+    },
+    {
+      "name": "China rewrites", "label": "Pandaily", "bucket": "china", "outlet": "pandaily.com", "url": "https://china-rewrites.example/feed/",
+      "kind": "feed", "tier": "D", "role": "corroborate", "free": "free", "window": "36h", "status": "watch", "region_hint": "china"
+    },
+    {
+      "name": "Aggregator", "label": "Techmeme", "bucket": "daily", "outlet": "techmeme.com", "url": "https://aggregator.example/feed.xml",
+      "kind": "feed", "tier": "D", "role": "signal", "free": "free", "window": "36h", "status": "keep"
+    },
+    {
+      "name": "Newsletter", "label": "Interconnects", "bucket": "ai_ar", "outlet": "interconnects.ai", "url": "https://letter.example/feed",
+      "kind": "feed", "tier": "C", "role": "story", "free": "mostly-free", "window": "8d", "status": "fix"
+    },
+    {
+      "name": "Lab page", "label": "Lab page", "bucket": "ai_ar", "outlet": "Lab", "url": "https://lab-page.example/news",
+      "kind": "page", "tier": "A", "role": "story", "free": "free", "window": "36h", "status": "fix"
+    },
+    {
+      "name": "Blocked paper", "label": "Blocked", "bucket": "daily", "outlet": "blocked.example", "url": "https://blocked.example/rss",
+      "kind": "feed", "tier": "B", "role": "story", "free": "unknown", "window": "36h", "status": "disabled", "note": "blocks our User-Agent"
+    }
+  ]
+}
