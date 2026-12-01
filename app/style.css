@@ -216,6 +216,12 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .hs.tv.tv-breaking .bmark{opacity:1;transform:none;pointer-events:auto}
 .hs.tv .bmark svg.ic{width:78%;height:78%;stroke-width:2.2}
 .hs.tv .bmark circle{fill:currentColor}
+/* The chessboard (Games, G-7): app.js sets `game-waiting` while a game of the day is still to be played and
+   `game-done` once every one is; its mark (.gmark, a tick) belongs to game-done, as the TV's belongs to
+   tv-breaking. The tag says the state in words. The designer owns the look of all three; until then these two
+   lines only keep the mark out of sight and out of the way (never a raw tick on the board, never a tap target). */
+.hs.board .gmark{position:absolute;opacity:0;pointer-events:none}
+.hs.board.game-done .gmark{opacity:1}
 /* Each tag holds a full and a short label; the short one shows on touch screens (below). */
 .hs .tag .tshort{display:none}
 

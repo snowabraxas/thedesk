@@ -9,6 +9,7 @@ import {
 import { createNewsPage } from './news.js';
 import { createGamesPage } from './desks/games/page.js';
 import { createRefresher, newsWords, readSignals } from './tv-lib.js';
+import { boardWords } from './desks/games/board-lib.js';
 import { ellipsePoints, layoutLabels, maxLabels, roomFor } from './map-lib.js';
 
 /* ================= constants ================= */
@@ -184,14 +185,16 @@ const TV_SCREEN = '<span class="screen" aria-hidden="true"></span>';
 // Every tag has its full label and a short one for touch screens (style.css shows one).
 const TAG_PARTS = '<span class="tfull"></span><span class="tshort"></span>';
 const TV_MARK = `<span class="bmark" aria-hidden="true">${ICON.onAir}</span>`;
+// The chessboard (Games) has a mark too (G-7): shown once every game of the day is played. Its tag says the state in words.
+const BOARD_MARK = `<span class="gmark" aria-hidden="true">${ICON.check}</span>`;
 // An extra box of an object's art, inside its button (so a tap there is the button's), in % of the button.
 const pct = (n) => `${Math.round(n * 1e4) / 1e4}%`;
 const extraBox = (o, [l, t, w, h]) =>
   `<span class="hx" style="left:${pct((100 * (l - o.l)) / o.w)};top:${pct((100 * (t - o.t)) / o.h)};width:${pct((100 * w) / o.w)};height:${pct((100 * h) / o.h)}"></span>`;
 function buildHotspots() {
   $('#hotspots').innerHTML = OBJECTS.map(o =>
-    `<button class="hs${o.id === 'news' ? ' tv' : ''}" data-id="${o.id}" style="left:${o.l}%;top:${o.t}%;width:${o.w}%;height:${o.h}%" aria-label="${esc(o.name)}">
-      <span class="glow"></span>${o.id === 'news' ? TV_SCREEN : ''}${(o.more || []).map(m => extraBox(o, m)).join('')}<span class="tag${o.tagIn ? ' in' : ''}">${TAG_PARTS}</span>${o.id === 'news' ? TV_MARK : ''}</button>`).join('');
+    `<button class="hs${o.id === 'news' ? ' tv' : o.id === 'games' ? ' board' : ''}" data-id="${o.id}" style="left:${o.l}%;top:${o.t}%;width:${o.w}%;height:${o.h}%" aria-label="${esc(o.name)}">
+      <span class="glow"></span>${o.id === 'news' ? TV_SCREEN : ''}${(o.more || []).map(m => extraBox(o, m)).join('')}<span class="tag${o.tagIn ? ' in' : ''}">${TAG_PARTS}</span>${o.id === 'news' ? TV_MARK : o.id === 'games' ? BOARD_MARK : ''}</button>`).join('');
   $('#hotspots').addEventListener('click', e => { const b = e.target.closest('.hs'); if (b) pressObject(b.dataset.id); });
 }
 // An object in the room, pressed (its hotspot, or its row in the phone's desk list).
@@ -237,20 +240,27 @@ function renderRoom() {
   // Its name and its desk-list row say the News page's state and the breaking story together (newsWords).
   const signals = readSignals(news.signals);
   const tv = newsWords(signals);
+  // The chessboard (Games): waiting while a game of the day is still to be played, done once every one is;
+  // its name and its row say which (boardWords), from the page's signals, never from the day file's words.
+  const board = boardWords(readSignals(games.signals));
   OBJECTS.forEach(o => {
     const b = document.querySelector(`.hs[data-id="${o.id}"]`); if (!b) return;
     const tag = b.querySelector('.tag');
     const locked = o.lock && level() < o.lock;
     const isFeed = o.go === 'feed';
     const isTv = o.id === 'news';
+    const isBoard = o.id === 'games';
     b.classList.toggle('locked', !!locked);
     b.classList.toggle('new', isFeed && unread > 0);
     b.classList.toggle('tv-on', isTv && tv.on);
     b.classList.toggle('tv-breaking', isTv && tv.breaking);
-    // The tag is also the button's name, so what it says (3 new, breaking story) reaches screen readers.
-    const label = isFeed ? (unread ? `${o.name} · ${unread} new` : o.name) : isTv ? tv.tag : locked ? `${o.name} · level ${o.lock}` : o.name;
-    // On a phone the Product Feed's tag is just its name: the badge on the laptop shows the count.
-    const short = isTv ? tv.short : locked ? `${o.short || o.name} · level ${o.lock}` : o.short || o.name;
+    b.classList.toggle('game-waiting', isBoard && board.waiting);
+    b.classList.toggle('game-done', isBoard && board.done);
+    // The tag is also the button's name, so what it says (3 new, breaking story, solved today) reaches screen readers.
+    const label = isFeed ? (unread ? `${o.name} · ${unread} new` : o.name) : isTv ? tv.tag : isBoard ? board.tag : locked ? `${o.name} · level ${o.lock}` : o.name;
+    // On a phone the Product Feed's tag is just its name: the badge on the laptop shows the count. The chessboard's
+    // too (board.short): the mark on the board and its row in the desk list say the state there.
+    const short = isTv ? tv.short : locked ? `${o.short || o.name} · level ${o.lock}` : isBoard ? board.short : o.short || o.name;
     tag.querySelector('.tfull').textContent = label;
     tag.querySelector('.tshort').textContent = short;
     b.setAttribute('aria-label', label);
@@ -263,12 +273,15 @@ function renderRoom() {
       // edition, as its page says), "Not ready yet", "All read", each with " · breaking story" while one waits.
       const total = isFeed ? feed.articles.length : 0;
       const fresh = label.startsWith(`${o.name} · `) ? label.slice(o.name.length + 3) : '';
-      const state = o.go ? (isTv ? tv.row : fresh || (total > 0 ? 'All read' : total < 0 || (isFeed && !total) ? 'Not ready yet' : '')) : locked ? `level ${o.lock}` : 'coming soon';
-      // The News row as drawn keeps "No new edition" and "breaking story" whole (tv.rowShown); its name reads normally.
-      row.querySelector('.dlstate').textContent = o.go ? (isTv ? tv.rowShown : state) : locked ? `· level ${o.lock}` : '';
+      // The Games row comes from boardWords (board-lib.js): "Today’s game is waiting", "Solved today", "Played
+      // today", "No game today", the weekend's "2 games waiting", "1 of 2 done", "Both solved"; nothing until loaded.
+      const state = o.go ? (isTv ? tv.row : isBoard ? board.row : fresh || (total > 0 ? 'All read' : total < 0 || (isFeed && !total) ? 'Not ready yet' : '')) : locked ? `level ${o.lock}` : 'coming soon';
+      // The News row as drawn keeps "No new edition" and "breaking story" whole (tv.rowShown), the Games row its
+      // whole phrase (board.rowShown); the name reads normally.
+      row.querySelector('.dlstate').textContent = o.go ? (isTv ? tv.rowShown : isBoard ? board.rowShown : state) : locked ? `· level ${o.lock}` : '';
       row.setAttribute('aria-label', state ? `${o.name} · ${state}` : o.name);
-      // Bold while there is something new: unread stories or articles, or a breaking story.
-      row.classList.toggle('new', !!o.go && (isTv ? tv.on || tv.breaking : !!fresh));
+      // Bold while there is something to do: unread stories or articles, a breaking story, a game still waiting.
+      row.classList.toggle('new', !!o.go && (isTv ? tv.on || tv.breaking : isBoard ? board.waiting : !!fresh));
     }
     let badge = b.querySelector('.badge');
     if (isFeed && unread) { if (!badge) { badge = document.createElement('span'); badge.className = 'badge'; b.appendChild(badge); } badge.textContent = unread; }
@@ -693,4 +706,5 @@ route();
 // The backdrop changes light with a soft fade, but not on the first paint: opening the page shows the
 // study straight away, so the caret stays the desk's one opening motion.
 requestAnimationFrame(() => requestAnimationFrame(() => $('#backdrop').classList.add('settled')));
-Promise.all([loadState(), loadFeed(), news.load()]).then(() => { ready = true; renderAll(); });
+// Games loads too, so the chessboard knows whether today's game is waiting or done when the room first draws.
+Promise.all([loadState(), loadFeed(), news.load(), games.load()]).then(() => { ready = true; renderAll(); });

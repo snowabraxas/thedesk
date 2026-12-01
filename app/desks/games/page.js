@@ -15,12 +15,15 @@
 // Snow keeps The Desk open in more than one place: opening the page, and the tab coming back (sync,
 // from app.js), reload the progress when nothing here is waiting to be saved, and the summary is
 // read back from the server after every save, so the rank is the server's.
+// The chessboard in the room (G-7) reads signals(): the house calls load() as it starts and sync()
+// on every catch-up round while this page is hidden, so the board says whether today's game is
+// waiting or done before Games is ever opened (board-lib.js turns the signals into words).
 import { GET_TIMEOUT, createStateClient, newestAnswer, timeoutSignal } from '../../lib.js';
 import { createGameWindow } from './window.js';
 import { rewardText } from './round-lib.js';
 import {
-  asideView, blankProgress, dayLine, mapLine, nextRound, normalizeProgress, playLabel, pathPoints, roundKey, solvedCount, stopToast, stopsFor, streakText,
-  todayStop, torontoDate, wilaLineFor,
+  asideView, blankProgress, dayLine, isCalendarDate, mapLine, nextRound, normalizeProgress, playLabel, pathPoints, roundKey, slotState, solvedCount, stopToast,
+  stopsFor, streakText, todayStop, torontoDate, wilaLineFor,
 } from './page-lib.js';
 import { asideHtml, noGameHtml, pathSvg, rankPillHtml, stopsHtml, streakPillHtml, toggleLabel, weekCardHtml, weekendSwitchHtml } from './page-html.js';
 import { LOOK_KEY, lookOf, progressView } from './progress-lib.js';
@@ -117,7 +120,19 @@ export function createGamesPage({ toast, isReady = () => true, phase = () => 'mo
       /* keep what we had */
     }
   }
-  const load = () => Promise.all([loadToday(), loadProgress()]);
+  // The first load (today's game and the progress), once. The room calls it as the house starts, so
+  // the chessboard knows today's state before Games is opened (signals); open() awaits the same
+  // promise, and a call once it has loaded answers at once (refresh and sync fetch again). It never
+  // throws: loadToday keeps what it had and loadProgress says so (the toast the News desk's first
+  // load also shows in the room), and the next catch-up round tries both again.
+  function load() {
+    if (loaded) return Promise.resolve();
+    loading ??= Promise.all([loadToday(), loadProgress()]).then(() => {
+      loaded = true;
+      loading = null;
+    });
+    return loading;
+  }
   function applyProgress(fresh) {
     P = fresh;
   }
@@ -382,11 +397,7 @@ export function createGamesPage({ toast, isReady = () => true, phase = () => 'mo
     view = 'map';
     render();
     if (loaded) return refresh();
-    loading ??= load().then(() => {
-      loaded = true;
-      loading = null;
-    });
-    await loading;
+    await load();
     if (showing()) render();
   }
 
@@ -408,24 +419,45 @@ export function createGamesPage({ toast, isReady = () => true, phase = () => 'mo
   }
 
   /**
-   * The tab came back into view or focus: reload the progress when nothing is waiting to be saved,
-   * and redraw if it changed. Returns whether it changed.
+   * The tab came back into view or focus, or the room opened, while this page is hidden (app.js's
+   * catch-up round): fetch today's game again (a new day, or a late file turning live) and reload
+   * the progress when nothing is waiting to be saved, so the chessboard in the room shows the day's
+   * state (signals); redraw if either changed. Returns whether anything changed.
    */
   async function sync() {
     if (!loaded || !isReady()) return false;
-    const before = JSON.stringify(P);
-    await freshProgress();
-    const changed = JSON.stringify(P) !== before;
+    const before = JSON.stringify([today, P]);
+    await Promise.all([loadToday(), freshProgress()]);
+    const changed = JSON.stringify([today, P]) !== before;
     if (changed && showing()) render();
     return changed;
   }
 
+  // Today's date as the server answered it (the day the game is for), or Toronto's now before it has.
+  const todayDate = () => (isObj(today) && isCalendarDate(today.date) ? today.date : torontoDate(now()));
+
   return {
+    load,
     open,
     close,
     refresh,
     sync,
     render,
+    /**
+     * For the chessboard in the room (G-7): { loaded, game, weekend, day, long }, read by boardWords
+     * (board-lib.js, which says what each means). `loaded` once the first load has finished and
+     * today's answer is here (until then, or while the fetch has never worked, the board is quiet);
+     * `game` when a game could be served; `day` and `long` are today's slot states from the progress
+     * as loaded, this tab's own rounds included (slotState). Nothing from the day file but whether it
+     * exists reaches the room.
+     */
+    signals: () => ({
+      loaded: loaded && isObj(today),
+      game: isObj(today) && isObj(today.today),
+      weekend: weekend(),
+      day: slotState(history(), todayDate(), 'day'),
+      long: slotState(history(), todayDate(), 'long'),
+    }),
     /** Sends what is waiting now (the tab is being left). */
     flush: () => store.flush(),
     /** The last reload of the progress was skipped or dropped because of a change here. */
