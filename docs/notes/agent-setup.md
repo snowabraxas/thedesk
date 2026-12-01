@@ -79,7 +79,7 @@ Then Snow opens The Desk, sees no "sample" line, and opens three links at random
 
 To try the backup path: `node agents/product-feed/run.js --backup-only` (writes today's edition from the feed excerpts with the local model through Ollama's API; the note starts "Written by the backup model today"). On a scratch house first: `DESK_HOME=/tmp/feed-house npm run feed:gather`, then `DESK_HOME=/tmp/feed-house npm run feed:run -- --backup-only`.
 
-## 4. Schedule (with Snow's OK; created 28 Nov 21:14, **disabled** until the API key is in)
+## 4. Schedule (with Snow's OK; created 28 Nov 21:14, **enabled 1 Dec in backup-only mode** until the API key is in)
 
 ```bash
 openclaw cron add --name "Product Feed edition" \
@@ -91,7 +91,12 @@ openclaw cron add --name "Product Feed edition" \
 openclaw cron list
 ```
 
-- The job's id is `3b519709-6c9c-4244-aea0-06d675925b55`. It was created with `--disabled` because OpenClaw still holds the subscription token; once the key is in and the first run by hand passed: `openclaw cron enable 3b519709-6c9c-4244-aea0-06d675925b55`.
+- The job's id is `3b519709-6c9c-4244-aea0-06d675925b55`. It was created with `--disabled` because OpenClaw still holds the subscription token. On 1 Dec Snow chose an edition every morning anyway, so the job now runs `run.js --backup-only` (the local model through Ollama, no Claude call) and is enabled; first scheduled run 2 Dec 6:00. Ollama is a login item on the Mac mini, so it is up whenever The Desk is.
+- Once the key is in and the first Claude run by hand passed, put the job back on the full path (Claude first, Ollama as backup):
+
+  ```bash
+  openclaw cron edit 3b519709-6c9c-4244-aea0-06d675925b55 --command-argv '["/opt/homebrew/bin/node","/Users/snow/the-desk-live/agents/product-feed/run.js"]' --description "Runs the Product Feed desk: gather, write with Claude (Ollama as backup), validate. Logs in ~/agent-house/logs/."
+  ```
 - `--exact` turns off OpenClaw's random stagger, so 6:00 means 6:00.
 - A command job runs inside the Gateway process as the operator, so the agent's exec allowlist doesn't apply to `run.js` itself; it applies to what the model runs.
 - The Gateway's PATH has `/opt/homebrew/bin` (node) and HOME is set; `run.js` finds `openclaw` at `~/.openclaw/bin/openclaw` (`OPENCLAW_BIN` overrides).
