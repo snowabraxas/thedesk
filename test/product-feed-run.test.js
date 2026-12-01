@@ -152,7 +152,7 @@ describe('run', () => {
     assert.doesNotMatch(task, /\{\{/);
     assert.match(task, new RegExp(`^Today is ${TODAY} \\(Toronto\\)\\. You are the main writer\\.`));
     assert.ok(task.includes(`${h.dir}/work/candidates.json`));
-    assert.ok(task.includes(`In ${REPO_ROOT}, run: npm run validate-feed -- ${h.dir}/feed.json`));
+    assert.ok(task.includes(`In ${REPO_ROOT}, run: node scripts/validate-feed.js ${h.dir}/feed.json`));
     assert.equal(fs.existsSync(path.join(h.dir, 'work', 'task-backup.md')), false);
   });
 

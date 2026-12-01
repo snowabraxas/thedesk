@@ -22,7 +22,7 @@ The files (`~` is `/Users/snow`; give tools the full path):
 | Today's edition (you write it) | `~/agent-house/desks/product-feed/feed.json` |
 | One line for Wila (you write it) | `~/agent-house/desks/product-feed/brief.txt` |
 | The contract | `~/the-desk-live/data/schema/feed.schema.json` |
-| The validator | in `~/the-desk-live`, run `npm run validate-feed -- /Users/snow/agent-house/desks/product-feed/feed.json` |
+| The validator | in `~/the-desk-live`, run `node scripts/validate-feed.js /Users/snow/agent-house/desks/product-feed/feed.json` (call `node` directly: `npm run` is not allowed for you) |
 
 ## Your job as the main writer
 
