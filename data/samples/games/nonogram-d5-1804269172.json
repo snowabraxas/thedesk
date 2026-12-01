@@ -1,0 +1,171 @@
+{
+  "desk": "games",
+  "date": "2026-11-28",
+  "weekday": "sat",
+  "long": false,
+  "kind": "spatial",
+  "title": "Nonogram",
+  "difficulty": 5,
+  "time_limit_s": 684,
+  "note": "",
+  "seed": 1804269172,
+  "puzzles": [
+    {
+      "id": "p1",
+      "format": "nonogram",
+      "rules": "The numbers say how many squares in a row or column are filled, in order. Tap once to fill, twice to mark a square empty.",
+      "board": {
+        "rows": 8,
+        "cols": 8,
+        "row_clues": [
+          [
+            2,
+            4
+          ],
+          [
+            2,
+            1
+          ],
+          [
+            5,
+            1
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            6
+          ],
+          [
+            1,
+            2,
+            2
+          ],
+          [
+            1,
+            1,
+            3
+          ],
+          [
+            1,
+            2,
+            3
+          ]
+        ],
+        "col_clues": [
+          [
+            1,
+            2,
+            1,
+            1
+          ],
+          [
+            1,
+            1,
+            1,
+            1
+          ],
+          [
+            1,
+            2,
+            1
+          ],
+          [
+            1,
+            1,
+            4
+          ],
+          [
+            3,
+            1
+          ],
+          [
+            2,
+            4
+          ],
+          [
+            1,
+            6
+          ],
+          [
+            1,
+            2
+          ]
+        ]
+      },
+      "solution": {
+        "cells": [
+          "##.####.",
+          "....##.#",
+          "#####.#.",
+          "#.....#.",
+          ".######.",
+          "#.##.##.",
+          ".#.#.###",
+          "#.##.###"
+        ]
+      },
+      "solutions_found": 1,
+      "hints": [
+        {
+          "text": "Row 1: the 2 covers column 2 wherever it sits, so it's filled.",
+          "reveals": {
+            "row": 0,
+            "col": 1,
+            "filled": true
+          }
+        },
+        {
+          "text": "Row 3: the 5 covers column 2 wherever it sits, so it's filled.",
+          "reveals": {
+            "row": 2,
+            "col": 1,
+            "filled": true
+          }
+        },
+        {
+          "text": "Row 5: the 6 covers column 3 wherever it sits, so it's filled.",
+          "reveals": {
+            "row": 4,
+            "col": 2,
+            "filled": true
+          }
+        },
+        {
+          "text": "Row 6: the 2 covers column 4 wherever it sits, so it's filled.",
+          "reveals": {
+            "row": 5,
+            "col": 3,
+            "filled": true
+          }
+        },
+        {
+          "text": "Row 7: the 3 covers column 6 wherever it sits, so it's filled.",
+          "reveals": {
+            "row": 6,
+            "col": 5,
+            "filled": true
+          }
+        },
+        {
+          "text": "Row 8: the clue 1 2 3 fits only one way now, so column 1 is filled.",
+          "reveals": {
+            "row": 7,
+            "col": 0,
+            "filled": true
+          }
+        }
+      ]
+    }
+  ],
+  "wila": {
+    "nudge": "Today's game is ready: spatial, about 11 minutes.",
+    "teammate_tips": [
+      "Row 5 has a 6: wherever it sits in a 8-wide grid, its middle squares overlap. Start there.",
+      "Row 8's clue fills it exactly: there's only one way to place 1 2 3.",
+      "Mark the squares you know are empty as you go: it makes the next lines easier."
+    ],
+    "race_pace_s": 479
+  }
+}

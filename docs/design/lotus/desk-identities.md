@@ -1,39 +1,44 @@
 # Desk identities
 
-Same house, different rooms. Every desk follows the Lotus system's bones exactly, and turns five dials to make it unmistakably itself.
+Different worlds, one house. Snow decided on 27 Nov 2026 that every desk gets its own look and experience. The house stays cohesive because every desk is made of the same material and follows the same bones; each desk then brings its own world and turns its dials.
 
-## What every desk shares (never changes)
+## The house: what every desk shares (never changes)
 
-| Fixed | Why |
+| Shared | Why |
 | --- | --- |
-| The two glass strengths, blur and shadows | One material across the house |
-| Fonts, type sizes, spacing, radii | Reads as one family |
-| Text colours and contrast pairs | Always readable |
-| The layout skeleton: rail, top capsule, cards, glance tiles | You never have to relearn where things are |
-| Wila's orb and voice in the top capsule | She's the host of every room |
+| **The glass material**: two strengths (full glass for glancing, frost for reading), blur, edges, shadows, radii | The one thing you'd recognise anywhere in the house |
+| **Type**: Fredoka, Inter, Caveat (Snow's notes only), same sizes | Reads as one family |
+| **Text and contrast**: `beige` on glass, `dark-green` on frost, 4.5:1 at every time of day | Always readable |
+| **Layout skeleton**: pill rail, top capsule, frosted cards, glass glance tiles | You never relearn where things are |
+| **Wila** in the top capsule: her orb, her one-liner, today's progress | She hosts every world |
+| **Art direction for every world**: painterly, lush with plants, soft natural light, no people, painted in morning, golden hour and night | Different places, same painter |
+| **Rewards** feed the shared XP and level in the room | One life, one score |
 
-## The five dials (what each desk makes its own)
+## The dials: what each desk makes its own
 
-| Dial | What it changes | Limit |
+| Dial | What it is | Limits |
 | --- | --- | --- |
-| **1. Its corner of the room** | The blurred backdrop is cropped to the desk's own object in the study (News sits in front of the TV, Product Feed in front of the laptop) | Same plate and time of day as the room |
-| **2. A signature accent** | One colour that marks the desk: its active rail icon, progress fill and highlights | Chosen from the Lotus family (palette colours or a tint of them); never amber or yellow; used on 10% or less of the page |
-| **3. One signature component** | A piece only this desk has, built from Lotus parts | Exactly one per desk |
-| **4. Its own ritual and reward** | The desk's daily loop and what you earn for it | Rewards feed the shared XP and level in the room |
-| **5. Motion and voice** | One small ambient motion when the desk opens, and the tone of its copy | One motion only, under 1 second, and off when reduced motion is on |
+| **1. Its world** | The backdrop scene behind the glass. Desks that live on the study (News, Product Feed) use their corner of the room; others get their own place (Workout: a garden pavilion in a forest) | Same art direction as above; three lighting versions; 1672 × 941 like the room plates; a clean final image (no watermarks) |
+| **2. Glass tint** | The glass takes its hue from its world (forest green for Workout, midnight green for the study) | Same strength and blur as Lotus; `beige` text must still pass 4.5:1 on it |
+| **3. Signature accent** | One colour for the active icon, progress and highlights | Taken from its world; 10% of the page or less; no yellow or amber |
+| **4. One signature component** | A piece only this desk has | Exactly one; built from the shared material |
+| **5. Ritual and reward** | The desk's daily loop and what you earn | Feeds the shared XP |
+| **6. Motion and voice** | One small ambient motion, and the tone of its copy | One motion under 1 second; off with reduced motion |
 
-## The first three desks (proposals for Snow)
+## Desks so far
 
-| Desk | Corner | Accent | Signature component | Ritual and reward | Motion and voice |
-| --- | --- | --- | --- | --- | --- |
-| **News** (retro TV) | The TV and low cabinet | `rosy-brown` | The ranked edition (1, 2, 3) with the breaking banner | Read all 3 to earn the day's edition stamp | A soft TV "warm-up" glow; calm, factual, newsroom voice |
-| **Product Feed** (laptop) | The laptop on the desk | `moss-green` | The theme map that grows with your reads | XP, levels, the weekly ring and badges | A blinking cursor settles; curious, friendly mentor voice |
-| **Astrology · Cycle Sync** (moon lamp) | The lamp and window | A lotus pink tint of `rosy-brown` | A moon-phase ring | A daily check-in streak | A slow moon glow; gentle, reflective voice |
+| Desk | World | Glass tint | Accent | Signature component | Ritual and reward | Motion and voice | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **News** | The study, in front of the TV | Midnight green | Rosy brown | Ranked edition and breaking banner | Read all 3 for the edition stamp | TV warm-up glow; calm newsroom | Mockup approved |
+| **Product Feed** | The study, at the laptop | Midnight green | Moss green | Theme map | XP, weekly ring, badges | Blinking cursor; curious mentor | Mockup ready for review |
+| **Workout Coach** | A glass garden pavilion in a forest, dappled light, hanging egg chair (painted by Snow, 27 Nov) | Forest green (proposed) | Warm clay from the egg chair (proposed) | The continuous timer with video window | Weekly streak, Sunday check-in, weekly report card | Leaves swaying; encouraging coach (proposed) | Ready to build; world painted (app/assets/workout-*.webp) |
+| **Games** | A game world: floating cliffs (stand-in picture; original art needed) | Midnight green (proposed) | Sky tint #9FD0DA (proposed) | The quest path: the week's stops up to Friday's Tower | Rank, skill levels, streak, personal bests | To decide | Look chosen (A + quest path) |
 
-The other desks (Scheduler, Language, Workout Coach, Games, Bookstore, Typewriter, Opportunities, Projects) get their dials at their own kickoff, chosen with Snow.
+The other desks (Scheduler, Language, Astrology · Cycle Sync, Bookstore, Typewriter, Opportunities, Projects) get their world and dials at their own kickoff, with Snow.
 
 ## How a new desk gets its look
 
-1. At kickoff, Snow and the lead PM fill in the desk's five dials (one row like the ones above).
-2. The designer subagent builds the page from this system plus that row, and shows Snow screenshots.
-3. Nothing outside the five dials changes without updating this system first.
+1. At kickoff, Snow picks the desk's world (a reference image is perfect) and, with the lead PM, fills in its row above.
+2. The lead PM makes a quick mockup in that world for Snow's OK.
+3. The final world is painted in the house art direction (three lighting versions), and the designer subagent builds the page from this system plus that row.
+4. Nothing outside the six dials changes without updating this system first.

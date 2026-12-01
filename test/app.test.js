@@ -26,6 +26,15 @@ function rulesFor(css, selector) {
   return out;
 }
 
+/** The insides of every `@media <query>{...}` block, joined. */
+function mediaAll(css, query) {
+  let clean = stripCssComments(css), out = '';
+  for (let block = mediaBlock(clean, query); block; block = mediaBlock(clean, query)) {
+    out += block;
+    clean = clean.replace(`@media ${query}{${block}}`, '');
+  }
+  return out;
+}
 /** The inside of the first `@media <query>{...}` block (nested braces counted), or ''. */
 function mediaBlock(css, query) {
   const clean = stripCssComments(css);
@@ -143,7 +152,7 @@ describe('app/style.css', () => {
   });
 
   test('no amber or yellow anywhere in the app', () => {
-    for (const file of ['style.css', 'app.js', 'news.js', 'news-html.js', 'news-lib.js', 'tv-lib.js', 'index.html', 'favicon.svg']) {
+    for (const file of ['style.css', 'app.js', 'news.js', 'news-html.js', 'news-lib.js', 'tv-lib.js', 'index.html', 'favicon.svg', 'desks/games/page.css', 'desks/games/page.js', 'desks/games/page-html.js', 'desks/games/page-lib.js']) {
       const text = read(file);
       for (const c of [...hexes(text), ...rgbs(text)]) assert.ok(!isAmberOrYellow(c.rgb), `${file}: ${c.text} is amber or yellow`);
     }
@@ -222,8 +231,9 @@ describe('app/style.css', () => {
     const [tvL, tvW] = at('news');
     const [langL] = at('lang');
     assert.equal(tvL + tvW, langL, 'the TV and Language share an edge');
-    const touch = mediaBlock(read('style.css'), '(hover:none)');
-    assert.ok(touch, 'there is a (hover:none) block');
+    // N6: the placements for a small painting apply on a touch screen and under 980px with any pointer.
+    const touch = mediaBlock(read('style.css'), '(hover:none),(max-width:979px)');
+    assert.ok(touch, 'there is a placements block');
     const tvTag = rulesFor(touch, '.hs.tv .tag').join(';');
     assert.match(tvTag, /left:auto/);
     assert.ok(pxOf(tvTag, 'right') >= 0, 'pinned to the right edge');
@@ -237,16 +247,17 @@ describe('app/style.css', () => {
     const css = read('style.css');
     const touch = mediaBlock(css, '(hover:none)');
     const outside = stripCssComments(css).replace(touch, '');
-    assert.match(rulesFor(outside, '.hs.tv .tag .tshort').join(';'), /display:none/);
-    assert.equal(rulesFor(outside, '.hs.tv .tag .tfull').length, 0, 'the full label shows by default');
-    assert.match(rulesFor(touch, '.hs.tv .tag .tfull').join(';'), /display:none/);
-    assert.match(rulesFor(touch, '.hs.tv .tag .tshort').join(';'), /display:inline/);
+    // N6: every room tag has both labels now (the TV's, and the short "Astrology", "Workout", "Books").
+    assert.match(rulesFor(outside, '.hs .tag .tshort').join(';'), /display:none/);
+    assert.equal(rulesFor(outside, '.hs .tag .tfull').length, 0, 'the full label shows by default');
+    assert.match(rulesFor(touch, '.hs .tag .tfull').join(';'), /display:none/);
+    assert.match(rulesFor(touch, '.hs .tag .tshort').join(';'), /display:inline/);
   });
 
   test("the mark and the TV's tag keep 6px apart, on a laptop and on a phone", () => {
     const css = read('style.css');
-    const touch = mediaBlock(css, '(hover:none)');
-    const outside = stripCssComments(css).replace(touch, '');
+    const touch = mediaBlock(css, '(hover:none),(max-width:979px)');
+    const outside = stripCssComments(css).replace(mediaBlock(css, '(hover:none)'), '').replace(touch, '');
     // Laptop: the tag shows 4px above the TV (hover or focus); the mark starts 2px below the TV's top.
     assert.match(rulesFor(outside, '.hs:hover .tag').join(';'), /transform:translate\(-50%,-4px\)/);
     const mark = rulesFor(outside, '.hs.tv .bmark').join(';');
@@ -260,7 +271,7 @@ describe('app/style.css', () => {
     const [, left] = touchMark.match(/left:(-?[\d.]+)%/) || [];
     assert.ok(Number(left) <= 0, `on the left corner (left ${left}%)`);
     // The mark is drawn after the tag, so the tag's soft shadow can't dim its icon.
-    assert.match(read('app.js'), /<span class="tag" [^`]*<\/span>\$\{o\.id === 'news' \? TV_MARK : ''\}<\/button>/);
+    assert.match(read('app.js'), /<span class="tag[^`]*<\/span>\$\{o\.id === 'news' \? TV_MARK : ''\}<\/button>/);
   });
 
   test("the TV's light spill is measured in the room's size, so a phone's 37px TV doesn't light the next plant", () => {
@@ -329,12 +340,272 @@ describe('app/style.css', () => {
   test('buttons are at least 44px tall', () => {
     const css = read('style.css');
     const px = (body, prop) => { const m = body.match(new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*(\\d+)px`)); return m ? Number(m[1]) : 0; };
-    for (const s of ['.act', '.ab', '.addbtn', '.rb', '.shelf>button.s', '.shelf .mini', '.shelf.confirm button', '.x', '.toast button', '.notes li button', '.chip', '.notecard .on button', '.nbx', '#newsMoreBtn', '.nitembtn', '.nsrcs a', '.nbreaking a']) {
+    for (const s of ['.act', '.ab', '.addbtn', '.rb', '.shelf>button.s', '.shelf .mini', '.shelf.confirm button', '.x', '.toast button', '.notes li button', '.chip', '.notecard .on button', '.nbx', '#newsMoreBtn', '.nitembtn', '.nsrcs a', '.nbreaking a', '.dl', '.dlsoon .dl']) {
       const bodies = rulesFor(css, s);
       assert.ok(bodies.length, `${s} has a rule`);
       const tallest = Math.max(...bodies.map((b) => Math.max(px(b, 'min-height'), px(b, 'height'))));
       assert.ok(tallest >= 44, `${s} is ${tallest}px tall`);
     }
+  });
+});
+
+describe('N6: polish at 390 px and contrast', () => {
+  const css = () => read('style.css');
+  const touch = () => mediaBlock(css(), '(hover:none)');
+  const phoneTouch = () => mediaBlock(css(), '(hover:none) and (max-width:720px)');
+  const phone = () => mediaAll(css(), '(max-width:720px)');
+  // Where tags are placed for a phone-sized painting, with a finger or a mouse.
+  const phonePlaced = () => mediaBlock(css(), '(max-width:720px)');
+
+  test('room tags on a touch screen are part of their own button and sit above every hotspot', () => {
+    assert.match(rulesFor(touch(), '.hs .tag').join(';'), /pointer-events:auto/, 'a tap on a label opens its own desk');
+    // Above every hotspot, badge and mark, whatever the pointer (a hovered tag was under the TV's mark).
+    const base = rulesFor(css(), '.hs .tag')[0];
+    assert.ok(Number((base.match(/z-index:(\d+)/) || [])[1]) >= 1, 'above the hotspots, so no neighbour takes the tap');
+  });
+
+  test("a phone's short labels are the start of the full name, which screen readers still hear", () => {
+    const js = read('app.js');
+    const objects = [...js.matchAll(/\{ id: '(\w+)', name: '([^']+)'(?:, short: '([^']+)')?/g)].map(([, id, name, short]) => ({ id, name, short }));
+    assert.equal(objects.length, 11);
+    const shorts = objects.filter((o) => o.short);
+    assert.deepEqual(shorts.map((o) => o.id).sort(), ['astro', 'workout']);
+    // Whole words: what a voice-control user reads on the tag is the start of the name.
+    for (const o of shorts) assert.ok(o.name.startsWith(`${o.short} `), `${o.short} is the first word of ${o.name}`);
+    assert.match(js, /const short = isTv \? tv\.short : locked \? `\$\{o\.short \|\| o\.name\} · level \$\{o\.lock\}` : /);
+  });
+
+  test('under 1024px every hotspot has an invisible hit area of at least 48 x 48 around its object, and the room stacks', () => {
+    const small = () => mediaBlock(css(), '(max-width:1023px)');
+    const before = rulesFor(small(), '.hs::before').join(';');
+    assert.match(before, /content:""/);
+    for (const side of ['left', 'right', 'top', 'bottom']) assert.match(before, new RegExp(`${side}:min\\(0px,calc\\(50% - 24px\\)\\)`), side);
+    // The TV and Language share an edge: the TV's box grows left, never up into the board's foot (43% of the
+    // painting, 23.1% of the TV above it); the record player's grows only up to the board and down to the mat,
+    // never right into the bookcase or left into the TV (data/room-art.json; the audit checks every pixel).
+    assert.match(rulesFor(small(), '.hs.tv::before').join(';'), /left:min\(0px,calc\(100% - 48px\)\);right:0;top:max\(-23\.1%,/);
+    assert.match(rulesFor(small(), '.hs[data-id=lang]::before').join(';'), /left:0;right:0;top:max\(-36\.4%,min\(0px,calc\(100% - 48px\)\)\);bottom:max\(-15\.2%,/);
+    assert.equal(rulesFor(touch(), '.hs::before').length, 0, 'none from 1024px up, where the objects are big enough');
+    const wila = rulesFor(small(), '.wila::before').join(';');
+    // Under 1024px the HUD and Wila's card sit under the painting, never over an object.
+    // The room stacks where the overlay HUD would wrap and hide objects (under 980 x 552), and only there.
+    const stacked = stripCssComments(css()).match(/@media \(max-width:979px\),\(max-height:551px\)\{\s*\.room\{[^}]*\}[\s\S]*?\n\}/)[0];
+    assert.match(stacked, /\.frame\{width:100%;/, 'never 100vw: a classic scrollbar made the stacked room wider than the window');
+    // While the overlay painting is under 1100px wide, the HUD's spacing tightens so it keeps to one row.
+    assert.match(css(), /@media \(min-width:980px\) and \(max-width:1099px\) and \(min-height:552px\),\(min-width:980px\) and \(min-height:552px\) and \(max-height:618px\)\{\s*\.frame \.hud\{gap:8px\}/);
+    assert.match(read('app.js'), /if \(!d\.hidden && getComputedStyle\(d\)\.position === 'static'\) d\.scrollIntoView\(\{ block: 'nearest',/, "her orb brings her card into view in the stacked room");
+    assert.match(rulesFor(stacked, '.hud,.dialogue').join(';') || stacked, /position:static/);
+    // 46 px wide from the orb rightward, kept between Astrology's right edge (58% of the painting, -123.5% of
+    // the orb) and the Scheduler's left one (72%, -188.2%), whatever the width: the box always holds the orb.
+    assert.match(wila, /left:max\(-123\.5%,min\(0px,calc\(288\.2% - 46px\)\)\)/, "never past Astrology");
+    assert.match(wila, /right:max\(-188\.2%,min\(0px,calc\(100% - 46px\)\)\)/, "never past the Scheduler");
+    for (const w of [320, 360, 390, 430, 768, 900, 1023]) {
+      const orb = 0.034 * w, left = Math.max(-1.235 * orb, Math.min(0, 2.882 * orb - 46)), right = Math.max(-1.882 * orb, Math.min(0, orb - 46));
+      const box = orb - left - right;
+      assert.ok(left <= 0 && right <= 0, `holds the orb at ${w}`);
+      assert.ok(box >= Math.min(46, 0.14 * w) - 0.01, `${box.toFixed(1)} px wide at ${w}`);
+    }
+    // The brand gets its own row: with flex:1 (a zero basis) the chips squeezed it to one word a line at 768.
+    assert.match(rulesFor(stacked, '.brand').join(';'), /flex:1 1 100%/);
+    assert.ok(parseFloat(wila.match(/height:(\d+)px/)[1]) >= 44, "Wila's orb");
+    // Astrology's box: 48 wide, up over the window, its right edge never past Wila's box's left one
+    // (max(58%, 72% - 46px) of the painting, from the wheel's left at 52.5%, 5.5% wide).
+    const astro = rulesFor(small(), '.hs[data-id=astro]::before').join(';');
+    assert.match(astro, /left:calc\(min\(24px,max\(100%,354\.5% - 46px\)\) - 48px\);right:auto;width:48px/);
+    for (const w of [320, 360, 375, 390, 430]) {
+      const wheel = 0.055 * w, edge = Math.min(24, Math.max(wheel, 3.545 * wheel - 46));
+      const wilaLeft = Math.max(0.58 * w, 0.72 * w - 46) - 0.525 * w;
+      assert.ok(edge <= wilaLeft + 0.01, `clear of Wila's box at ${w}`);
+    }
+  });
+
+  test("on a phone every desk is also a 44px+ row under Wila, doing what its object does", () => {
+    const html = read('index.html');
+    assert.match(html, /<nav class="desklist glass" id="deskList" aria-labelledby="deskListTitle">\s*<h2 id="deskListTitle">Desks in the room<\/h2>\s*<ul class="dlopen" id="deskOpen"><\/ul>/);
+    assert.match(html, /<ul class="dlsoon" id="deskSoon"><\/ul>/);
+    const outside = stripCssComments(css()).replace(phone(), '');
+    assert.match(rulesFor(outside, '.desklist').join(';'), /display:none/, 'hidden on wider screens');
+    assert.match(rulesFor(phone(), '.desklist').join(';'), /display:flex/);
+    const js = read('app.js');
+    // One handler for a hotspot and its row.
+    assert.match(js, /\$\('#hotspots'\)\.addEventListener\('click', e => \{ const b = e\.target\.closest\('\.hs'\); if \(b\) pressObject\(b\.dataset\.id\); \}\);/);
+    assert.match(js, /\$\('#deskList'\)\.addEventListener\('click', e => \{ const b = e\.target\.closest\('\.dl'\); if \(b\) pressObject\(b\.dataset\.id\); \}\);/);
+    assert.match(js, /row\.setAttribute\('aria-label', state \? `\$\{o\.name\} · \$\{state\}` : o\.name\);/, "a row's name says what the object's tag says");
+    assert.match(js, /buildHotspots\(\);\s*buildDeskList\(\);/);
+  });
+
+  test("each object's boxes follow its art: they cover it, and no box overlaps another object's boxes or art", () => {
+    const js = read('app.js');
+    const objects = new Function(`return ${js.match(/const OBJECTS = (\[[\s\S]*?\n\]);/)[1]}`)();
+    const art = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'data/room-art.json'), 'utf8'));
+    assert.equal(objects.length, 11);
+    const rect = ([l, t, w, h], id) => ({ id, l, t, r: l + w, b: t + h });
+    const boxes = objects.flatMap((o) => [[o.l, o.t, o.w, o.h], ...(o.more || [])].map((b) => rect(b, o.id)));
+    const meets = (a, b, slack = 1e-9) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > slack && Math.min(a.b, b.b) - Math.max(a.t, b.t) > slack;
+    for (const a of boxes) for (const b of boxes) if (a.id < b.id) assert.ok(!meets(a, b), `${a.id} and ${b.id} overlap`);
+    for (const o of objects) {
+      assert.ok(Array.isArray(art[o.id]), `${o.id} has its art measured`);
+      const own = boxes.filter((b) => b.id === o.id);
+      // Its art is covered (to 0.2% of the painting: the measure is by eye, a few pixels at 1672 wide).
+      for (const a of art[o.id].map((r) => rect(r, o.id))) {
+        for (let x = a.l + 0.2; x < a.r - 0.2; x += 0.25) for (let y = a.t + 0.2; y < a.b - 0.2; y += 0.25) {
+          assert.ok(own.some((b) => x >= b.l && x <= b.r && y >= b.t && y <= b.b), `${o.id}'s art at ${x.toFixed(2)}%, ${y.toFixed(2)}% is outside its boxes`);
+        }
+      }
+      // And none of its boxes reaches into another object's art.
+      for (const [id, rs] of Object.entries(art)) if (id !== o.id && Array.isArray(rs)) for (const r of rs) for (const b of own) assert.ok(!meets(b, rect(r, id), 0.2), `${o.id}'s box reaches into ${id}'s art`);
+    }
+  });
+
+  test("the laptop's badge opens the Product Feed (it is in front of the monitor), and the HUD and Wila's card sit above every tag", () => {
+    assert.doesNotMatch(rulesFor(css(), '.hs .badge').join(';'), /pointer-events:none/, 'every pixel of the badge opens the Feed');
+    const tagZ = Number(rulesFor(css(), '.hs .tag')[0].match(/z-index:(\d+)/)[1]);
+    for (const s of ['.hud', '.dialogue']) {
+      const z = Number((rulesFor(css(), s).join(';').match(/z-index:(\d+)/) || [])[1]);
+      assert.ok(z > tagZ, `${s} z-index ${z} is above the tags' ${tagZ}`);
+    }
+    // From 1024px the HUD lies over the painting's top: the tags there show clear of it with any pointer
+    // (a mouse or keyboard too, not only touch: the bookshelf's hover tag was under the Preview chip).
+    const wide = mediaAll(css(), '(min-width:980px) and (min-height:552px)');
+    // And laid over the painting the HUD is one row, always: the date line gives way, never the row.
+    assert.match(rulesFor(wide, '.frame .hud').join(';'), /flex-wrap:nowrap/);
+    assert.match(rulesFor(wide, '.hud .when').join(';'), /white-space:nowrap;overflow:hidden;text-overflow:ellipsis/);
+    // Wila's card is wide enough for her longest line in two lines, so it stays below the typewriter.
+    assert.match(rulesFor(css(), '.dialogue').join(';'), /width:min\(440px,max\(40%,430px\)\)/);
+    assert.equal(mediaBlock(css(), '(hover:none) and (min-width:1024px)'), '', 'not a touch-only block');
+    assert.match(rulesFor(wide, '.hs[data-id=opps] .tag').join(';'), /bottom:auto;top:100%/, 'Opportunities under its box');
+    assert.ok(pxOf(rulesFor(wide, '.hs[data-id=sched] .tag').join(';'), 'bottom') >= 8, "the Scheduler's inside the foot of its board");
+    assert.ok(pxOf(rulesFor(wide, '.hs[data-id=books] .tag').join(';'), 'top') >= 56, 'the bookshelf tag below the 44px chips');
+    // And the laptop's sits under its count badge (24px tall, 6px above the box).
+    assert.ok(pxOf(rulesFor(mediaBlock(css(), '(hover:none) and (min-width:721px),(min-width:721px) and (max-width:979px)'), '.hs[data-id=feed] .tag').join(';'), 'top') >= 18);
+  });
+
+  test('the bookshelf keeps its full name on a phone, as a spine label down the shelf', () => {
+    assert.doesNotMatch(read('app.js'), /id: 'books', name: 'Bookstore', short:/);
+    assert.match(rulesFor(phonePlaced(), '.hs[data-id=books] .tag').join(';'), /writing-mode:vertical-rl/);
+  });
+
+  test('a desk row says "All read" only when an edition loaded and every story is read', () => {
+    const js = read('app.js');
+    // The News edition or state that couldn't be fetched (no signals, or signals with no edition) is "Not ready yet".
+    assert.match(js, /const total = isFeed \? feed\.articles\.length : isTv \? \(signals && signals\.loaded !== false \? signals\.total : -1\) : 0;/);
+    assert.match(js, /total > 0 \? 'All read' : total < 0 \|\| \(isFeed && !total\) \? 'Not ready yet' : ''/);
+    assert.match(js, /row\.classList\.toggle\('new', !!o\.go && !!fresh\);/, 'coming-soon rows never flip');
+  });
+
+  test('shelf hovers darken (a white tint took beige text under 4.5:1 over the night lamp); edit buttons are 46px', () => {
+    assert.match(rulesFor(css(), '.shelf>button.s:hover').join(';'), /background:var\(--midnight-green\)/);
+    assert.match(rulesFor(css(), '.shelf .mini:hover').join(';'), /background:var\(--midnight-green\)/);
+    assert.match(rulesFor(css(), '.shelf .mini').join(';'), /width:46px;height:46px/);
+  });
+
+  test("veils: the Product Feed's night boost only up to 1365px (1440 keeps its lamp light; deeper card glass from 1700px instead); the News desk's under 1200px", () => {
+    // Outside every @media block: no night boost for the Product Feed.
+    let top = stripCssComments(css());
+    for (let i = top.indexOf('@media'); i >= 0; i = top.indexOf('@media')) {
+      let depth = 0, j = top.indexOf('{', i);
+      for (; j < top.length; j++) { if (top[j] === '{') depth++; else if (top[j] === '}' && --depth === 0) break; }
+      top = top.slice(0, i) + top.slice(j + 1);
+    }
+    assert.equal(rulesFor(top, '.backdrop[data-view=feed][data-phase=night] .veil').length, 0, 'not at every width');
+    assert.match(rulesFor(mediaBlock(css(), '(max-width:1365px)'), '.backdrop[data-view=feed][data-phase=night] .veil').join(';'), /var\(--veil-boost\)/);
+    assert.match(rulesFor(mediaBlock(css(), '(min-width:1700px)'), '.backdrop[data-view=feed][data-phase=night] ~ #feed .glass').join(';'), /--glass-tint:rgba\(16,86,102,\.62\)/);
+    // News: the same boost and night veil under 1440px ("Today's top 3" on the lamp-lit wall at night: 4.48 at
+    // 1366x768), and its glance tiles a top shade; nothing of it at 1440, where News stays as Snow liked it.
+    const narrow = mediaBlock(css(), '(max-width:1439px)');
+    const reach = (q) => Number((q.match(/max-width:(\d+)px/) || [])[1]);
+    assert.ok(reach('(max-width:1439px)') >= 1366, 'covers 1366x768 at night');
+    assert.ok(reach('(max-width:1439px)') < 1440, 'never 1440');
+    assert.match(rulesFor(narrow, '.backdrop[data-view=news][data-phase=night] .veil').join(';'), /var\(--veil-boost\)/);
+    assert.match(rulesFor(narrow, '.backdrop[data-view=news]').join(';'), /--veil-boost:rgba\(16,86,102,\.5\)/);
+    assert.match(rulesFor(narrow, '#news .nside .card').join(';'), /background-image:linear-gradient/);
+    assert.equal(rulesFor(top, '.backdrop[data-view=news]').length, 0);
+  });
+
+  test('theme map labels are drawn after every node and spread apart, and the night halo never touches "you"', () => {
+    const js = read('app.js');
+    assert.match(js, /mapSvg\.innerHTML = g \+ '<g class="labels"><\/g>';\s*drawLabels\(T, nodes, \{ x: cx, y: cy, r: 24 \}, W, H\);/);
+    // Which labels, what they say and where come from map-lib.js (test/map-lib.test.js), against every node
+    // and the "you" ring; then what was drawn is checked and anything touching is left out.
+    assert.match(js, /import \{ ellipsePoints, layoutLabels, maxLabels, roomFor \} from '\.\/map-lib\.js';/);
+    // Round 5: nodes spaced along the ellipse, none touching its neighbour, each named on hover.
+    assert.match(js, /const room = roomFor\(/);
+    assert.match(js, /<title>\$\{esc\(tip\)\}<\/title>/);
+    assert.match(js, /const circles = \[\.\.\.nodes, you\];/, 'labels keep off the nodes too');
+    assert.match(js, /layoutLabels\(items, circles, W, H, \{ measure, h: bb\.height, oy: bb\.y \}\)/);
+    assert.match(js, /worst\.t\.remove\(\)/);
+    // The narrow side column's map is taller, so its labels have room above and below their nodes.
+    assert.match(css(), /#mapCard\{container-type:inline-size\}\s*@container \(max-width:280px\)\{\.fig\{height:330px\}\}/);
+    assert.match(css(), /\.backdrop\[data-phase=night\] ~ #feed \.map text:not\(\.you-label\)\{stroke:#1A4E4C\}/);
+  });
+
+  test("closing check: the phone's TV tag hangs under the TV, the record player has none, small objects get small corners", () => {
+    const placed = phonePlaced();
+    assert.match(rulesFor(placed, '.hs.tv .tag').join(';'), /top:calc\(100% - 4px\);bottom:auto/);
+    assert.match(rulesFor(phoneTouch(), '.hs[data-id=lang] .tag').join(';'), /display:none/, 'only on touch, where every tag shows at once');
+    assert.match(rulesFor(placed, '.hs[data-id=workout] .tag').join(';'), /left:auto;right:2px/, 'kept off the bookcase beside the mat');
+    assert.match(rulesFor(css(), '.hs').join(';'), /border-radius:min\(14px,12%\)/);
+    // The overlay frame is sized by its container, not 100vw (a classic scrollbar).
+    assert.match(rulesFor(css(), '.frame').join(';'), /width:min\(100%,177\.7vh\)/);
+    assert.match(css(), /html\{scroll-padding-block:12px\}/, "focus scrolled into view keeps its ring on screen");
+    assert.match(rulesFor(css(), '.hs[data-id=books]:focus-visible').join(';'), /outline-offset:-5px/, "the bookshelf's ring inside the painting's edge");
+    assert.match(rulesFor(css(), '.hs .hx').join(';'), /position:absolute/);
+    assert.match(read('app.js'), /\(o\.more \|\| \[\]\)\.map\(m => extraBox\(o, m\)\)/);
+    // Round 4: the notes drawer on a phone held sideways scrolls rather than squash the note box; the phone
+    // bar's buttons shrink to fit a classic scrollbar; the on-air mark opens News; the record player's box
+    // starts at its art.
+    assert.match(rulesFor(css(), '.pane>*').join(';'), /flex-shrink:0/);
+    assert.ok(pxOf(rulesFor(css(), '.pane textarea').join(';'), 'min-height') >= 88);
+    assert.match(rulesFor(mediaBlock(css(), '(max-width:760px)'), '.rail .rb').join(';'), /flex:0 1 52px;min-width:44px/);
+    assert.match(rulesFor(css(), '.hs.tv.tv-breaking .bmark').join(';'), /pointer-events:auto/);
+    assert.match(read('app.js'), /\{ id: 'lang', name: 'Language', l: 81, t: 47\.8, w: 8\.5, h: 13\.2,/);
+    // The toast's Undo is solid midnight (a light tint over the bright study was 4.38).
+    assert.match(rulesFor(css(), '.toast button').join(';'), /background:var\(--midnight-green\)/);
+  });
+
+  test('focus rings are outline only, house-wide: no :focus rule paints a box-shadow', () => {
+    const c = css();
+    const ring = rulesFor(c, ':focus-visible').join(';');
+    assert.match(ring, /outline:3px solid var\(--beige\)/);
+    assert.match(ring, /outline-offset:\d+px/);
+    assert.doesNotMatch(ring, /box-shadow:(?!none)/);
+    for (const s of selectorsWith(c, /box-shadow\s*:(?!\s*none)/)) assert.ok(!s.includes(':focus'), `${s} paints a box-shadow ring`);
+    assert.match(rulesFor(c, '.frost :focus-visible').join(';'), /outline-color:var\(--midnight-green\)/, 'dark ring on frost');
+    // On the painting, a beige ring with a midnight band outside it (a pseudo-element, not a shadow).
+    assert.match(rulesFor(c, '.hs:focus-visible::after').join(';'), /border:2px solid var\(--midnight-green\)/);
+    assert.match(rulesFor(c, '.hud :focus-visible').join(';'), /outline-offset:-\d+px/, 'inside the chips');
+  });
+
+  test('article title links are the whole heading, with 10px more to hit above and below and no shift', () => {
+    const a = rulesFor(css(), '.art h3 a').join(';');
+    assert.match(a, /display:block/);
+    assert.match(a, /padding:10px 8px/, 'more to hit above and below, and room for the ring at the sides');
+    assert.match(a, /margin:-10px -8px/);
+  });
+
+  test('theme map labels have a midnight halo, and "you" sits inside its own circle', () => {
+    const t = rulesFor(css(), '.map text').join(';');
+    assert.match(t, /paint-order:stroke/);
+    assert.match(t, /stroke:var\(--midnight-green\)/);
+    assert.match(read('app.js'), /<text class="you-label" x="\$\{f1\(cx\)\}" y="\$\{f1\(cy \+ 4\)\}" text-anchor="middle">you<\/text>/);
+    assert.match(rulesFor(css(), '.map text.you-label').join(';'), /fill:var\(--dark-green\)/, 'dark green on the rosy circle');
+  });
+
+  test("the folder field never shrinks below its placeholder: it wraps in the shelf column", () => {
+    assert.match(rulesFor(css(), '.newfolder .row').join(';'), /flex-wrap:wrap/);
+    const basis = Number((rulesFor(css(), '.newfolder input').join(';').match(/flex:1 1 (\d+)px/) || [])[1]);
+    assert.ok(basis >= 160, `flex-basis ${basis}px`);
+  });
+
+  test("hovers keep text at 4.5:1: the banner link lightens, the shelf pill darkens", () => {
+    assert.match(rulesFor(css(), '.nbreaking a:hover').join(';'), /background:rgba\(252,251,243,\.\d+\)/);
+    assert.match(rulesFor(css(), '#newsMoreBtn:hover .nmorelabel').join(';'), /background:var\(--midnight-green\)/);
+  });
+
+  test("the Product Feed's corner gets the deeper veil at every width, and its tiles (not News's) a shade under their headings", () => {
+    assert.match(rulesFor(css(), '.backdrop[data-view=feed]').join(';'), /--veil-boost:rgba\(16,86,102,\.5\)/);
+    assert.match(rulesFor(css(), '#feed .card').join(';'), /background-image:linear-gradient/);
+    assert.equal(rulesFor(css(), '.card').some((b) => /background-image/.test(b)), false, "News's glance tiles (also .card) stay as N4 made them");
   });
 });
 
@@ -391,26 +662,27 @@ describe('app/app.js', () => {
     assert.match(js, /\{ id: 'feed', name: 'Product Feed', [^}]*go: 'feed' \}/);
     assert.match(js, /if \(o\.go\) return openDesk\(o\.go\);/);
     assert.match(js, /function openDesk\(desk\) \{ \$\('#frame'\)\.dataset\.zoom = desk; \$\('#frame'\)\.classList\.add\('zoom'\); setTimeout\(\(\) => \{ location\.hash = desk; \}, 750\); \}/);
-    assert.match(js, /const DESK_VIEWS = \{ '#feed': 'feed', '#news': 'news' \};/);
-    assert.match(js, /\$\('#feed'\)\.hidden = view !== 'feed'; \$\('#news'\)\.hidden = view !== 'news'; \$\('#room'\)\.hidden = view !== 'room';/);
+    assert.match(js, /const DESK_VIEWS = \{ '#feed': 'feed', '#news': 'news', '#games': 'games' \};/);
+    assert.match(js, /\$\('#feed'\)\.hidden = view !== 'feed'; \$\('#news'\)\.hidden = view !== 'news'; \$\('#room'\)\.hidden = view !== 'room'; \$\('#games'\)\.hidden = view !== 'games';/);
     assert.ok(selectorsWith(read('style.css'), /transform-origin/).has('.frame[data-zoom=news] .stage'), 'the zoom goes into the TV');
   });
 
   test('the TV shows the News state: glow, mark and a tag that is also its name', () => {
     const js = read('app.js');
     assert.match(js, /import \{ createRefresher, readSignals, tvLook \} from '\.\/tv-lib\.js';/);
-    assert.match(js, /const tv = tvLook\(readSignals\(news\.signals\)\);/);
+    assert.match(js, /const signals = readSignals\(news\.signals\);\s*const tv = tvLook\(signals\);/);
     assert.match(js, /b\.classList\.toggle\('tv-on', isTv && tv\.on\);/);
     assert.match(js, /b\.classList\.toggle\('tv-breaking', isTv && tv\.breaking\);/);
     // The laptop's "new" glow breathes; the TV has its own, so it never gets a second pulse.
     assert.match(js, /b\.classList\.toggle\('new', isFeed && unread > 0\);/);
     // Colour never carries the meaning alone: the tag says it, and screen readers hear the same words.
     assert.match(js, /isTv \? tv\.tag :/);
-    assert.match(js, /if \(isTv\) \{ tag\.querySelector\('\.tfull'\)\.textContent = tv\.tag; tag\.querySelector\('\.tshort'\)\.textContent = tv\.short; \}\s*else tag\.textContent = label;\s*b\.setAttribute\('aria-label', label\);/);
+    assert.match(js, /const short = isTv \? tv\.short : /);
+    assert.match(js, /tag\.querySelector\('\.tfull'\)\.textContent = label;\s*tag\.querySelector\('\.tshort'\)\.textContent = short;\s*b\.setAttribute\('aria-label', label\);/);
     // The screen and the mark are pictures; the button's name says what they mean.
     assert.match(js, /const TV_SCREEN = '<span class="screen" aria-hidden="true"><\/span>';/);
     assert.match(js, /const TV_MARK = `<span class="bmark" aria-hidden="true">\$\{ICON\.onAir\}<\/span>`;/);
-    assert.match(js, /const TV_TAG = '<span class="tfull"><\/span><span class="tshort"><\/span>';/);
+    assert.match(js, /const TAG_PARTS = '<span class="tfull"><\/span><span class="tshort"><\/span>';/);
     assert.match(js, /<button class="hs\$\{o\.id === 'news' \? ' tv' : ''\}"/);
   });
 
@@ -434,7 +706,7 @@ describe('app/app.js', () => {
     assert.doesNotMatch(js, /let syncing/, 'the in-flight guard is createRefresher, not a flag that drops the second event');
     // One round: Product Feed's state (unless busy), and News's state with (outside the feed) the
     // edition and breaking story, without reloading Product Feed's state a second time.
-    assert.match(js, /const \[feedChanged, , gotFeed\] = await Promise\.all\(\[\s*busy\(\) \? false : reloadState\(\),\s*\$\('#feed'\)\.hidden \? news\.refresh\(\{ xp: false \}\) : news\.sync\(\),\s*feed\.articles\.length \? false : loadFeed\(\),\s*\]\);/);
+    assert.match(js, /const \[feedChanged, , gotFeed\] = await Promise\.all\(\[\s*busy\(\) \? false : reloadState\(\),\s*\$\('#feed'\)\.hidden \? news\.refresh\(\{ xp: false \}\) : news\.sync\(\),\s*feed\.articles\.length \? false : loadFeed\(\),\s*\$\('#games'\)\.hidden \? games\.sync\(\) : games\.refresh\(\),\s*\]\);/);
     // One refresh at a time inside news.js too (N7): a round's refresh joins one the News page's own
     // opening or its 5:30 timer already has out, with that run's options.
     assert.match(read('news.js'), /const refresh = singleFlight\(async \(\{ xp = true \} = \{\}\) => \{/);
@@ -505,10 +777,10 @@ describe('app/app.js', () => {
 
   test('a reload skipped or dropped because of a change here gets one more round once both states are idle', () => {
     const js = read('app.js');
-    assert.match(js, /if \(store\.missed \|\| news\.missed\(\)\) retryWhenIdle\(\);/);
+    assert.match(js, /if \(store\.missed \|\| news\.missed\(\) \|\| games\.missed\(\)\) retryWhenIdle\(\);/);
     // A fresh round (force): asked from inside the round that is finishing, a plain catchUp() would
     // only hand back that same round (see createRefresher's test: a call during a run shares it).
-    assert.match(js, /function retryWhenIdle\(\) \{\s*if \(retryQueued\) return;\s*retryQueued = true;\s*Promise\.all\(\[store\.whenIdle\(\), news\.whenIdle\(\)\]\)\.then\(\(\) => \{ retryQueued = false; if \(ready\) catchUp\(\{ force: true \}\); \}\);\s*\}/);
+    assert.match(js, /function retryWhenIdle\(\) \{\s*if \(retryQueued\) return;\s*retryQueued = true;\s*Promise\.all\(\[store\.whenIdle\(\), news\.whenIdle\(\), games\.whenIdle\(\)\]\)\.then\(\(\) => \{ retryQueued = false; if \(ready\) catchUp\(\{ force: true \}\); \}\);\s*\}/);
     assert.match(read('news.js'), /missed: \(\) => store\.missed,\s*\/\*\*[^*]*\*\/\s*whenIdle: \(\) => store\.whenIdle\(\),/);
   });
 
@@ -525,7 +797,7 @@ describe('app/app.js', () => {
 
   test('leaving a tab sends what is waiting at once (hidden or blur), so the tab switched to reads it', () => {
     const js = read('app.js');
-    assert.match(js, /function sendNow\(\) \{ if \(!ready\) return; store\.flush\(\); news\.flush\(\); \}/);
+    assert.match(js, /function sendNow\(\) \{ if \(!ready\) return; store\.flush\(\); news\.flush\(\); games\.flush\(\); \}/);
     assert.match(js, /document\.addEventListener\('visibilitychange', \(\) => \{ if \(document\.visibilityState === 'visible'\) syncTab\(\); else sendNow\(\); \}\);/);
     assert.match(js, /window\.addEventListener\('blur', sendNow\);/);
     assert.match(read('news.js'), /flush: \(\) => store\.flush\(\),/);
@@ -534,7 +806,7 @@ describe('app/app.js', () => {
   test('a tab catches up before it can act: on becoming visible, on focus, and when the feed opens', () => {
     const js = read('app.js');
     assert.match(js, /window\.addEventListener\('focus', syncTab\);/);
-    assert.match(js, /const \[feedChanged, , gotFeed\] = await Promise\.all\(\[\s*busy\(\) \? false : reloadState\(\),\s*\$\('#feed'\)\.hidden \? news\.refresh\(\{ xp: false \}\) : news\.sync\(\),\s*feed\.articles\.length \? false : loadFeed\(\),\s*\]\);/);
+    assert.match(js, /const \[feedChanged, , gotFeed\] = await Promise\.all\(\[\s*busy\(\) \? false : reloadState\(\),\s*\$\('#feed'\)\.hidden \? news\.refresh\(\{ xp: false \}\) : news\.sync\(\),\s*feed\.articles\.length \? false : loadFeed\(\),\s*\$\('#games'\)\.hidden \? games\.sync\(\) : games\.refresh\(\),\s*\]\);/);
     assert.match(js, /if \(ready\) \{ renderFeed\(\); reloadState\(\)\.then\(changed => \{ if \(changed && !\$\('#feed'\)\.hidden\) keepFocus\(renderFeed\); \}\); \}/);
   });
 
@@ -680,8 +952,10 @@ describe('app/app.js', () => {
     const hovered = ratio(ink, over(hoverTint, banner));
     assert.ok(atRest >= 4.5, `banner link at rest: ${atRest.toFixed(2)}`);
     assert.ok(hovered >= atRest, `banner link on hover: ${hovered.toFixed(2)} (was 4.27 with the dark tint)`);
-    // The shelf pill: beige on glass. Its hover tint is dark green, so it can only add contrast to what was measured at rest.
-    assert.match(rulesFor(css, '#newsMoreBtn:hover .nmorelabel').join(';'), /background:rgba\(10,51,35,\.\d+\)/);
+    // The shelf pill: beige on glass. Its hover is midnight (N6's solid midnight green, or a dark green tint),
+    // so it can only add contrast to what was measured at rest: beige on solid midnight is 7.9:1.
+    assert.match(rulesFor(css, '#newsMoreBtn:hover .nmorelabel').join(';'), /background:(var\(--midnight-green\)|rgba\(10,51,35,\.\d+\))/);
+    assert.ok(ratio(hex(token('beige')), hex(token('midnight-green'))) >= 4.5, 'beige on midnight');
   });
 
   test('the rail says "Top stories" (it opens yesterday’s top stories too), and the status focus ring follows its corners', () => {
@@ -695,5 +969,110 @@ describe('app/app.js', () => {
 
   test('the "Sample picks" label shows only when the server marks the feed as a sample', () => {
     assert.match(read('app.js'), /feed\.sample === true \? '<span>Sample picks from real articles<\/span>' : ''/);
+  });
+});
+
+describe('the Games desk in the house (G-5)', () => {
+  test('the Games desk is its own hidden section: its world, the quest path, the rail, the capsule, the play layer and the week card', () => {
+    const html = read('index.html');
+    assert.match(html, /<link rel="stylesheet" href="desks\/games\/games\.css">\s*<link rel="stylesheet" href="desks\/games\/page\.css">/);
+    assert.match(html, /<section id="games" class="view games" hidden aria-labelledby="gamesTitle" data-games-view="map">/);
+    const games = html.match(/<section id="games"[\s\S]*?\n<\/section>/)[0];
+    // Its own world: the three plates, lit by app.js's renderScene like the study's (class plate, data-phase).
+    for (const [phase, file] of [['morning', 'games-day'], ['golden', 'games-golden'], ['night', 'games-night']]) {
+      assert.match(games, new RegExp(`<img class="plate" data-phase="${phase}" src="assets/games/${file}\\.webp"`));
+    }
+    assert.match(games, /<div class="gworld">\s*<div class="gstage">/);
+    assert.match(games, /<div id="gamesPath" aria-hidden="true"><\/div>\s*<nav class="gstops" id="gamesStops" aria-label="This week’s quest path"><\/nav>/);
+    assert.match(games, /<nav class="rail glass" id="gamesRail" aria-label="Games sections">\s*<a class="rb back" href="#" aria-label="Back to the room"/);
+    assert.match(games, /<button class="rb" type="button" data-games-go="today" aria-current="true" aria-label="Today’s game"/);
+    // Your progress and Milestones wait for Snow's pick (G-6); Opponents is Phase 2: promises, not controls.
+    assert.match(games, /<span class="rb soon" role="img" aria-label="Your progress, coming after Snow’s pick"/);
+    assert.match(games, /<span class="rb soon" role="img" aria-label="Milestones, coming after Snow’s pick"/);
+    assert.match(games, /<span class="rb soon" role="img" aria-label="Opponents, coming in Phase 2"/);
+    assert.match(games, /<h1 id="gamesTitle"><span class="sr">Games: <\/span>Ready to play, Snow\?<\/h1>/);
+    assert.match(games, /<button type="button" class="pill gtoggle" id="gamesToggle">Play<\/button>/);
+    assert.match(games, /<div class="gplay" id="gamesPlay" hidden>/);
+    assert.match(games, /<h2 id="gamesPlayTitle" class="sr" tabindex="-1">Today’s game<\/h2>\s*<div id="gamesSwitch"><\/div>\s*<div id="gamesWindow"><\/div>/);
+    assert.match(games, /<aside class="gaside" id="gamesAside" aria-label="Your progress"><\/aside>/);
+    assert.match(games, /<section class="glass gweek" id="gamesWeek" aria-labelledby="gamesWeekTitle">\s*<h2 id="gamesWeekTitle">This week’s path<\/h2>/);
+    // One h1; the h2s in the skeleton (the aside's and the window's are drawn).
+    assert.equal((games.match(/<h1\b/g) || []).length, 1);
+    assert.deepEqual([...games.matchAll(/<h2\b[^>]*id="(\w+)"/g)].map((m) => m[1]), ['gamesPlayTitle', 'gamesWeekTitle']);
+  });
+
+  test('the chessboard opens Games, #games is routed like #news, and the room zooms into the chessboard', () => {
+    const js = read('app.js');
+    assert.match(js, /import \{ createGamesPage \} from '\.\/desks\/games\/page\.js';/);
+    assert.match(js, /\{ id: 'games', name: 'Games', [^}]*go: 'games' \}/);
+    assert.match(js, /const games = createGamesPage\(\{ toast, isReady: \(\) => ready, phase \}\);/);
+    assert.match(js, /else if \(view === 'games'\) \{ renderScene\(\); games\.open\(\); window\.scrollTo\(0, 0\); \}/);
+    assert.match(js, /if \(view !== 'games'\) games\.close\(\);/);
+    assert.ok(selectorsWith(read('style.css'), /transform-origin/).has('.frame[data-zoom=games] .stage'), 'the zoom goes into the chessboard');
+    // The study's backdrop stays out of sight behind the Games world.
+    assert.ok(rulesFor(read('style.css'), '.backdrop[data-view=games]').some((b) => /display\s*:\s*none/.test(b)));
+    assert.ok(rulesFor(read('style.css'), '.view.games').some((b) => /min-height\s*:\s*100vh/.test(b)));
+  });
+
+  test('page.js: the progress through the state client with this tab’s own lines, the summary read back after a save', () => {
+    const pj = read('desks/games/page.js');
+    assert.match(pj, /import \{ GET_TIMEOUT, createStateClient, newestAnswer, timeoutSignal \} from '\.\.\/\.\.\/lib\.js';/);
+    assert.match(pj, /url: PROGRESS_URL,\s*normalize: normalizeProgress,\s*empty: blankProgress,\s*getState: \(\) => \(\{ desk: 'games', history: ownLines \}\),/);
+    assert.match(pj, /const PROGRESS_URL = '\/api\/games\/progress';/);
+    assert.match(pj, /const TODAY_URL = '\/api\/games\/today';/);
+    assert.match(pj, /const r = await fetch\(url, \{ cache: 'no-store', signal: timeoutSignal\(GET_TIMEOUT\) \}\);/);
+    assert.doesNotMatch(pj, /fetch\([^)]*\{ cache: 'no-store' \}\)/, 'no GET without a timeout');
+    assert.match(pj, /const take = todayAnswers\.start\(\);\s*try \{\s*const d = await getJson\(TODAY_URL\);\s*if \(take\(\)\) today = /);
+    assert.match(pj, /function onRound\(line\) \{\s*const key = roundKey\(line\);\s*if \(!key\) return;\s*ownLines\[key\] = line;\s*store\.save\(\);\s*toast\(rewardText\(line\)\);/);
+    assert.match(pj, /store\s*\.whenIdle\(\)\s*\.then\(freshProgress\)/, 'the summary comes back from the server once the save has landed');
+    assert.match(pj, /const freshProgress = |async function freshProgress\(\) \{\s*const r = await store\.catchUp\(applyProgress\);/);
+    assert.doesNotMatch(pj, /store\.reload\(/, 'never reloads without the load fallback');
+    assert.match(pj, /onTooLarge: \(\) => toast\(/);
+    assert.match(pj, /missed: \(\) => store\.missed,/);
+    assert.match(pj, /whenIdle: \(\) => store\.whenIdle\(\),/);
+    assert.match(pj, /flush: \(\) => store\.flush\(\),/);
+  });
+
+  test('page.js: the window is mounted with the day, slot, mode and round, and finished before it is left (map, close, pagehide)', () => {
+    const pj = read('desks/games/page.js');
+    assert.match(pj, /const round = nextRound\(history\(\), day\.date, slot\);\s*win = createGameWindow\(box, \{ day, slot, mode, round, now, onRound, onMode: \(m\) => \{ mode = m; \} \}\);/);
+    assert.match(pj, /function leaveWindow\(\) \{\s*if \(!win\) return;\s*const w = win;\s*win = null;\s*w\.finish\(\);\s*w\.unmount\(\);/);
+    assert.match(pj, /function showMap\(\) \{\s*leaveWindow\(\);/);
+    assert.match(pj, /function close\(\) \{\s*leaveWindow\(\);\s*view = 'map';/);
+    assert.match(pj, /window\.addEventListener\('pagehide', \(\) => \{\s*if \(win\) win\.finish\(\);\s*store\.flushOnExit\(\);\s*\}\);/);
+    // The weekend switch waits while a round is playing; a stop that isn't today's only explains itself.
+    assert.match(pj, /if \(playing\(\)\) return toast\(/);
+    assert.match(pj, /if \(s\.state === 'today' \|\| s\.state === 'today-solved'\) showPlay\(\);\s*else toast\(stopToast\(s\)\);/);
+    // window.js takes the round number the page counted.
+    assert.match(read('desks/games/window.js'), /round = 1, now = Date\.now, onRound, onMode \} = \{\}\) \{\s*let state = startRound\(day, \{ mode, slot, round, now: now\(\) \}\);/);
+  });
+
+  test('page.js puts agent text in the page only through textContent or page-html.js', () => {
+    const pj = read('desks/games/page.js');
+    for (const [, value] of pj.matchAll(/\.innerHTML = ([^;]+);/g)) {
+      assert.match(value, /^(rankPillHtml\(aside\.rank\)|streakPillHtml\(streakText\(P\.summary\)\)|pathSvg\(pathPoints\(st\)\)|stopsHtml\(st\)|weekCardHtml\(\{[^;]*\}\)|asideHtml\(asideView\(P\.summary, st\)\)|weekend\(\) \? weekendSwitchHtml\([^;]*\) : ''|noGameHtml\(\)|'')$/, value);
+    }
+    assert.doesNotMatch(pj, /insertAdjacentHTML|outerHTML|document\.write/);
+    assert.match(pj, /\$\('#gamesWila'\)\.textContent = wilaLineFor\(/);
+    assert.match(pj, /\$\('#gamesDay'\)\.textContent = /);
+  });
+
+  test('page.js: Play pressed while today is still loading gets its window once the day lands, on the redraw after the load', () => {
+    const pj = read('desks/games/page.js');
+    assert.match(pj, /function mountIfWaiting\(\) \{\s*if \(view === 'play' && !win && currentDay\(\)\) mountWindow\(\);\s*\}/);
+    // Every full redraw runs it, before the switch is drawn, so open()'s render after the first load and refresh()'s after a late file both mount.
+    assert.match(pj, /renderAside\(st\);\s*mountIfWaiting\(\);\s*renderSwitch\(\);/);
+    assert.match(pj, /await loading;\s*if \(showing\(\)\) render\(\);/);
+    assert.match(pj, /await Promise\.all\(\[loadToday\(\), freshProgress\(\)\]\);\s*if \(showing\(\)\) render\(\);/);
+    // Games strings are curly, the save and load toasts included.
+    for (const [, , msg] of pj.matchAll(/toast\((['"`])((?:(?!\1).)*)\1/g)) assert.doesNotMatch(msg, /'/, `straight apostrophe in: ${msg}`);
+  });
+
+  test('the Games page has no motion but the today stop’s soft glow, and reduced motion turns it off', () => {
+    const css = stripCssComments(read('desks/games/page.css'));
+    const animated = selectorsWith(css, /animation\s*:/);
+    assert.deepEqual([...animated].filter((s) => !s.startsWith('.gstop.today .gdot')).length, 0, [...animated].join(', '));
+    assert.match(mediaBlock(css, '(prefers-reduced-motion:reduce)'), /\.gstop\.today \.gdot\{animation:none\}/);
+    assert.doesNotMatch(css, /mix-blend-mode/);
   });
 });

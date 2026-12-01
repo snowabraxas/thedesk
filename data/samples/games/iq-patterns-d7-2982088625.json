@@ -1,0 +1,77 @@
+{
+  "desk": "games",
+  "date": "2026-11-28",
+  "weekday": "sat",
+  "long": false,
+  "kind": "numbers",
+  "title": "Number sequence",
+  "difficulty": 7,
+  "time_limit_s": 360,
+  "note": "",
+  "seed": 2982088625,
+  "puzzles": [
+    {
+      "id": "p1",
+      "format": "iq-patterns",
+      "rules": "Find the rule behind the numbers, then pick the one that comes next.",
+      "board": {
+        "type": "sequence",
+        "items": [
+          -5,
+          -9,
+          -7,
+          -11,
+          -9,
+          -13,
+          null
+        ],
+        "options": [
+          -17,
+          -11,
+          -9,
+          -13,
+          -22,
+          -14
+        ]
+      },
+      "solution": {
+        "answer": 1,
+        "rule": "Two steps take turns: −4, then +2.",
+        "rule_spec": {
+          "kind": "alternating",
+          "steps": [
+            -4,
+            2
+          ]
+        }
+      },
+      "solutions_found": 1,
+      "hints": [
+        {
+          "text": "Hint: two different steps take turns.",
+          "reveals": {
+            "rule_part": "kind"
+          }
+        },
+        {
+          "text": "Hint: two of the options can't be right. I've greyed them out.",
+          "reveals": {
+            "eliminate": [
+              0,
+              2
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "wila": {
+    "nudge": "Today's game is ready: numbers, about 6 minutes.",
+    "teammate_tips": [
+      "Write down the gaps between the numbers first.",
+      "The numbers go up and down: look for a pattern in the swings.",
+      "Check whether the gaps stay the same, grow, or take turns."
+    ],
+    "race_pace_s": 252
+  }
+}

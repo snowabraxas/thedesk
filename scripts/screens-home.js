@@ -1,11 +1,15 @@
 #!/usr/bin/env node
-// npm run screens-home -- <dir> [--state=<state>] [--day=YYYY-MM-DD] [--no-breaking]
+// npm run screens-home -- <dir> [--used] [--state=<state>] [--day=YYYY-MM-DD] [--no-breaking]
 //
 // Makes a test DESK_HOME for screenshots (scripts/screens.js) and design checks. By default:
 //   - no News edition, so the server shows its sample (data/samples/news.sample.json)
 //   - desks/news/breaking.json: data/samples/breaking.sample.json with `at` set to 08:30 on the day,
 //     Toronto time, so the server serves it as today's breaking story and the banner shows
 //   - no Product Feed edition, so the server shows its sample too
+//   --used: a Desk that has been lived in: every sample article read (so every theme on the map is
+//     lit and linked), two folders (one with a long name), saved articles, a note, the XP and badges
+//     those earn, and the News edition's first story read (the sample's; with --state, the seeded
+//     edition's, or its first shelf story when it has no top stories). It goes with any --state.
 //
 // --state=<state> seeds one of the News desk's friendly states (N7) on purpose, with the edition
 // dated from --day (default: today in Toronto; at most a day ahead, as the server refuses an edition
@@ -30,10 +34,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { SAMPLE_BREAKING_PATH, SAMPLE_NEWS_PATH, breakingPath, lastGoodPath, newsPath } from '../server/config.js';
+import { SAMPLE_BREAKING_PATH, SAMPLE_FEED_PATH, SAMPLE_NEWS_PATH, breakingPath, lastGoodPath, newsPath, statePath } from '../server/config.js';
 import { validateNews } from '../server/news-schema.js';
 
-const USAGE = 'Usage: node scripts/screens-home.js <dir> [--state=<sample|fresh|late|stale|stale-week|thin-2|thin-0|unreachable>] [--day=YYYY-MM-DD] [--no-breaking]';
+const USAGE = 'Usage: node scripts/screens-home.js <dir> [--used] [--state=<sample|fresh|late|stale|stale-week|thin-2|thin-0|unreachable>] [--day=YYYY-MM-DD] [--no-breaking]';
 const MARKER = '.screens-home';
 const STATES = ['sample', 'fresh', 'late', 'stale', 'stale-week', 'thin-2', 'thin-0', 'unreachable'];
 
@@ -42,7 +46,7 @@ if (args.includes('-h') || args.includes('--help')) { console.log(USAGE); proces
 const flags = args.filter((a) => a.startsWith('-'));
 const positional = args.filter((a) => !a.startsWith('-'));
 const flag = (name) => flags.find((f) => f.startsWith(`--${name}=`))?.slice(name.length + 3);
-const unknown = flags.filter((f) => !/^--(state|day)=/.test(f) && f !== '--no-breaking');
+const unknown = flags.filter((f) => !/^--(state|day)=/.test(f) && f !== '--no-breaking' && f !== '--used');
 if (positional.length !== 1 || unknown.length) {
   console.error(USAGE);
   if (unknown.length) console.error(`Unknown option: ${unknown.join(' ')}`);
@@ -51,6 +55,7 @@ if (positional.length !== 1 || unknown.length) {
 const state = flag('state') ?? 'sample';
 if (!STATES.includes(state)) { console.error(`screens-home: --state must be one of ${STATES.join(', ')}.`); process.exit(2); }
 const withBreaking = !flags.includes('--no-breaking');
+const used = flags.includes('--used');
 
 // `npm run` moves to the repo root; INIT_CWD is where the command was typed.
 const viaNpm = process.env.npm_lifecycle_event === 'screens-home' && process.env.INIT_CWD;
@@ -134,10 +139,40 @@ if (withBreaking) {
   fs.rmSync(breakingPath(home), { force: true });
 }
 
+if (used) {
+  // Times on the morning of the day, a minute apart, as the page writes them (numbers).
+  let t = new Date(`${day}T08:30:00Z`).getTime();
+  const tick = () => (t += 60e3);
+  const feed = JSON.parse(fs.readFileSync(SAMPLE_FEED_PATH, 'utf8'));
+  const ids = feed.articles.map((a) => a.id);
+  const read = Object.fromEntries(ids.map((id) => [id, tick()]));
+  const folders = [{ id: 'f-evals', name: 'Evals' }, { id: 'f-offsite', name: 'Reading for the offsite with the platform team' }];
+  const notes = [{ id: 'n-1', a: ids[0], text: 'Graders need their own evals. Start with ten hand-labelled cases.', ts: tick() }];
+  const product = {
+    read,
+    awarded: { ...read },
+    saved: { [ids[0]]: ['f-evals'], [ids[4]]: ['f-evals', 'f-offsite'] },
+    folders,
+    notes,
+    xp: ids.length * 10 + 5 + 15, // reads, the first folder, the first note
+    days: [day],
+    badges: Object.fromEntries(['first-read', 'five-reads', 'first-note', 'curator', 'connector'].map((b) => [b, tick()])),
+  };
+  // The News edition's first story read: the sample's ("<edition>/sample-<id>", which pays no XP and
+  // isn't a real edition seen) or, with --state, the seeded edition's ("<edition>/<id>").
+  const shown = news ?? JSON.parse(fs.readFileSync(SAMPLE_NEWS_PATH, 'utf8'));
+  const first = (shown.stories[0] ?? shown.more[0]).id;
+  const newsState = { read: { [`${shown.edition}/${news ? '' : 'sample-'}${first}`]: tick() }, dismissed: {}, shelfOpen: false, awarded: {} };
+  fs.mkdirSync(path.dirname(statePath(home, 'product-feed')), { recursive: true });
+  fs.writeFileSync(statePath(home, 'product-feed'), `${JSON.stringify(product, null, 2)}\n`);
+  fs.writeFileSync(statePath(home, 'news'), `${JSON.stringify(newsState, null, 2)}\n`);
+}
+
 const nowFlag = `--now=${day}T10:00:00${offset}`;
 const shootFlags = state === 'unreachable' ? ' --news=drops' : '';
 console.log(`Test Desk ready in ${home}`);
 console.log(`  News: ${news ? `${state}, edition ${news.edition}, ${news.stories.length} top stories, ${news.more.length} on the shelf` : 'the sample edition'}`);
 console.log(`  breaking story: ${breakingAt ? `${breakingAt} (the banner shows only on ${day} in Toronto${day === realToday ? ', today' : `, not today (${realToday})`})` : 'none'}`);
+if (used) console.log(`  lived in: every article read, two folders, saved articles, a note, XP and badges; News ${news?.stories.length === 0 ? 'shelf story' : 'story'} 1 read`);
 console.log(`  start it with: DESK_HOME="${home}" PORT=4423 node server/index.js`);
 console.log(`  shoot it with: node scripts/screens.js http://127.0.0.1:4423 docs/screens/n7 ${state} --news-only ${nowFlag}${shootFlags}`);

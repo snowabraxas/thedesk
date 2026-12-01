@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// npm run screens -- <baseUrl> <outDir> [label] [--now=<ISO>|--now=real] [--only=<room,feed,news,tv>] [--news-only] [--news=down|drops]
+// npm run screens -- <baseUrl> <outDir> [label] [--now=<ISO>|--now=real] [--only=<room,feed,news,tv>] [--news-only[=<lights>]] [--news=down|drops]
 //
 // Screenshots The Desk at 1440x900 (laptop) and 390x844 (phone), in morning, golden and night light:
 //   <label>-room-<phase>-<width>.png          the room
@@ -34,6 +34,7 @@
 //
 // For the News desk's friendly states (N7), made on purpose with scripts/screens-home.js --state=...:
 //   --news-only     only the News desk, in morning light (first screen and full page), no reading shots
+//   --news-only=morning,night   the same in those lights (any of morning, golden, night)
 //   --news=down     GET /api/news fails from the start (the "can't reach the desk" state, no edition)
 //   --news=drops    GET /api/news works when the page loads, then fails when #news opens (the same
 //                   state, keeping the edition that was showing)
@@ -57,7 +58,14 @@ import path from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 
-const USAGE = 'Usage: node scripts/screens.js <baseUrl> <outDir> [label] [--now=<ISO>|--now=real] [--only=<room,feed,news,tv>] [--news-only] [--news=down|drops]';
+// In every page shot: writes sent with keepalive (or as beacons) never leave it.
+const NO_EXIT_WRITES = () => {
+  const real = window.fetch.bind(window);
+  window.fetch = (url, opts) => (opts && opts.keepalive && opts.method && opts.method !== 'GET' ? Promise.resolve(new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } })) : real(url, opts));
+  if (navigator.sendBeacon) navigator.sendBeacon = () => true;
+};
+
+const USAGE = 'Usage: node scripts/screens.js <baseUrl> <outDir> [label] [--now=<ISO>|--now=real] [--only=<room,feed,news,tv>] [--news-only[=<morning,golden,night>]] [--news=down|drops]';
 const VIEWPORTS = [
   { width: 1440, height: 900, isMobile: false, hasTouch: false },
   { width: 390, height: 844, isMobile: true, hasTouch: true },
@@ -80,7 +88,7 @@ const argv = process.argv.slice(2);
 if (argv.includes('-h') || argv.includes('--help')) { console.log(USAGE); process.exit(0); }
 const flags = argv.filter(a => a.startsWith('--'));
 const positional = argv.filter(a => !a.startsWith('--'));
-const unknown = flags.filter(f => !f.startsWith('--now=') && !f.startsWith('--only=') && f !== '--news-only' && !/^--news=(down|drops)$/.test(f));
+const unknown = flags.filter(f => !f.startsWith('--now=') && !f.startsWith('--only=') && !/^--news-only(=|$)/.test(f) && !/^--news=(down|drops)$/.test(f));
 if (positional.length < 2 || positional.length > 3 || unknown.length) {
   console.error(USAGE);
   if (unknown.length) console.error(`Unknown option: ${unknown.join(' ')}`);
@@ -112,7 +120,14 @@ if (frozenNow && Number.isNaN(frozenNow.getTime())) {
 
 const SECTIONS = ['room', 'feed', 'news', 'tv'];
 const onlyFlag = flags.find(f => f.startsWith('--only='));
-const newsOnly = flags.includes('--news-only'); // the N7 state shots: News only, morning only, no reading shots
+// The N7 state shots: News only, in morning light unless --news-only=<lights> names others, no reading shots.
+const newsOnlyFlag = flags.find(f => /^--news-only(=|$)/.test(f));
+const newsOnly = !!newsOnlyFlag;
+const newsPhases = newsOnlyFlag && newsOnlyFlag.includes('=') ? newsOnlyFlag.slice('--news-only='.length).split(',').filter(Boolean) : ['morning'];
+if (!newsPhases.length || newsPhases.some(p => !PHASES.includes(p))) {
+  console.error(`screens: --news-only= takes ${PHASES.join(', ')} (comma separated), got "${newsOnlyFlag}".`);
+  process.exit(2);
+}
 const only = newsOnly ? new Set(['news']) : new Set(onlyFlag ? onlyFlag.slice(7).split(',').filter(Boolean) : SECTIONS);
 if (!only.size || [...only].some(x => !SECTIONS.includes(x))) {
   console.error(`screens: --only takes ${SECTIONS.join(', ')} (comma separated), got "${onlyFlag}".`);
@@ -302,6 +317,9 @@ async function openDeskPage(context, { hash, ready, fonts, phase, step }) {
 // Otherwise one pixel per CSS pixel, whatever the screen's density.
 async function shoot(page, file, { whole = true, clip = null } = {}) {
   const target = path.join(outDir, file);
+  // The mouse stays where the script last clicked (the Preview chip): park it, so no control shows
+  // its hover look in the shot.
+  await page.mouse.move(0, 0);
   if (clip) whole = false;
   const opts = { fullPage: whole, animations: 'disabled', scale: clip ? 'device' : 'css', ...(clip ? { clip } : {}) };
   const vp = page.viewportSize();
@@ -530,6 +548,9 @@ async function run() {
   try {
     for (const vp of VIEWPORTS) {
       const context = await browser.newContext(contextOptions(vp));
+      // The stores' flush on exit (a keepalive PUT) leaves through the browser, past the save mocks: answered
+      // in the page instead, so the shots never change the Desk they look at.
+      await context.addInitScript(NO_EXIT_WRITES);
       context.setDefaultTimeout(STEP_TIMEOUT);
       if (frozenNow) await context.clock.setFixedTime(frozenNow);
       console.log(`${vp.width}x${vp.height}`);
@@ -566,7 +587,7 @@ async function run() {
       // just the morning shots. When this script makes GET /api/news fail, wait for the page to say so.
       if (hasNews && only.has('news')) {
         const NEWS_READY = newsFails ? '#newsStatus .nstate' : '#newsStories .nstory, #newsStories .empty-state, #newsStatus .nstate';
-        for (const phase of newsOnly ? ['morning'] : PHASES) {
+        for (const phase of newsOnly ? PHASES.filter(p => newsPhases.includes(p)) : PHASES) {
           const step = `news ${phase} @${vp.width}`;
           const { page, w } = await openDeskPage(context, { hash: '#news', ready: NEWS_READY, fonts: NEWS_FONTS, phase, step });
           if (!newsOnly && phase === PHASES[0] && vp === VIEWPORTS[0] && (await page.locator('#newsBreaking').isHidden())) {
@@ -607,6 +628,7 @@ async function run() {
       if (hasNews && only.has('tv')) {
         const closeups = vp === VIEWPORTS[0];
         const tvContext = closeups ? await browser.newContext({ ...contextOptions(vp), deviceScaleFactor: 2 }) : context;
+        if (closeups) await tvContext.addInitScript(NO_EXIT_WRITES);
         tvContext.setDefaultTimeout(STEP_TIMEOUT);
         if (frozenNow) await tvContext.clock.setFixedTime(frozenNow);
         for (const phase of PHASES) written.push(...await shootTv(tvContext, vp, phase, closeups));

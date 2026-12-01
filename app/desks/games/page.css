@@ -1,0 +1,163 @@
+/*
+THE GAMES DESK · the world page (G-5), in Lotus (docs/design/lotus), from docs/design/games/Chosen.dc.html:
+Lotus glass over the Games world plate (morning, golden hour, night), the dotted quest path with
+one stop per weekday (solved moss, today glowing, later ones dashed and waiting; Friday the Tower,
+the weekend island), the rail, the top capsule, the "This week's path" card, and the play view:
+the game window beside the progress panel. Tokens come from app/style.css (:root). Only Lotus
+colours plus the Games accent (sky, as in games.css); no amber or yellow anywhere.
+
+Contrast: Lotus glass is specified over the room veil, but a map you read can't be veiled, so here
+the veil travels with the glass (a room-veil layer inside every Games panel) and the world is only
+dimmed where panels sit: a band under the capsule, the corner behind the week's card, and the right
+third while playing. Measured at 4.5:1 or better for every text over the real plates, the brightest
+clouds included (docs/design/games/world-review.md).
+*/
+.view.games{--games-sky:#9FD0DA;--games-glow:159,208,218;color:var(--beige)}
+#games button{font:inherit}
+
+/* ---- the world: the plate for the current light, sized to cover the screen at 1672:941 and anchored
+   top left (as the design is), so the stops (placed in per cent of the plate) sit where the picture
+   has them. On a 16:10 screen the right tenth of the plate is off screen; the Castle stays on. ---- */
+.gworld{position:fixed;inset:0;z-index:0;overflow:hidden;background:var(--dark-green)}
+.gstage{position:absolute;left:0;top:0;width:max(100%,calc(100vh * 1672 / 941));height:max(100%,calc(100vw * 941 / 1672))}
+.gstage .plate{transition:opacity 1.2s ease}
+/* the veil, only where the glass is. The stage starts at the screen's top left corner, so 100vw and
+   100vh mark the screen's edges whatever the plate's overhang. */
+.gveil{position:absolute;inset:0;pointer-events:none;background:
+  radial-gradient(660px 560px at calc(100vw - 216px) calc(100vh - 172px),rgba(10,51,35,.45),rgba(10,51,35,.3) 45%,rgba(10,51,35,0) 100%),
+  linear-gradient(180deg,rgba(10,51,35,.42) 0,rgba(10,51,35,.16) 120px,rgba(10,51,35,0) 220px)}
+[data-games-view=play] .gveil{background:
+  linear-gradient(90deg,rgba(10,51,35,0) calc(100vw - 660px),rgba(10,51,35,.42) 100vw),
+  linear-gradient(180deg,rgba(10,51,35,.42) 0,rgba(10,51,35,.16) 120px,rgba(10,51,35,0) 220px)}
+.gpath{position:absolute;inset:0;width:100%;height:100%;color:var(--beige);pointer-events:none}
+.gstops{position:absolute;inset:0}
+[data-games-view=play] .gpath,[data-games-view=play] .gstops{display:none}
+
+/* the Lotus veil travels with the glass: every panel carries the study's daylight stack (the veil and
+   its daytime boost, then the glass), so it reads exactly as the News desk's glass does */
+.view.games .glass{background:linear-gradient(var(--veil-boost),var(--veil-boost)),linear-gradient(var(--room-veil),var(--room-veil)),var(--glass-tint)}
+
+/* ---- the stops: a dot with its mark and a label, placed by its centre ---- */
+.gstop{position:absolute;transform:translate(-50%,-50%);border:0;background:none;padding:0;margin:0;display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;color:var(--beige);-webkit-tap-highlight-color:transparent}
+.gdot{position:relative;box-sizing:border-box;width:48px;height:48px;border-radius:50%;display:grid;place-items:center;font:700 18px/1 var(--font-display);transition:transform .2s ease,box-shadow .3s ease}
+.gstop.big .gdot{width:58px;height:58px;font-size:22px}
+/* waiting: dashed; the Tower and the Castle in rosy */
+.gstop.ahead .gdot{background:rgba(16,86,102,.6);color:var(--beige);border:2px dashed rgba(252,251,243,.85)}
+.gstop.big.ahead .gdot{border-color:var(--rosy-brown)}
+/* a past day that went by: smaller, dotted and dim, a footprint rather than a stop still waiting */
+.gstop.missed .gdot{width:40px;height:40px;background:rgba(10,51,35,.38);color:var(--on-glass-muted);border:2px dotted rgba(252,251,243,.6)}
+.gstop.big.missed .gdot{width:48px;height:48px;font-size:18px;border-color:rgba(211,150,140,.65)}
+.gstop.missed .glabel{color:var(--on-glass-muted)}
+/* solved: moss, with a beige ring */
+.gstop.solved .gdot{background:var(--moss-green);color:var(--dark-green);border:3px solid var(--beige)}
+/* today: beige, ringed in sky, glowing; once solved, moss under the same glow */
+.gstop.today .gdot,.gstop.today-solved .gdot{background:var(--beige);color:var(--midnight-green);border:3px solid var(--games-sky);box-shadow:0 0 0 6px rgba(var(--games-glow),.45),0 0 26px 8px rgba(var(--games-glow),.6)}
+.gstop.today-solved .gdot{background:var(--moss-green);color:var(--dark-green)}
+/* the desk's one ambient motion: today's stop pings once as the map is drawn (under a second) */
+.gstop.today .gdot::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:3px solid rgba(var(--games-glow),.9);opacity:0;pointer-events:none;animation:gping .9s ease-out 1 both}
+@keyframes gping{0%{transform:scale(.9);opacity:.9}100%{transform:scale(2.2);opacity:0}}
+/* the label: the room's deep glass (the tags on the hotspots), so it reads over the brightest sky */
+.gstop .glabel{font:600 13px/1 var(--font-display);padding:6px 11px;border-radius:var(--radius-pill);white-space:nowrap;background:var(--glass-deep);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid var(--glass-edge);box-shadow:0 6px 16px rgba(6,30,24,.25)}
+.gstop:hover .gdot{transform:scale(1.06)}
+.gstop:focus-visible{outline:none;box-shadow:none}
+.gstop:focus-visible .gdot{outline:3px solid var(--beige);outline-offset:3px;box-shadow:0 0 0 3px var(--midnight-green)}
+.gstop.today:focus-visible .gdot,.gstop.today-solved:focus-visible .gdot{box-shadow:0 0 0 3px var(--midnight-green),0 0 0 6px rgba(var(--games-glow),.45),0 0 26px 8px rgba(var(--games-glow),.6)}
+
+/* ---- the glass over the world: the rail and the capsule in the house's grid; the empty space
+   between them lets taps through to the stops ---- */
+.gwrap{position:relative;z-index:1;pointer-events:none;min-height:100vh;box-sizing:border-box}
+.gwrap>.rail,.gwrap .capsule,.gplay>*{pointer-events:auto}
+.gwrap .fmain{pointer-events:none}
+#gamesRail .rb[aria-current]{background:var(--games-sky);color:var(--dark-green)}
+#gamesRail .rb[aria-current]:hover{background:var(--beige)}
+/* keyboard focus on the glass: a beige ring with a midnight halo, so it shows over the bright sky
+   and over the night alike. The game window keeps its own midnight ring (games.css). */
+:where(#games) :focus-visible:not(:where(.gw) *){outline:3px solid var(--beige);outline-offset:3px;box-shadow:0 0 0 3px var(--midnight-green)}
+:where(#games) .gw :where(:focus-visible){box-shadow:none}
+
+/* the capsule's pieces: the day line, Wila's pill, the rank pill with its XP bar, the streak pill and the toggle.
+   The title keeps its natural width and Wila's pill takes the room, so her line stays on one line. */
+#games .ftitle{flex:0 1 auto;min-width:0}
+#games .mentor{flex:1 1 280px}
+#gamesTitle{margin:0;font:600 20px/1.2 var(--font-display)}
+#gamesDay{margin:0;font-size:13px;color:var(--on-glass-muted)}
+#games .mentor strong{color:var(--rosy-light)}
+.grank,.gstreak{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border-radius:var(--radius-pill);font-size:14px;white-space:nowrap}
+.grank{gap:10px;padding-left:6px}
+.gnum{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--games-sky);color:var(--dark-green);font:700 14px/1 var(--font-display)}
+.gbar{display:inline-block;width:56px;height:7px;border-radius:4px;background:rgba(255,255,255,.2);overflow:hidden}
+.gbar>span{display:block;height:100%;width:0;border-radius:4px;background:var(--games-sky);transition:width .6s ease}
+.gstreak svg.ic{width:16px;height:16px;stroke:var(--rosy-light);stroke-width:2}
+.gtoggle{min-height:44px;padding:0 16px;border-radius:var(--radius-pill);color:var(--beige);font-size:14px;font-weight:600;cursor:pointer}
+.gtoggle:hover{background:rgba(255,255,255,.24)}
+
+/* ---- the map's card: bottom right, over the world ---- */
+.gweek{position:absolute;right:clamp(16px,2.4vw,36px);bottom:28px;z-index:2;width:min(360px,calc(100% - 32px));box-sizing:border-box;border-radius:var(--radius-lg);padding:22px 24px;display:flex;flex-direction:column;gap:12px}
+.gweek h2{margin:0;font:600 20px/1.2 var(--font-display);color:var(--rosy-light)}
+#gamesWeekBody{display:flex;flex-direction:column;gap:12px}
+.gmapline{margin:0;font-size:14px;color:var(--on-glass-muted)}
+.gpills{display:flex;gap:8px;flex-wrap:wrap;font-size:13px}
+.gpills .pill{padding:5px 12px;border-radius:var(--radius-pill)}
+.gplaybtn{min-height:52px;border:0;border-radius:var(--radius-pill);background:var(--beige);color:var(--midnight-green);font:600 17px var(--font-display);cursor:pointer;box-shadow:0 0 0 4px rgba(var(--games-glow),.5)}
+.gplaybtn:hover{background:#FFFFFF}
+
+/* ---- the play view: the window on the left, the progress panel beside it ---- */
+.gplay{display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start;justify-content:space-between;pointer-events:none}
+.gwin{flex:1 1 460px;min-width:0;max-width:760px;margin-top:8px;margin-left:clamp(0px,5vw,100px);display:flex;flex-direction:column;gap:12px}
+.gaside{flex:0 1 300px;display:flex;flex-direction:column;gap:16px}
+.gnogame{margin-top:18px;padding:18px 20px;border-radius:var(--radius-lg)}
+.gnogame p{margin:0}
+
+/* the weekend's switch */
+.gswitch{box-sizing:border-box;max-width:480px;border-radius:var(--radius-pill);padding:5px;display:flex;gap:4px}
+.gswitch button{flex:1;min-height:44px;padding:0 10px;border-radius:var(--radius-pill);border:0;background:transparent;color:var(--beige);font-size:14px;font-weight:600;cursor:pointer}
+.gswitch button:hover{background:var(--pill-tint)}
+.gswitch button[aria-pressed=true]{background:var(--beige);color:var(--midnight-green)}
+.gswitch button[aria-disabled=true]{cursor:default;opacity:.7}
+
+/* the progress panel's cards (the design's spacing: the skills a touch tighter, the week's dots lower) */
+.gcard{border-radius:var(--radius-lg);padding:20px 22px;display:flex;flex-direction:column;gap:12px}
+.gaside .gcard:nth-child(2){gap:10px}
+.gaside .gcard:nth-child(3){padding:18px 22px;gap:10px}
+.gcard h2{margin:0;font:600 17px var(--font-display);color:var(--rosy-light)}
+.grankrow{display:flex;align-items:center;gap:14px}
+.gbig{flex:none;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:var(--games-sky);color:var(--dark-green);font:700 22px/1 var(--font-display)}
+.grname{margin:0;font:600 17px var(--font-display);overflow-wrap:anywhere}
+.grline{margin:0;font-size:13px;color:var(--on-glass-muted);overflow-wrap:anywhere}
+.gxp{height:8px;border-radius:4px;background:rgba(255,255,255,.2);overflow:hidden}
+.gxp>div{height:100%;width:0;border-radius:4px;background:var(--games-sky);transition:width .6s ease}
+.gtop{margin:0;font-size:12px;color:var(--on-glass-muted)}
+.gskills{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.gskills li{display:flex;align-items:center;gap:10px;font-size:14px}
+.gsname{flex:0 0 82px}
+.gsbar{flex:1;height:7px;border-radius:4px;background:rgba(255,255,255,.18);overflow:hidden}
+.gsbar>span{display:block;height:100%;border-radius:4px;background:var(--games-sky);transition:width .6s ease}
+.gskills li.strong .gsbar>span{background:var(--rosy-brown)}
+.gslv{flex:0 0 38px;text-align:right;color:var(--on-glass-muted)}
+.gdots{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+.gdots li{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;color:var(--on-glass-muted)}
+.gday{box-sizing:border-box;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:13px;border:1px dashed rgba(252,251,243,.6)}
+.gday.missed{border-style:dotted;opacity:.7}
+.gday.solved,.gday.today-solved{background:var(--moss-green);color:var(--dark-green);font-weight:600;border:0}
+.gday.today{background:var(--beige);color:var(--midnight-green);font-weight:600;border:0;box-shadow:0 0 0 3px rgba(var(--games-glow),.7)}
+
+/* ---- smaller screens: the panel under the window; on a phone the card sits under the capsule
+   (phone play is parked: the map's stops are the world's) ---- */
+@media (max-width:1199px){
+  .gaside{flex:1 1 100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+  .gaside>section:first-child{grid-column:1/-1}
+  [data-games-view=play] .gveil{background:linear-gradient(180deg,rgba(10,51,35,.42) 0,rgba(10,51,35,.16) 120px,rgba(10,51,35,0) 220px)}
+}
+@media (max-width:760px){
+  html:has(#games:not([hidden])){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+  #games:not([hidden]) ~ .toast{bottom:calc(92px + env(safe-area-inset-bottom))}
+  .gwrap{min-height:0}
+  .gweek{position:static;width:auto;margin:0 12px}
+  .gwin{margin-left:0}
+  .gaside{display:flex}
+  .gveil{background:linear-gradient(180deg,rgba(10,51,35,.42) 0,rgba(10,51,35,.16) 120px,rgba(10,51,35,0) 220px)}
+}
+@media (prefers-reduced-motion:reduce){
+  .gstop.today .gdot{animation:none}
+  .gstop.today .gdot::after{animation:none}
+}

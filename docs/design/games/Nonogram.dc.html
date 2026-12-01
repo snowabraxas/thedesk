@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Game window: nonogram</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&amp;family=Inter:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<section aria-label="Game of the day: nonogram" style="position: relative; box-sizing: border-box; width: 100%; max-width: 480px; display: flex; flex-direction: column; gap: 14px; padding: 34px 24px 18px; border-radius: 28px; background: rgba(253,252,245,.94); -webkit-backdrop-filter: blur(30px) saturate(1.3); backdrop-filter: blur(30px) saturate(1.3); border: 1px solid rgba(255,255,255,.6); box-shadow: inset 0 1px 0 rgba(255,255,255,.7), 0 20px 50px rgba(6,30,24,.35); color: #0A3323; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.5">
+<div aria-hidden="true" style="position: absolute; top: -18px; left: 50%; transform: translateX(-50%); background: #D3968C; color: #0A3323; font: 600 14px/1 Fredoka, sans-serif; letter-spacing: .08em; text-transform: uppercase; padding: 10px 22px; border-radius: 999px; box-shadow: 0 8px 20px rgba(110,50,42,.3); white-space: nowrap">Today’s game</div>
+
+<div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap">
+<div style="flex: 1 1 200px; min-width: 0">
+<p style="margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #4B5E52">Today · Logic and spatial</p>
+<h2 style="margin: 2px 0 0; font: 600 22px/1.2 Fredoka, sans-serif; color: #0A3323">Nonogram: hidden picture</h2>
+</div>
+<div role="timer" aria-label="Time left {{ clock }}" style="{{ timerStyle }}">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2.5 2M9 2h6"></path></svg>
+<span>{{ clock }}</span>
+</div>
+</div>
+
+<div role="group" aria-label="How to play" style="display: flex; gap: 6px; flex-wrap: wrap">
+<sc-for list="{{ modes }}" as="m" hint-placeholder-count="3">
+<button type="button" onClick="{{ m.pick }}" aria-pressed="{{ m.on }}" style="{{ m.style }}">{{ m.label }}</button>
+</sc-for>
+</div>
+
+<p style="margin: 0; font-size: 14px; color: #1f3d31">The numbers say how many squares in a row or column are filled, in order. Tap once to fill, twice to mark a square empty.</p>
+
+<div style="display: flex; justify-content: center">
+<div style="display: grid; grid-template-columns: 54px repeat(8, 30px); gap: 3px; padding: 10px; border-radius: 18px; background: #EFECD6">
+<span aria-hidden="true"></span>
+<sc-for list="{{ colClues }}" as="cc" hint-placeholder-count="8">
+<span style="{{ cc.style }}">{{ cc.text }}</span>
+</sc-for>
+<sc-for list="{{ rowsOut }}" as="r" hint-placeholder-count="8">
+<span style="{{ r.clueStyle }}">{{ r.clue }}</span>
+<sc-for list="{{ r.cells }}" as="c" hint-placeholder-count="8">
+<button type="button" onClick="{{ c.tap }}" aria-label="{{ c.label }}" style="{{ c.style }}">{{ c.text }}</button>
+</sc-for>
+</sc-for>
+</div>
+</div>
+
+<sc-if value="{{ showTeam }}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; padding: 12px 14px; border-radius: 18px; background: rgba(211,150,140,.26); font-size: 14px"><strong style="font-family: Fredoka, sans-serif; font-weight: 600">Wila ·</strong> The bottom row says 8. In an 8-wide grid, that row is full. Start there.</p>
+</sc-if>
+<sc-if value="{{ showRace }}" hint-placeholder-val="{{ false }}">
+<div style="margin: 0; padding: 12px 14px; border-radius: 18px; background: rgba(211,150,140,.26); font-size: 14px">
+<div style="display: flex; justify-content: space-between; font-size: 13px"><span><strong style="font-family: Fredoka, sans-serif; font-weight: 600">Wila</strong> is racing you</span><span>{{ wilaCount }} of 8 rows</span></div>
+<div aria-hidden="true" style="height: 8px; border-radius: 4px; background: rgba(127,127,127,.25); overflow: hidden; margin-top: 6px"><div style="height: 100%; width: {{ wilaPct }}; background: #D3968C; border-radius: 4px"></div></div>
+</div>
+</sc-if>
+
+<sc-if value="{{ showMsg }}" hint-placeholder-val="{{ false }}">
+<p role="status" style="margin: 0; padding: 10px 14px; border-radius: 18px; background: rgba(131,153,88,.22); font-size: 14px">{{ msg }}</p>
+</sc-if>
+
+<sc-if value="{{ playing }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; gap: 8px; flex-wrap: wrap">
+<button type="button" onClick="{{ hint }}" style="min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1.5px solid #105666; background: rgba(255,255,255,.5); color: #105666; font: 600 14px Inter, sans-serif; cursor: pointer">Hint · {{ hintsUsed }} used</button>
+<button type="button" onClick="{{ giveUp }}" style="min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1.5px solid #105666; background: rgba(255,255,255,.5); color: #105666; font: 600 14px Inter, sans-serif; cursor: pointer">Give up</button>
+<button type="button" onClick="{{ check }}" style="min-height: 44px; padding: 0 18px; border-radius: 999px; border: 0; background: #105666; color: #FCFBF3; font: 600 14px Inter, sans-serif; cursor: pointer">Check</button>
+</div>
+</sc-if>
+<sc-if value="{{ stuck }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; gap: 8px; flex-wrap: wrap">
+<button type="button" onClick="{{ reveal }}" style="min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1.5px solid #105666; background: rgba(255,255,255,.5); color: #105666; font: 600 14px Inter, sans-serif; cursor: pointer">See the answer</button>
+<button type="button" onClick="{{ retry }}" style="min-height: 44px; padding: 0 18px; border-radius: 999px; border: 0; background: #105666; color: #FCFBF3; font: 600 14px Inter, sans-serif; cursor: pointer">Try again</button>
+</div>
+</sc-if>
+<sc-if value="{{ done }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
+<span style="font: 600 16px Fredoka, sans-serif; color: #4A5C2C; flex: 1 1 160px">{{ reward }}</span>
+<button type="button" onClick="{{ retry }}" style="min-height: 44px; padding: 0 18px; border-radius: 999px; border: 0; background: #105666; color: #FCFBF3; font: 600 14px Inter, sans-serif; cursor: pointer">Play another round</button>
+</div>
+</sc-if>
+
+<p style="margin: 0; font-size: 12px; color: #4B5E52">Round {{ round }} · Sample puzzle, checked: exactly one solution</p>
+</section>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":480,"height":820}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.PIC = ['...##...', '..####..', '...##...', '..####..', '..#..#..', '..####..', '.######.', '########'];
+    this.N = 8;
+    this.state = this.fresh(1, 'solo');
+  }
+  fresh(round, mode) {
+    return { cells: Array(64).fill(0), secs: 600, status: 'playing', hints: 0, msg: '', round, mode, wrong: {} };
+  }
+  componentDidMount() {
+    this.timer = setInterval(() => {
+      if (this.state.status !== 'playing') return;
+      const secs = this.state.secs - 1;
+      if (secs <= 0) this.setState({ secs: 0, status: 'stuck', msg: 'Time’s up. Want to see the picture, or have another go?' });
+      else this.setState({ secs });
+    }, 1000);
+  }
+  componentWillUnmount() { clearInterval(this.timer); }
+  sol(i) { return this.PIC[Math.floor(i / 8)][i % 8] === '#'; }
+  runs(arr) {
+    const r = []; let c = 0;
+    arr.forEach((v) => { if (v) c++; else if (c) { r.push(c); c = 0; } });
+    if (c) r.push(c);
+    return r.length ? r : [0];
+  }
+  renderVals() {
+    const st = this.state, N = 8;
+    const rowClue = (r) => this.runs([...this.PIC[r]].map((ch) => ch === '#'));
+    const colClue = (c) => this.runs(this.PIC.map((row) => row[c] === '#'));
+    const filledRow = (r) => this.runs(st.cells.slice(r * 8, r * 8 + 8).map((v) => v === 1));
+    const filledCol = (c) => this.runs([0, 1, 2, 3, 4, 5, 6, 7].map((r) => st.cells[r * 8 + c] === 1));
+    const same = (a, b) => a.join(',') === b.join(',');
+    const clueBase = 'font: 600 13px/1.25 Fredoka, sans-serif; display: flex; align-items: center; justify-content: center; text-align: center; border-radius: 8px; ';
+    const colClues = [0, 1, 2, 3, 4, 5, 6, 7].map((c) => {
+      const ok = same(colClue(c), filledCol(c));
+      return { text: colClue(c).join('\n'), style: clueBase + 'white-space: pre-line; min-height: 56px; align-items: flex-end; padding-bottom: 4px; color: ' + (ok ? '#4A5C2C; background: rgba(131,153,88,.25)' : '#0A3323') };
+    });
+    const shown = st.status === 'revealed' || st.status === 'done';
+    const rowsOut = [0, 1, 2, 3, 4, 5, 6, 7].map((r) => {
+      const ok = same(rowClue(r), filledRow(r));
+      return {
+        clue: rowClue(r).join(' '),
+        clueStyle: clueBase + 'justify-content: flex-end; padding-right: 6px; color: ' + (ok ? '#4A5C2C; background: rgba(131,153,88,.25)' : '#0A3323'),
+        cells: [0, 1, 2, 3, 4, 5, 6, 7].map((c) => {
+          const i = r * 8 + c, v = st.cells[i];
+          let look = 'background: rgba(255,255,255,.8); color: #874338;';
+          if (v === 1) look = shown ? 'background: #839958;' : 'background: #105666;';
+          if (st.wrong[i]) look = 'background: #D3968C; color: #0A3323;';
+          return {
+            text: v === 2 ? '×' : '',
+            label: 'Row ' + (r + 1) + ' column ' + (c + 1) + (v === 1 ? ', filled' : v === 2 ? ', marked empty' : ', blank'),
+            style: 'width: 30px; height: 30px; padding: 0; border-radius: 6px; border: 1px solid rgba(10,51,35,.14); font: 600 16px/1 Inter, sans-serif; cursor: pointer; ' + look,
+            tap: () => {
+              if (this.state.status !== 'playing') return;
+              const cells = this.state.cells.slice();
+              cells[i] = (cells[i] + 1) % 3;
+              const wrong = { ...this.state.wrong }; delete wrong[i];
+              this.setState({ cells, wrong, msg: '' });
+            }
+          };
+        })
+      };
+    });
+    const m = Math.floor(st.secs / 60), s = st.secs % 60;
+    const clock = (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+    const btn = 'min-height: 40px; padding: 0 14px; border-radius: 999px; font: 600 14px Inter, sans-serif; cursor: pointer; ';
+    const modes = [['solo', 'Solo'], ['team', 'With Wila'], ['race', 'Race Wila']].map(([id, label]) => ({
+      label, on: st.mode === id,
+      style: btn + (st.mode === id ? 'border: 1.5px solid #105666; background: #105666; color: #FCFBF3;' : 'border: 1.5px solid rgba(16,86,102,.35); background: rgba(255,255,255,.6); color: #105666;'),
+      pick: () => this.setState({ mode: id })
+    }));
+    const wilaCount = Math.min(8, Math.floor((600 - st.secs) / 45));
+    return {
+      clock, modes, colClues, rowsOut,
+      timerStyle: 'display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 999px; font: 600 18px/1 Fredoka, sans-serif; font-variant-numeric: tabular-nums; ' + (st.secs <= 60 ? 'background: #D3968C; color: #0A3323;' : 'background: #105666; color: #FCFBF3;'),
+      showTeam: st.mode === 'team' && st.status === 'playing', showRace: st.mode === 'race',
+      wilaCount, wilaPct: Math.round(wilaCount / 8 * 100) + '%',
+      showMsg: !!st.msg, msg: st.msg,
+      playing: st.status === 'playing', stuck: st.status === 'stuck', done: st.status === 'done' || st.status === 'revealed',
+      reward: st.status === 'done' ? (st.hints === 0 ? 'Clean solve · +40 XP. It’s the Tower!' : 'Solved with ' + st.hints + (st.hints === 1 ? ' hint' : ' hints') + ' · +20 XP') : '',
+      hintsUsed: st.hints, round: st.round,
+      hint: () => {
+        const cells = this.state.cells.slice();
+        const i = cells.findIndex((v, j) => (v === 1) !== this.sol(j));
+        if (i < 0) return;
+        cells[i] = this.sol(i) ? 1 : 2;
+        this.setState({ cells, hints: this.state.hints + 1, msg: 'Hint: row ' + (Math.floor(i / 8) + 1) + ', column ' + (i % 8 + 1) + (this.sol(i) ? ' is filled.' : ' stays empty.') });
+      },
+      check: () => {
+        const c = this.state.cells, wrong = {};
+        let missing = 0;
+        c.forEach((v, j) => { if (v === 1 && !this.sol(j)) wrong[j] = true; if (v !== 1 && this.sol(j)) missing++; });
+        const nWrong = Object.keys(wrong).length;
+        if (!nWrong && !missing) this.setState({ status: 'done', msg: 'Solved with ' + clock + ' left on the clock.' });
+        else this.setState({ wrong, msg: nWrong ? nWrong + (nWrong === 1 ? ' square shouldn’t' : ' squares shouldn’t') + ' be filled.' : missing + ' more squares to fill.' });
+      },
+      giveUp: () => this.setState({ status: 'stuck', msg: 'No problem. See the picture, or have another go?' }),
+      reveal: () => this.setState({ cells: this.PIC.join('').split('').map((ch) => (ch === '#' ? 1 : 0)), wrong: {}, status: 'revealed', msg: 'It was the Tower. Tomorrow’s game is a new puzzle.' }),
+      retry: () => this.setState(this.fresh(this.state.round + 1, this.state.mode))
+    };
+  }
+}
+</script>
+</body>
+</html>

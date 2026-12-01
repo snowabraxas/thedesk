@@ -6,6 +6,8 @@
 //   GET /api/news              News's morning edition; X-Desk-News-Source says which (news.js)
 //   GET /api/breaking          {"breaking": today's breaking story or null} (news.js)
 //   GET/PUT /api/news/state    Snow's News state: stories read, banners dismissed, shelf open
+//   GET /api/games/today       today's game, or a spare from the bank; X-Desk-Games-Source says which (games.js)
+//   GET/PUT /api/games/progress  Snow's Games rounds, with rank, XP, levels, streak, bests and badges worked out here (games.js)
 // The edition sources are live, last-good, edition:<YYYY-MM-DD.json> or sample.
 import fs from 'node:fs';
 import http from 'node:http';
@@ -14,6 +16,7 @@ import { pathToFileURL } from 'node:url';
 import { APP_DIR, HOST, REPO_ROOT, SAMPLE_FEED_PATH, SAMPLE_NEWS_PATH, expandHome, resolveDeskHome, resolvePort, servicePlistPath } from './config.js';
 import { describeDeployed, readDeployed } from './deployed.js';
 import { createFeedLoader } from './feed.js';
+import { createGamesRoutes } from './games.js';
 import { createLogger, rotateLog } from './log-file.js';
 import { createBreakingReader, createNewsLoader } from './news.js';
 import { probeDesk } from './probe.js';
@@ -191,6 +194,7 @@ export function createServer({
   const feeds = createFeedLoader(deskHome, { log, samplePath });
   const news = createNewsLoader(deskHome, { log, samplePath: newsSamplePath, now });
   const breaking = createBreakingReader(deskHome, { log, now });
+  const games = createGamesRoutes(deskHome, { log, now, fsp });
 
   async function getState(res, state) {
     try {
@@ -263,6 +267,7 @@ export function createServer({
       if (req.method === 'PUT') return putState(req, res, state);
       return sendJson(res, 405, { error: 'Method not allowed' }, { Allow: 'GET, HEAD, PUT' });
     }
+    if (pathname.startsWith('/api/games/')) return games.handle(req, res, pathname, { sendJson, readBody, isJsonType, BodyTooLargeError });
     return sendJson(res, 404, { error: 'Not found' });
   }
 
@@ -297,7 +302,7 @@ export function createServer({
 
   server.desk = { deskHome, appDir: root };
   /** Resolves once every state save queued so far has finished (start()'s stop waits for it). */
-  server.settled = () => Promise.all([...stateRoutes.values()].map((store) => store.settled())).then(() => {});
+  server.settled = () => Promise.all([...stateRoutes.values()].map((store) => store.settled())).then(() => games.settled()).then(() => {});
   return server;
 }
 

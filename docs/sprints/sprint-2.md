@@ -17,9 +17,11 @@ Update this table the moment a story changes state (Not started, In progress, In
 | N3 News server routes | Developer, tester | Done | Merged and live 27 Nov. /api/news (live, last good on disk, editions, sample), /api/breaking (today in Toronto), /api/news/state. Product Feed keeps its last good edition on disk too |
 | N4 The News desk page | Designer, developer | Done | Live 27 Nov. Snow approved the screenshots and tried it on the sample edition ("all good"). Save edge cases follow in N4b |
 | N5 The TV in the room | Designer, developer | Done | Live 27 Nov. Glows for unread news, badge (A) for a breaking story; tester showed every state in morning, golden and night. Phone tag layout fixed for News/Language; the rest of the phone room is N6 |
-| N6 Polish at 390 px and contrast | Designer | In review | Branch n6-polish. Snow chose A (desk list under Wila on phones). Fixing tester findings (tablet tag layering, hit boxes, contrast at real phone heights); Snow sees the final after-shots before it lands |
+| N6 Polish at 390 px and contrast | Designer | Done | Merged and live (a597733). Snow approved the final look on 30 Nov; tester and full audit passed on both test Desks |
 | N7 Sample edition and friendly states | Tester | In review | Branch n7-friendly-states: built, 789 tests (late, early, stale, sample, thin, can't-reach states). Merges after N5 and N6; Snow sees it with the N7 showing |
 | N9 The News agent | Snow and lead dev | Not started | After S5 |
+| P1 Product Feed: today's top picks | Designer, developer | Not started | Snow's ask, 28 Nov. After N7 |
+| P2 Product Feed: add, edit and remove sources | Designer, developer | Not started | Snow's ask, 28 Nov. After N7 |
 
 ---
 
@@ -91,3 +93,22 @@ The design list from the Sprint 1 build notes, redone in Lotus: hotspot labels c
 - Models: T2 to gather and scan, T1 to pick and write.
 
 **Done when:** three mornings in a row a fresh, valid edition is waiting, every link opens the story it describes, and a test breaking alert shows as the banner and as a Wila message.
+
+## P1. Product Feed: today's top picks (designer, developer, after N7)
+
+Snow's ask (28 Nov): the edition shows everything new from her sources, with 2 to 3 top picks to read today.
+
+- Add an optional `top` (true or false) to each article in `feed.schema.json`; at most 3 per edition. The validator checks the cap.
+- The feed page puts the top picks first, set apart from the rest (designer proposes, Snow approves); the rest sit below.
+- Update `agents/product-feed/AGENTS.md`: mark 2 to 3 articles `top`.
+
+**Done when:** Snow approves the screenshots, and an edition with top picks and one without both look right.
+
+## P2. Product Feed: add, edit and remove sources (designer, developer, after N7)
+
+Snow's ask (28 Nov): manage the reading list from The Desk.
+
+- `GET` and `PUT /api/product-feed/sources` read and write `~/agent-house/desks/product-feed/sources.yaml` (the live copy the agent reads), with the same safe-write rules as state. Each source has a name, an `https://` link and a type (feed or site); links follow the validator's link rules.
+- A small "Sources" panel in the Product Feed desk: add, rename, change the link, remove (with undo). It shows when the agent last read each source and flags ones that failed.
+
+**Done when:** Snow adds and removes a source from The Desk, and the next agent run uses the new list.

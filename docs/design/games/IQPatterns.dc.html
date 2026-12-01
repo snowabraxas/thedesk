@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Game window: IQ patterns</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&amp;family=Inter:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<section aria-label="Game of the day: IQ patterns" style="position: relative; box-sizing: border-box; width: 100%; max-width: 480px; display: flex; flex-direction: column; gap: 14px; padding: 34px 24px 18px; border-radius: 28px; background: rgba(253,252,245,.94); -webkit-backdrop-filter: blur(30px) saturate(1.3); backdrop-filter: blur(30px) saturate(1.3); border: 1px solid rgba(255,255,255,.6); box-shadow: inset 0 1px 0 rgba(255,255,255,.7), 0 20px 50px rgba(6,30,24,.35); color: #0A3323; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.5">
+<div aria-hidden="true" style="position: absolute; top: -18px; left: 50%; transform: translateX(-50%); background: #D3968C; color: #0A3323; font: 600 14px/1 Fredoka, sans-serif; letter-spacing: .08em; text-transform: uppercase; padding: 10px 22px; border-radius: 999px; box-shadow: 0 8px 20px rgba(110,50,42,.3); white-space: nowrap">Today’s game</div>
+
+<div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap">
+<div style="flex: 1 1 200px; min-width: 0">
+<p style="margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #4B5E52">Today · Patterns</p>
+<h2 style="margin: 2px 0 0; font: 600 22px/1.2 Fredoka, sans-serif; color: #0A3323">IQ patterns: the missing piece</h2>
+</div>
+<div role="timer" aria-label="Time left {{ clock }}" style="{{ timerStyle }}">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2.5 2M9 2h6"></path></svg>
+<span>{{ clock }}</span>
+</div>
+</div>
+
+<div role="group" aria-label="How to play" style="display: flex; gap: 6px; flex-wrap: wrap">
+<sc-for list="{{ modes }}" as="m" hint-placeholder-count="3">
+<button type="button" onClick="{{ m.pick }}" aria-pressed="{{ m.on }}" style="{{ m.style }}">{{ m.label }}</button>
+</sc-for>
+</div>
+
+<p style="margin: 0; font-size: 14px; color: #1f3d31">Each row and column follows a rule. Find the rules, then pick the piece that completes the grid.</p>
+
+<div style="display: flex; justify-content: center">
+<div role="img" aria-label="3 by 3 pattern grid with the bottom-right piece missing" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; max-width: 288px; padding: 10px; border-radius: 18px; background: #EFECD6">
+<sc-for list="{{ board }}" as="b" hint-placeholder-count="9">
+<div style="{{ b.box }}">
+<sc-for list="{{ b.shapes }}" as="sh" hint-placeholder-count="2">
+<span style="{{ sh }}"></span>
+</sc-for>
+<sc-if value="{{ b.missing }}" hint-placeholder-val="{{ false }}">
+<span style="font: 600 30px/1 Fredoka, sans-serif; color: #105666">?</span>
+</sc-if>
+</div>
+</sc-for>
+</div>
+</div>
+
+<div role="radiogroup" aria-label="Answer options" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{ options }}" as="o" hint-placeholder-count="6">
+<button type="button" role="radio" aria-checked="{{ o.on }}" aria-label="Option {{ o.letter }}: {{ o.desc }}" onClick="{{ o.pick }}" style="{{ o.style }}">
+<span style="position: absolute; top: 6px; left: 9px; font: 600 12px/1 Fredoka, sans-serif; color: #4B5E52">{{ o.letter }}</span>
+<sc-for list="{{ o.shapes }}" as="sh" hint-placeholder-count="2">
+<span style="{{ sh }}"></span>
+</sc-for>
+</button>
+</sc-for>
+</div>
+
+<sc-if value="{{ showTeam }}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; padding: 12px 14px; border-radius: 18px; background: rgba(211,150,140,.26); font-size: 14px"><strong style="font-family: Fredoka, sans-serif; font-weight: 600">Wila ·</strong> Read across one row first: what stays the same, and what changes?</p>
+</sc-if>
+<sc-if value="{{ showRace }}" hint-placeholder-val="{{ false }}">
+<div style="padding: 12px 14px; border-radius: 18px; background: rgba(211,150,140,.26); font-size: 14px">
+<div style="display: flex; justify-content: space-between; font-size: 13px"><span><strong style="font-family: Fredoka, sans-serif; font-weight: 600">Wila</strong> is racing you</span><span>{{ wilaState }}</span></div>
+</div>
+</sc-if>
+
+<sc-if value="{{ showMsg }}" hint-placeholder-val="{{ false }}">
+<p role="status" style="margin: 0; padding: 10px 14px; border-radius: 18px; background: rgba(131,153,88,.22); font-size: 14px">{{ msg }}</p>
+</sc-if>
+
+<sc-if value="{{ playing }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; gap: 8px; flex-wrap: wrap">
+<button type="button" onClick="{{ hint }}" style="min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1.5px solid #105666; background: rgba(255,255,255,.5); color: #105666; font: 600 14px Inter, sans-serif; cursor: pointer">Hint · {{ hintsUsed }} used</button>
+<button type="button" onClick="{{ giveUp }}" style="min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1.5px solid #105666; background: rgba(255,255,255,.5); color: #105666; font: 600 14px Inter, sans-serif; cursor: pointer">Give up</button>
+<button type="button" onClick="{{ check }}" style="min-height: 44px; padding: 0 18px; border-radius: 999px; border: 0; background: #105666; color: #FCFBF3; font: 600 14px Inter, sans-serif; cursor: pointer">Check</button>
+</div>
+</sc-if>
+<sc-if value="{{ stuck }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; gap: 8px; flex-wrap: wrap">
+<button type="button" onClick="{{ reveal }}" style="min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1.5px solid #105666; background: rgba(255,255,255,.5); color: #105666; font: 600 14px Inter, sans-serif; cursor: pointer">See the answer</button>
+<button type="button" onClick="{{ retry }}" style="min-height: 44px; padding: 0 18px; border-radius: 999px; border: 0; background: #105666; color: #FCFBF3; font: 600 14px Inter, sans-serif; cursor: pointer">Try again</button>
+</div>
+</sc-if>
+<sc-if value="{{ done }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
+<span style="font: 600 16px Fredoka, sans-serif; color: #4A5C2C; flex: 1 1 160px">{{ reward }}</span>
+<button type="button" onClick="{{ retry }}" style="min-height: 44px; padding: 0 18px; border-radius: 999px; border: 0; background: #105666; color: #FCFBF3; font: 600 14px Inter, sans-serif; cursor: pointer">Play another round</button>
+</div>
+</sc-if>
+
+<p style="margin: 0; font-size: 12px; color: #4B5E52">Round {{ round }} · Sample puzzle, checked: exactly one option fits</p>
+</section>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":480,"height":860}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.SHAPES = ['circle', 'square', 'triangle'];
+    this.COLORS = ['#105666', '#D3968C', '#839958'];
+    this.CNAMES = ['teal', 'rosy', 'moss'];
+    // Rules: shape by row, count by column (1, 2, 3), colour turns along the diagonals: (row + column) mod 3.
+    this.OPTS = [
+      { shape: 2, count: 3, color: 2 },
+      { shape: 2, count: 2, color: 1 },
+      { shape: 1, count: 3, color: 1 },
+      { shape: 2, count: 3, color: 1 },
+      { shape: 0, count: 3, color: 1 },
+      { shape: 2, count: 3, color: 0 }
+    ];
+    this.ANSWER = 3;
+    this.state = this.fresh(1, 'solo');
+  }
+  fresh(round, mode) { return { pick: -1, secs: 360, status: 'playing', hints: 0, misses: 0, msg: '', round, mode, out: {} }; }
+  componentDidMount() {
+    this.timer = setInterval(() => {
+      if (this.state.status !== 'playing') return;
+      const secs = this.state.secs - 1;
+      if (secs <= 0) this.setState({ secs: 0, status: 'stuck', msg: 'Time’s up. Want to see the answer, or have another go?' });
+      else this.setState({ secs });
+    }, 1000);
+  }
+  componentWillUnmount() { clearInterval(this.timer); }
+  shapes(p, size) {
+    const base = 'display: inline-block; width: ' + size + 'px; height: ' + size + 'px; background: ' + this.COLORS[p.color] + ';';
+    const look = p.shape === 0 ? 'border-radius: 50%;' : p.shape === 1 ? 'border-radius: 3px;' : 'clip-path: polygon(50% 4%, 96% 92%, 4% 92%);';
+    return Array(p.count).fill(base + look);
+  }
+  renderVals() {
+    const st = this.state;
+    const box = 'aspect-ratio: 1; border-radius: 12px; background: #FCFBF3; border: 1px solid rgba(10,51,35,.12); display: flex; align-items: center; justify-content: center; gap: 5px; flex-wrap: wrap; padding: 6px; box-sizing: border-box;';
+    const board = [];
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+      const missing = r === 2 && c === 2;
+      const solved = missing && (st.status === 'done' || st.status === 'revealed');
+      const p = { shape: r, count: c + 1, color: (r + c) % 3 };
+      board.push({
+        missing: missing && !solved,
+        shapes: missing && !solved ? [] : this.shapes(p, 18),
+        box: box + (missing ? (solved ? 'border: 2px solid #839958;' : 'border: 2px dashed #105666; background: rgba(159,208,218,.25);') : '')
+      });
+    }
+    const options = this.OPTS.map((p, i) => {
+      const on = st.pick === i, out = !!st.out[i];
+      let style = 'position: relative; min-height: 76px; border-radius: 14px; display: flex; align-items: center; justify-content: center; gap: 5px; cursor: pointer; padding: 18px 6px 8px; ';
+      style += on ? 'background: #FCFBF3; border: 2.5px solid #105666; box-shadow: 0 0 0 3px rgba(159,208,218,.6);' : 'background: rgba(255,255,255,.7); border: 1px solid rgba(10,51,35,.16);';
+      if (out) style += 'opacity: .35;';
+      return {
+        letter: 'ABCDEF'[i], on, style,
+        desc: p.count + ' ' + this.CNAMES[p.color] + ' ' + this.SHAPES[p.shape] + (p.count > 1 ? 's' : ''),
+        shapes: this.shapes(p, 16),
+        pick: () => { if (this.state.status === 'playing' && !this.state.out[i]) this.setState({ pick: i, msg: '' }); }
+      };
+    });
+    const m = Math.floor(st.secs / 60), s = st.secs % 60;
+    const clock = (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+    const btn = 'min-height: 40px; padding: 0 14px; border-radius: 999px; font: 600 14px Inter, sans-serif; cursor: pointer; ';
+    const modes = [['solo', 'Solo'], ['team', 'With Wila'], ['race', 'Race Wila']].map(([id, label]) => ({
+      label, on: st.mode === id,
+      style: btn + (st.mode === id ? 'border: 1.5px solid #105666; background: #105666; color: #FCFBF3;' : 'border: 1.5px solid rgba(16,86,102,.35); background: rgba(255,255,255,.6); color: #105666;'),
+      pick: () => this.setState({ mode: id })
+    }));
+    const hintsText = [
+      'Hint: each row keeps the same shape.',
+      'Hint: the number of shapes grows across each row: 1, 2, 3.',
+      'Hint: colours turn along the diagonals. I’ve greyed out two wrong options.'
+    ];
+    return {
+      board, options, clock, modes,
+      timerStyle: 'display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 999px; font: 600 18px/1 Fredoka, sans-serif; font-variant-numeric: tabular-nums; ' + (st.secs <= 60 ? 'background: #D3968C; color: #0A3323;' : 'background: #105666; color: #FCFBF3;'),
+      showTeam: st.mode === 'team' && st.status === 'playing', showRace: st.mode === 'race',
+      wilaState: (360 - st.secs) > 150 ? 'Wila has locked in an answer' : 'Wila is still thinking…',
+      showMsg: !!st.msg, msg: st.msg,
+      playing: st.status === 'playing', stuck: st.status === 'stuck', done: st.status === 'done' || st.status === 'revealed',
+      reward: st.status === 'done' ? (st.hints === 0 && st.misses === 0 ? 'Clean solve · +40 XP' : 'Solved, not first try · +20 XP') : '',
+      hintsUsed: st.hints, round: st.round,
+      hint: () => {
+        const h = this.state.hints;
+        if (h >= 3) return;
+        const out = h === 2 ? { 0: true, 4: true } : this.state.out;
+        this.setState({ hints: h + 1, out, msg: hintsText[h], pick: out[this.state.pick] ? -1 : this.state.pick });
+      },
+      check: () => {
+        const p = this.state.pick;
+        if (p < 0) { this.setState({ msg: 'Pick an option first.' }); return; }
+        if (p === this.ANSWER) this.setState({ status: 'done', msg: 'Yes: 3 rosy triangles. Shape by row, count by column, colour along the diagonals.' });
+        else this.setState({ msg: 'Not that one. Check the row, the column and the colour.', out: { ...this.state.out, [p]: true }, pick: -1, misses: this.state.misses + 1 });
+      },
+      giveUp: () => this.setState({ status: 'stuck', msg: 'No problem. See the answer, or have another go?' }),
+      reveal: () => this.setState({ status: 'revealed', pick: this.ANSWER, msg: 'The answer is D: 3 rosy triangles. Shape by row, count by column, colour along the diagonals.' }),
+      retry: () => this.setState(this.fresh(this.state.round + 1, this.state.mode))
+    };
+  }
+}
+</script>
+</body>
+</html>

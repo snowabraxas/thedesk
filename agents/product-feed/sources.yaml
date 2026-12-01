@@ -1,22 +1,45 @@
-# Starter reading list for the Product Feed agent.
-# Snow reviews this before S5: add, remove or reorder freely.
+# Reading list for the Product Feed agent. Snow's picks, 28 Nov 2026.
+# The live copy the agent reads is ~/agent-house/desks/product-feed/sources.yaml;
+# this file is the default it starts from. Snow edits the live copy from The Desk (story P2).
+# type: feed = an RSS/Atom feed the agent reads directly; site = a page to check for new links
+# (the gather script also uses a feed the page advertises, when there is one).
+#
+# Checked 28 Nov 2026 (lead dev): every address answered except the two marked below.
+# Sites that turned out to have a feed were switched to it, with the page they came from in a comment.
 sources:
-  - name: Lenny's Newsletter and Podcast
-    url: https://www.lennysnewsletter.com
-  - name: Product School blog
-    url: https://productschool.com/blog
-  - name: Mind the Product
-    url: https://www.mindtheproduct.com
-  - name: Reforge blog
-    url: https://www.reforge.com/blog
-  - name: Amplitude blog
-    url: https://amplitude.com/blog
-  - name: Braintrust blog (evals)
-    url: https://www.braintrust.dev/blog
-  - name: LogRocket product management
-    url: https://blog.logrocket.com/product-management/
-  - name: Anthropic news
-    url: https://www.anthropic.com/news
+  # Snow's feeds
+  # How I AI is a podcast: this is its episode feed (the /how-i-ai/feed address answered 404).
+  - { name: "ChatPRD: How I AI", url: "https://anchor.fm/s/1035b1568/podcast/rss", type: feed }
+  - { name: "AI Product Playbook", url: "https://amankhan1.substack.com/feed", type: feed }
+  - { name: "Lenny's Newsletter", url: "https://www.lennysnewsletter.com/feed", type: feed }
+  - { name: "The Business Engineer", url: "https://businessengineer.ai/feed", type: feed }
+  - { name: "Excellent AI Prompts", url: "https://excellentprompts.substack.com/feed", type: feed }
+  - { name: "The AI Flow", url: "https://theaiflow.substack.com/feed", type: feed }
+  - { name: "Prompt Led Product", url: "https://promptledproduct.substack.com/feed", type: feed }
+  - { name: "Maarten's Newsletter", url: "https://mdalmijn.com/feed", type: feed }
+  - { name: "AI blew my mind", url: "https://aiblewmymind.substack.com/feed", type: feed }
+  - { name: "The AI Engineer", url: "https://theaiengineer.substack.com/feed", type: feed }
+  # Snow's blogs
+  # was the site https://www.news.aakashg.com
+  - { name: "Product Growth (Aakash Gupta)", url: "https://www.news.aakashg.com/feed", type: feed }
+  # beehiiv, no feed advertised: the gather script watches the page for new /p/ links
+  - { name: "Dr Bart's Newsletter", url: "https://drbartpm.beehiiv.com", type: site }
+  # Blocks some automated requests (403 on about half the tries on 28 Nov); this is its feed, which
+  # gives dated posts when it answers. The gather reports it as failed on the mornings it doesn't.
+  - { name: "Age of Product", url: "https://age-of-product.com/feed/", type: feed }
+  # was the site https://blog.dailydoseofds.com
+  - { name: "Daily Dose of Data Science", url: "https://blog.dailydoseofds.com/feed", type: feed }
+  # Starter list (kept)
+  - { name: "Product School blog", url: "https://productschool.com/blog", type: site }
+  - { name: "Mind the Product", url: "https://www.mindtheproduct.com", type: site }
+  - { name: "Reforge blog", url: "https://www.reforge.com/blog", type: site }
+  # was the site https://amplitude.com/blog (the feed covers the whole site, blog included)
+  - { name: "Amplitude blog", url: "https://amplitude.com/feed", type: feed }
+  # was the site https://www.braintrust.dev/blog
+  - { name: "Braintrust blog (evals)", url: "https://www.braintrust.dev/blog/atom", type: feed }
+  # was the site https://blog.logrocket.com/product-management/ (its own /feed/ is the comments feed)
+  - { name: "LogRocket product management", url: "https://blog.logrocket.com/category/product-management/feed/", type: feed }
+  - { name: "Anthropic news", url: "https://www.anthropic.com/news", type: site }
 themes_to_favour:
   - evals
   - agents

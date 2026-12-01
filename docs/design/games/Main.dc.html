@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Games desk, Lotus glass over the world</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&amp;family=Inter:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0;background:#0A3323}
+a{color:#FCFBF3}a:hover{color:#F3CDC6}
+button{font:inherit}
+.world{position:absolute;inset:0;background:url(/_blob/57820d1041a557e3c8677feac6348b6a) center 72%/cover no-repeat}
+.glass{background:rgba(16,86,102,.48);-webkit-backdrop-filter:blur(26px) saturate(1.4);backdrop-filter:blur(26px) saturate(1.4);border:1px solid rgba(255,255,255,.22);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 16px 40px rgba(6,30,24,.28)}
+.pill{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22)}
+</style>
+</helmet>
+<div style="position: relative; min-height: 100vh; overflow: hidden; color: #FCFBF3; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.5">
+<div class="world" aria-hidden="true"></div>
+<div aria-hidden="true" style="position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10,51,35,.35) 0%, rgba(10,51,35,0) 22%, rgba(10,51,35,0) 70%, rgba(16,86,102,.45) 100%)"></div>
+
+<div style="position: relative; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 22px; padding: 26px clamp(16px, 2.4vw, 36px) 40px; box-sizing: border-box">
+
+<nav aria-label="Desks" class="glass" style="flex: 0 1 84px; border-radius: 999px; padding: 14px 10px; display: flex; flex-direction: column; align-items: center; gap: 8px">
+<a href="#" aria-label="Back to the room" style="width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.14)">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FCFBF3" stroke-width="1.8" aria-hidden="true"><path d="M4 11l8-7 8 7v9H4z"></path><path d="M10 20v-5h4v5"></path></svg></a>
+<a href="#" aria-label="Today’s game" aria-current="page" style="width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: #9FD0DA">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0A3323" stroke-width="1.8" aria-hidden="true"><path d="M9 20h6M10 20l-1-5h6l-1 5M8 15c-1-2 0-4 2-5-1-1-1-3 0-4h4c1 1 1 3 0 4 2 1 3 3 2 5"></path></svg></a>
+<a href="#" aria-label="Your progress" style="width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FCFBF3" stroke-width="1.8" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"></path></svg></a>
+<a href="#" aria-label="Milestones" style="width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FCFBF3" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="9" r="5"></circle><path d="M9 13l-2 8 5-3 5 3-2-8"></path></svg></a>
+<span role="img" aria-label="Opponents, coming in Phase 2" style="width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; border: 1px dashed rgba(252,251,243,.55)">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#dfe3c8" stroke-width="1.8" aria-hidden="true"><circle cx="8" cy="9" r="3"></circle><circle cx="16" cy="9" r="3"></circle><path d="M3 19c1-3 3-4 5-4s4 1 5 4M11 19c1-3 3-4 5-4s4 1 5 4"></path></svg></span>
+</nav>
+
+<div style="flex: 999 1 600px; min-width: 0; display: flex; flex-direction: column; gap: 22px">
+
+<header class="glass" style="border-radius: 999px; padding: 10px 12px 10px 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px">
+<span aria-hidden="true" style="flex: 0 0 auto; width: 40px; height: 40px; border-radius: 50%; background: radial-gradient(circle at 38% 35%, #fffbe9, #f3d2cb 45%, #D3968C 100%); box-shadow: 0 0 18px 6px rgba(211,150,140,.6)"></span>
+<div style="flex: 1 1 220px">
+<h1 style="margin: 0; font: 600 20px/1.2 Fredoka, sans-serif">Ready to play, Snow?</h1>
+<p style="margin: 0; font-size: 13px; color: #F1F2E6">{{ dayLine }}</p>
+</div>
+<p class="pill" style="margin: 0; flex: 1 1 300px; border-radius: 999px; padding: 9px 16px; font-size: 14px"><strong style="font-family: Fredoka, sans-serif; font-weight: 600; color: #F3CDC6">Wila</strong> · {{ wilaLine }}</p>
+<span class="pill" style="display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px; border-radius: 999px; font-size: 14px">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F3CDC6" stroke-width="2" aria-hidden="true"><path d="M12 3c1 4 5 5 5 10a5 5 0 01-10 0c0-3 2-4 2-6 1 1 2 2 3 2 0-2-1-4 0-6z"></path></svg>
+6-day streak</span>
+</header>
+
+<div style="display: flex; flex-wrap: wrap; gap: 22px; align-items: flex-start; justify-content: space-between">
+
+<div style="flex: 0 1 480px; min-width: 0; margin-top: 18px; margin-left: clamp(0px, 6vw, 120px)">
+<dc-import name="Puzzle" skin="glass" long="{{ long }}" hint-size="100%,660px"></dc-import>
+</div>
+
+<aside aria-label="Your progress" style="flex: 0 1 320px; display: flex; flex-direction: column; gap: 16px">
+<section class="glass" style="border-radius: 28px; padding: 20px 22px; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font: 600 17px Fredoka, sans-serif; color: #F3CDC6">Contestant rank</h2>
+<div style="display: flex; align-items: center; gap: 14px">
+<span style="width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: #9FD0DA; color: #0A3323; font: 700 22px/1 Fredoka, sans-serif">7</span>
+<div style="flex: 1">
+<p style="margin: 0; font: 600 17px Fredoka, sans-serif">Puzzle Apprentice</p>
+<p style="margin: 0; font-size: 13px; color: #F1F2E6">340 of 500 XP to Strategist</p>
+</div>
+</div>
+<div aria-hidden="true" style="height: 8px; border-radius: 4px; background: rgba(255,255,255,.2); overflow: hidden"><div style="height: 100%; width: 68%; background: #9FD0DA"></div></div>
+<p style="margin: 0; font-size: 12px; color: #F1F2E6">Top rank: Devil’s Plan contestant</p>
+</section>
+
+<section class="glass" style="border-radius: 28px; padding: 20px 22px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font: 600 17px Fredoka, sans-serif; color: #F3CDC6">Skill levels</h2>
+<sc-for list="{{ skills }}" as="s" hint-placeholder-count="7">
+<div style="display: flex; align-items: center; gap: 10px; font-size: 14px">
+<span style="flex: 0 0 82px">{{ s.name }}</span>
+<div aria-hidden="true" style="flex: 1; height: 7px; border-radius: 4px; background: rgba(255,255,255,.18); overflow: hidden"><div style="height: 100%; width: {{ s.pct }}; background: {{ s.color }}"></div></div>
+<span style="flex: 0 0 38px; text-align: right; color: #F1F2E6">Lv {{ s.lv }}</span>
+</div>
+</sc-for>
+</section>
+
+<section class="glass" style="border-radius: 28px; padding: 18px 22px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font: 600 17px Fredoka, sans-serif; color: #F3CDC6">This week</h2>
+<div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; text-align: center">
+<sc-for list="{{ week }}" as="d" hint-placeholder-count="5">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; color: #F1F2E6">
+<span style="width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; {{ d.style }}">{{ d.mark }}</span>{{ d.name }}</div>
+</sc-for>
+</div>
+<p style="margin: 0; font-size: 12px; color: #F1F2E6">Friday is the long game.</p>
+</section>
+</aside>
+
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"long":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const long = this.props.long ?? false;
+    const skills = [
+      ['Logic', 7, 70, '#9FD0DA'], ['Numbers', 5, 50, '#9FD0DA'], ['Words', 6, 60, '#9FD0DA'],
+      ['Patterns', 4, 40, '#9FD0DA'], ['Memory', 3, 30, '#9FD0DA'], ['Spatial', 5, 50, '#9FD0DA'], ['Deduction', 8, 80, '#D3968C']
+    ].map(([name, lv, p, color]) => ({ name, lv, pct: p + '%', color }));
+    const done = 'background: #839958; color: #0A3323; font-weight: 600;';
+    const today = 'background: #FCFBF3; color: #105666; font-weight: 600; box-shadow: 0 0 0 3px rgba(159,208,218,.7);';
+    const ahead = 'border: 1px dashed rgba(252,251,243,.6);';
+    const week = long
+      ? [['Mon', '✓', done], ['Tue', '✓', done], ['Wed', '✓', done], ['Thu', '✓', done], ['Fri', '★', today]]
+      : [['Mon', '✓', done], ['Tue', '✓', done], ['Wed', '●', today], ['Thu', '', ahead], ['Fri', '★', ahead]];
+    return {
+      long, skills,
+      week: week.map(([name, mark, style]) => ({ name, mark, style })),
+      dayLine: long ? 'Friday 4 December · The long game · Sample' : 'Wednesday 2 December · Today’s game · Sample',
+      wilaLine: long ? 'Long game day. Three grids, 25 minutes. Want company?' : 'Today’s a logic one. Eight minutes on the clock. Solo, or shall I join?'
+    };
+  }
+}
+</script>
+</body>
+</html>
