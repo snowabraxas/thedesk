@@ -265,3 +265,22 @@ export function parseFeed(text, { baseUrl = '' } = {}) {
   const head = firstAt === -1 ? xml : xml.slice(0, firstAt);
   return { title: plainField(head, 'title', MAX_TITLE), items };
 }
+
+const ITEM_END = /<\/(item|entry)\s*>/gi;
+
+/**
+ * A feed cut short (fetchText's truncateAt) made whole again: everything up to the end of its last
+ * complete <item> or <entry>, then the closing tags a feed of that kind needs. '' when not even one
+ * item is complete. A feed that wasn't cut parses the same either way.
+ */
+export function cutAtLastItem(text) {
+  const s = String(text ?? '');
+  let last = null;
+  ITEM_END.lastIndex = 0;
+  for (let m = ITEM_END.exec(s); m; m = ITEM_END.exec(s)) last = m;
+  if (!last) return '';
+  const head = s.slice(0, last.index + last[0].length);
+  if (last[1].toLowerCase() === 'entry') return `${head}</feed>`;
+  if (/<rdf:RDF[\s>]/i.test(head)) return `${head}</rdf:RDF>`; // RDF items sit after the channel, not in it
+  return `${head}</channel></rss>`;
+}

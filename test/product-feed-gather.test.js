@@ -8,6 +8,7 @@ import { after, describe, test } from 'node:test';
 import { REPO_ROOT, SAMPLE_FEED_PATH, editionsDir, feedPath, productFeedDir } from '../server/config.js';
 import { MAX_CANDIDATES, USER_AGENT, candidatesPath, fetchText, gather, seenPath, sourcesStatusPath } from '../agents/product-feed/gather.js';
 import { SourcesError } from '../agents/product-feed/sources-yaml.js';
+import { cutAtLastItem, parseFeed } from '../agents/product-feed/feed-parser.js';
 
 const NOW = new Date('2026-11-28T06:00:00-05:00');
 const now = () => NOW;
@@ -148,7 +149,7 @@ describe('gather', () => {
     assert.deepEqual(statuses[0], { name: 'Site C', url: 'https://c.example', type: 'site', ok: true, items: 1, new: 1, feedUrl: 'https://c.example/feed/' });
     assert.deepEqual(calls.map((c) => c.url), ['https://c.example', 'https://c.example/feed/']);
     assert.equal(calls[0].opts.headers['User-Agent'], USER_AGENT);
-    assert.equal(calls[0].opts.redirect, 'follow');
+    assert.equal(calls[0].opts.redirect, 'manual', 'redirects are followed by hand, so every hop is checked');
   });
 
   test('a failed source (a status, a timeout, a refused body) never stops the others, and the summary names it', async () => {
@@ -286,11 +287,66 @@ describe('fetchText', () => {
       throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('getaddrinfo'), { code: 'ENOTFOUND' }) });
     };
     await assert.rejects(fetchText('https://a.example/feed', { fetchImpl: failing }), /^Error: ENOTFOUND$/);
-    const redirected = async () => {
-      const res = new Response('moved');
-      Object.defineProperty(res, 'url', { value: 'https://b.example/feed' });
-      return res;
-    };
-    assert.equal((await fetchText('https://a.example/feed', { fetchImpl: redirected })).url, 'https://b.example/feed');
+    const { fetchImpl, calls } = fakeFetch({
+      'https://a.example/feed': { body: '', status: 301, headers: { location: 'https://b.example/feed' } },
+      'https://b.example/feed': { body: '', status: 308, headers: { location: '/feed/' } },
+      'https://b.example/feed/': 'the feed',
+    });
+    assert.deepEqual(await fetchText('https://a.example/feed', { fetchImpl }), { text: 'the feed', url: 'https://b.example/feed/' });
+    assert.deepEqual(calls.map((c) => [c.url, c.opts.redirect]), [['https://a.example/feed', 'manual'], ['https://b.example/feed', 'manual'], ['https://b.example/feed/', 'manual']]);
+  });
+
+  test('refuses a redirect hop to plain http (arXiv\'s old feed address does this), and stops before fetching it', async () => {
+    const { fetchImpl, calls } = fakeFetch({
+      'https://arxiv.example/rss/cs.AI': { body: '', status: 302, headers: { location: 'http://export.arxiv.example/rss/cs.AI' } },
+      'http://export.arxiv.example/rss/cs.AI': { body: '', status: 301, headers: { location: 'https://rss.arxiv.example/rss/cs.AI' } },
+      'https://rss.arxiv.example/rss/cs.AI': 'papers',
+    });
+    await assert.rejects(fetchText('https://arxiv.example/rss/cs.AI', { fetchImpl }), /^Error: redirect to a non-https address$/);
+    assert.deepEqual(calls.map((c) => c.url), ['https://arxiv.example/rss/cs.AI'], 'the http address is never asked for');
+    for (const location of ['javascript:alert(1)', 'https://user:pw@b.example/feed', 'https://127.0.0.1/feed', 'ftp://b.example/feed']) {
+      const f = fakeFetch({ 'https://a.example/feed': { body: '', status: 307, headers: { location } } });
+      await assert.rejects(fetchText('https://a.example/feed', { fetchImpl: f.fetchImpl }), /redirect to a non-https address/, location);
+    }
+  });
+
+  test('at most 5 redirects; a redirect with no Location is just its status', async () => {
+    const loop = fakeFetch(Object.fromEntries(Array.from({ length: 7 }, (_, i) => [`https://a.example/${i}`, { body: '', status: 302, headers: { location: `/${i + 1}` } }])));
+    await assert.rejects(fetchText('https://a.example/0', { fetchImpl: loop.fetchImpl }), /^Error: too many redirects$/);
+    assert.equal(loop.calls.length, 6, 'the first request and 5 hops');
+    const five = fakeFetch({ ...Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`https://a.example/${i}`, { body: '', status: 301, headers: { location: `/${i + 1}` } }])), 'https://a.example/5': 'arrived' });
+    assert.deepEqual(await fetchText('https://a.example/0', { fetchImpl: five.fetchImpl }), { text: 'arrived', url: 'https://a.example/5' });
+    const bare = fakeFetch({ 'https://a.example/feed': { body: '', status: 302 } });
+    await assert.rejects(fetchText('https://a.example/feed', { fetchImpl: bare.fetchImpl }), /^Error: 302$/);
+  });
+
+  test('truncateAt stops reading there and says so, instead of "too big"; a body that fits comes back whole', async () => {
+    const body = `<rss><channel>${Array.from({ length: 50 }, (_, i) => `<item><title>Item ${i}</title><link>https://a.example/p/${i}</link></item>`).join('')}</channel></rss>`;
+    const routes = { 'https://a.example/feed': { body, headers: { 'content-length': String(Buffer.byteLength(body)) } } };
+    await assert.rejects(fetchText('https://a.example/feed', { fetchImpl: fakeFetch(routes).fetchImpl, maxBytes: 1000 }), /too big/);
+    const cut = await fetchText('https://a.example/feed', { fetchImpl: fakeFetch(routes).fetchImpl, maxBytes: 1000, truncateAt: 1000 });
+    assert.equal(cut.truncated, true);
+    assert.equal(Buffer.byteLength(cut.text), 1000);
+    assert.equal(cut.text, body.slice(0, 1000));
+    const whole = await fetchText('https://a.example/feed', { fetchImpl: fakeFetch(routes).fetchImpl, truncateAt: Buffer.byteLength(body) });
+    assert.deepEqual(whole, { text: body, url: 'https://a.example/feed' });
+    // Parsed up to the last complete item.
+    const { items } = parseFeed(cutAtLastItem(cut.text));
+    const complete = (cut.text.match(/<\/item>/g) || []).length;
+    assert.ok(complete > 5);
+    assert.equal(items.length, complete);
+    assert.equal(items.at(-1).url, `https://a.example/p/${complete - 1}`);
+  });
+});
+
+describe('cutAtLastItem', () => {
+  test('keeps whole items only and closes the feed; nothing complete is empty', () => {
+    assert.equal(cutAtLastItem('<rss><channel><title>T</title><item><title>A</title></item><item><title>B</ti'), '<rss><channel><title>T</title><item><title>A</title></item></channel></rss>');
+    assert.equal(cutAtLastItem('<feed><entry><title>A</title></entry ><entry><ti'), '<feed><entry><title>A</title></entry ></feed>');
+    assert.equal(cutAtLastItem('<rdf:RDF><channel></channel><item><title>A</title></item><it'), '<rdf:RDF><channel></channel><item><title>A</title></item></rdf:RDF>');
+    assert.equal(cutAtLastItem('<rss><channel><item><title>half'), '');
+    assert.equal(cutAtLastItem(''), '');
+    const whole = '<rss><channel><item><title>A</title><link>https://a.example/a</link></item></channel></rss>';
+    assert.deepEqual(parseFeed(cutAtLastItem(whole)).items, parseFeed(whole).items);
   });
 });
