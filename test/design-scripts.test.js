@@ -25,7 +25,8 @@ describe('scripts/audit.js: the News desk\'s friendly states (N7) in the states 
     assert.match(audit, /if \(how === 'drops' && seen > 1\) return route\.fulfill\(\{ status: 503/);
     // The sample re-dated is an agent's edition: no "sample" key.
     assert.match(audit, /const asEdition = \(date, more = \(\) => \(\{\}\)\) => answer => \{ const \{ sample, \.\.\.e \} = answer; return \{ \.\.\.e, edition: date, \.\.\.more\(e\) \}; \};/);
-    assert.match(audit, /at: new Date\(`\$\{N7_DAY\}T05:00:00-05:00`\)/, 'early is 5:00, in every light');
+    assert.match(audit, /at: new Date\(`\$\{N7_DAY\}T05:00:00-05:00`\), noBreaking: true/, 'early is 5:00, in every light, with no breaking story yet');
+    assert.match(audit, /if \(noBreaking\) await ctx\.route\(url => url\.origin === base\.origin && url\.pathname === '\/api\/breaking'/);
   });
 
   test('the whole page column is measured, at 1440, 1100 and 390 in every light and sideways and on a tablet in the morning, hovered with --hover', () => {
@@ -35,6 +36,13 @@ describe('scripts/audit.js: the News desk\'s friendly states (N7) in the states 
     assert.match(audit, /if \(st\.n7 && HOVER && !isTouch\(sz\)\) await hoverControls\(page, where\);/);
     assert.match(audit, /if \(HOVER && !isTouch\(sz\)\) await hoverControls\(page, where\);/, 'the page pass hovers through the same function');
     assert.match(audit, /\.\.\.\(st\.n7 \? \{ each: runs\.map\(r => \(\{ text: r\.text, where: r\.where, ratio: \+r\.worst\.toFixed\(2\) \}\)\) \} : \{\}\)/, 'every run kept in --json, to read a state\'s own words apart');
+  });
+
+  test("the room's desk list with the longest News rows (stale or no edition, with a breaking story), where the list shows", () => {
+    assert.match(audit, /row: 'No new edition · breaking story', edition: asEdition\(daysBefore\(3\)\)/);
+    assert.match(audit, /row: 'Not ready yet · breaking story', fail: 'down'/);
+    assert.match(audit, /n7room: true, name: `N7 desk list, \$\{n7\.name\}`, root: '#deskList'/);
+    assert.match(audit, /st\.n7room\s*\? sz\.w === 390 \|\| \(\(sz\.w === 844 \|\| sz\.w === 768\) && phase === PHASES\[0\]\)/);
   });
 
   test('every News page waits for the status panel to show (it is held a moment as the page opens)', () => {

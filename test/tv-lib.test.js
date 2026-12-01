@@ -5,7 +5,7 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 import { REPO_ROOT } from '../server/config.js';
 import { blankNewsState, dismissBreaking, tvSignals } from '../app/news-lib.js';
-import { createRefresher, readSignals, tvLook } from '../app/tv-lib.js';
+import { createRefresher, newsWords, readSignals, tvLook } from '../app/tv-lib.js';
 
 const readJson = (p) => JSON.parse(fs.readFileSync(path.join(REPO_ROOT, p), 'utf8'));
 const SAMPLE = readJson('data/samples/news.sample.json');
@@ -113,6 +113,42 @@ describe('from the edition to the TV (tvSignals, then tvLook)', () => {
 
   test('an edition with no top stories does not glow', () => {
     assert.deepEqual(look({ ...SAMPLE, stories: [], note: 'Quiet day.' }, null, blankNewsState()), QUIET);
+  });
+});
+
+describe('newsWords: the TV\'s name and its desk-list row say the page\'s state and a breaking story together (N7)', () => {
+  const sig = (o) => ({ unread: 0, total: 3, breaking: false, sample: false, loaded: true, stale: false, ...o });
+  test('each state, without and with a breaking story', () => {
+    const cases = [
+      [sig({ unread: 3 }), 'News · 3 new', '3 new', 'News · 3 new · breaking story', '3 new · breaking story'],
+      [sig({ unread: 3, stale: true }), 'News · No new edition', 'No new edition', 'News · No new edition · breaking story', 'No new edition · breaking story'],
+      [sig({ total: 0, loaded: false }), 'News · Not ready yet', 'Not ready yet', 'News · Not ready yet · breaking story', 'Not ready yet · breaking story'],
+      [sig({}), 'News', 'All read', 'News · breaking story', 'All read · breaking story'],
+      [sig({ total: 0 }), 'News', '', 'News · breaking story', 'breaking story'],
+    ];
+    for (const [s, tag, row, tagB, rowB] of cases) {
+      assert.deepEqual([newsWords(s).tag, newsWords(s).row], [tag, row], JSON.stringify(s));
+      assert.deepEqual([newsWords({ ...s, breaking: true }).tag, newsWords({ ...s, breaking: true }).row], [tagB, rowB], JSON.stringify(s));
+    }
+  });
+
+  test('no signals (the News state could not load) is "Not ready yet", with a quiet TV', () => {
+    for (const bad of [null, undefined, 'x', []]) {
+      const w = newsWords(bad);
+      assert.equal(w.row, 'Not ready yet');
+      assert.equal(w.tag, 'News · Not ready yet');
+      assert.equal(w.on, false);
+    }
+  });
+
+  test('the glow, the mark and the short tag on a phone are tvLook\'s, unchanged', () => {
+    for (const s of [sig({ unread: 2, breaking: true }), sig({ unread: 3, stale: true, breaking: true }), sig({ loaded: false, total: 0, breaking: true }), sig({})]) {
+      const look = tvLook(s);
+      const w = newsWords(s);
+      assert.deepEqual([w.on, w.breaking, w.short], [look.on, look.breaking, look.short]);
+      assert.ok(w.tag.startsWith(w.short), `${w.tag} starts with ${w.short}`);
+      assert.ok(w.short.length <= 'News · 12 new'.length, 'the phone tag stays short');
+    }
   });
 });
 

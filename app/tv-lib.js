@@ -28,6 +28,35 @@ export function tvLook(signals, name = 'News') {
   return { on: unread > 0, breaking, tag: breaking ? `${short} · breaking story` : short, short };
 }
 
+/**
+ * The TV's name and its row in the room's desk list (N6), so both say the News page's state and a
+ * breaking story together:
+ * - row: "3 new", "No new edition" (a stale edition, N7), "Not ready yet" (no edition or no News state),
+ *   "All read" (every top story read) or '' (an edition with no top stories), then " · breaking story"
+ *   while one waits: "No new edition · breaking story", "Not ready yet · breaking story"
+ * - tag: the TV's full tag and its name for screen readers: "News", then what the row says except
+ *   "All read" (an all-read TV is just "News", as N5 made it): "News · No new edition · breaking story"
+ * - short (the tag on a touch screen), on and breaking: tvLook's, unchanged ("News" or "News · 3 new";
+ *   the mark shows the breaking story).
+ * @returns {{ on: boolean, breaking: boolean, tag: string, short: string, row: string }}
+ */
+export function newsWords(signals, name = 'News') {
+  const look = tvLook(signals, name);
+  const s = isPlainObject(signals) ? signals : null;
+  const loaded = !!s && s.loaded !== false;
+  let status = '';
+  if (look.on) status = look.short.slice(name.length + 3);
+  else if (!loaded) status = 'Not ready yet';
+  else if (s.stale === true) status = 'No new edition';
+  else if (Number.isSafeInteger(s.total) && s.total > 0) status = 'All read';
+  const breaking = look.breaking ? 'breaking story' : '';
+  return {
+    ...look,
+    row: [status, breaking].filter(Boolean).join(' · '),
+    tag: [name, status === 'All read' ? '' : status, breaking].filter(Boolean).join(' · '),
+  };
+}
+
 /** Asks for the signals; null if asking fails, so the room draws a quiet TV instead of breaking. */
 export function readSignals(ask) {
   try {

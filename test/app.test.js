@@ -487,19 +487,39 @@ describe('N6: polish at 390 px and contrast', () => {
 
   test('a desk row says "All read" only when an edition loaded and every story is read', () => {
     const js = read('app.js');
-    // The News edition or state that couldn't be fetched (no signals, or signals with no edition) is "Not ready yet".
-    assert.match(js, /const total = isFeed \? feed\.articles\.length : isTv \? \(signals && signals\.loaded !== false \? signals\.total : -1\) : 0;/);
+    // The News edition or state that couldn't be fetched (no signals, or signals with no edition) is "Not ready
+    // yet": since N7 the News row's words come from newsWords in tv-lib.js (tested there).
+    assert.match(js, /const total = isFeed \? feed\.articles\.length : 0;/);
     assert.match(js, /total > 0 \? 'All read' : total < 0 \|\| \(isFeed && !total\) \? 'Not ready yet' : ''/);
-    assert.match(js, /row\.classList\.toggle\('new', !!o\.go && !!fresh\);/, 'coming-soon rows never flip');
+    assert.match(js, /const state = o\.go \? \(isTv \? tv\.row : fresh \|\| /);
+    assert.match(js, /row\.classList\.toggle\('new', !!o\.go && \(isTv \? tv\.on \|\| tv\.breaking : !!fresh\)\);/, 'coming-soon rows never flip; a stale or not-ready row is never bold');
   });
 
   test('the News row agrees with the News page (N7): a stale edition is "No new edition", never "3 new" or "All read"', () => {
     const js = read('app.js');
-    assert.match(js, /const stale = isTv && signals && signals\.stale === true && signals\.loaded !== false;/);
-    assert.match(js, /fresh \|\| \(stale \? 'No new edition' : total > 0 \? 'All read'/);
-    // The page's own state decides it (news.js), and the TV doesn't count a stale edition's stories (tv-lib.js).
-    assert.match(read('news.js'), /tvSignals\(news, todaysBreaking\(\), N, \{ stale: currentState\(\)\.state === 'stale' \}\)/);
+    // The TV's name (label) and its row both come from newsWords (tv-lib.js, tested there).
+    assert.match(js, /isTv \? tv\.tag :/);
+    assert.match(js, /isTv \? tv\.row :/);
+    // The edition's own age decides it (news.js), a failed fetch or not, and the TV doesn't count a stale
+    // edition's stories (tv-lib.js).
+    assert.match(read('news.js'), /tvSignals\(news, todaysBreaking\(\), N, \{ stale: keptEditionState\(\)\.state === 'stale' \}\)/);
+    assert.match(read('news.js'), /const keptEditionState = \(\) => pageState\(\{ news, fetchFailed: false, now: new Date\(\), answeredAt, seenReal: seenRealEdition\(N\) \}\);/);
     assert.match(read('tv-lib.js'), /const unread = s\.stale !== true && /);
+  });
+
+  test('the room keeps News\'s timed checks going while it is on screen, and redraws when one has asked (N7)', () => {
+    const js = read('app.js');
+    assert.match(js, /roomShown: \(\) => !\$\('#room'\)\.hidden, onChecked: \(\) => \{ if \(!\$\('#room'\)\.hidden\) renderRoom\(\); \},/);
+    assert.match(js, /\$\('#wilaLine'\)\.textContent = wilaLine\(p, unread, feed\.articles\.length > 0\);[\s\S]{0,200}news\.watch\(\);\n\}/, 'renderRoom ends by keeping the checks going');
+    const nj = read('news.js');
+    assert.match(nj, /const watching = \(\) => !\$\('#news'\)\.hidden \|\| roomShown\(\);/);
+    assert.match(nj, /watch: \(\) => scheduleChecks\(\),/);
+  });
+
+  test('the desk list\'s state words wrap rather than clip (the News row can say "No new edition · breaking story")', () => {
+    const bodies = [...rulesFor(css(), '.dl .dlstate'), ...rulesFor(css(), '.dl'), ...rulesFor(css(), '.dl.open')];
+    assert.ok(bodies.length >= 3, 'the rules are there');
+    for (const body of bodies) assert.doesNotMatch(body, /white-space:nowrap|text-overflow:ellipsis|overflow:hidden/);
   });
 
   test('shelf hovers darken (a white tint took beige text under 4.5:1 over the night lamp); edit buttons are 46px', () => {
@@ -678,8 +698,9 @@ describe('app/app.js', () => {
 
   test('the TV shows the News state: glow, mark and a tag that is also its name', () => {
     const js = read('app.js');
-    assert.match(js, /import \{ createRefresher, readSignals, tvLook \} from '\.\/tv-lib\.js';/);
-    assert.match(js, /const signals = readSignals\(news\.signals\);\s*const tv = tvLook\(signals\);/);
+    assert.match(js, /import \{ createRefresher, newsWords, readSignals \} from '\.\/tv-lib\.js';/);
+    // newsWords is tvLook's glow, mark and short tag, plus the name and row that say the page's state (N7).
+    assert.match(js, /const signals = readSignals\(news\.signals\);\s*const tv = newsWords\(signals\);/);
     assert.match(js, /b\.classList\.toggle\('tv-on', isTv && tv\.on\);/);
     assert.match(js, /b\.classList\.toggle\('tv-breaking', isTv && tv\.breaking\);/);
     // The laptop's "new" glow breathes; the TV has its own, so it never gets a second pulse.
@@ -736,7 +757,7 @@ describe('app/app.js', () => {
 
   test('reading a News story pays through the same award() as the feed, once everything has loaded', () => {
     const js = read('app.js');
-    assert.match(js, /const news = createNewsPage\(\{ award, toast, isReady: \(\) => ready, canAward: \(\) => store\.canSave, reloadXpState: reloadState \}\);/);
+    assert.match(js, /const news = createNewsPage\(\{\s*award, toast, isReady: \(\) => ready, canAward: \(\) => store\.canSave, reloadXpState: reloadState,/);
     assert.match(js, /Promise\.all\(\[loadState\(\), loadFeed\(\), news\.load\(\)\]\)\.then\(\(\) => \{ ready = true; renderAll\(\); \}\);/);
     const nj = read('news.js');
     assert.match(nj, /const wasRead = Object\.hasOwn\(N\.read, key\);\s*const r = await readStory\(\(\) => N, key, \{ canPay, peek: \(\) => store\.peek\(\), also: reloadXpState \}\);(?:\s*\/\/[^\n]*)*\s*if \(r\.read !== wasRead\) store\[r\.read \? 'added' : 'removed'\]\('read', key\);\s*store\.save\(\);\s*if \(r\.award\) award\(READ_XP, 'story read'\);\s*else if \(r\.read && sample\) toast\('Sample story: marked read, no XP\.'\);/);
@@ -761,7 +782,7 @@ describe('app/app.js', () => {
     // ... and until Snow's News state has loaded, the TV gets no signals: a quiet TV, never her
     // read stories or dismissed banner shown as new.
     // (N7: and a breaking story counts only on its own Toronto day, as on the banner.)
-    assert.match(nj, /signals: \(\) => \(store\.canSave \? tvSignals\(news, todaysBreaking\(\), N, \{ stale: currentState\(\)\.state === 'stale' \}\) : null\),/);
+    assert.match(nj, /signals: \(\) => \(store\.canSave \? tvSignals\(news, todaysBreaking\(\), N, \{ stale: keptEditionState\(\)\.state === 'stale' \}\) : null\),/);
   });
 
   test('every GET gives up after 10 s, so a stuck one cannot keep a catch-up round running', () => {

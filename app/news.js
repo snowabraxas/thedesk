@@ -22,7 +22,7 @@
 // and every 5 minutes from 5:30 to 6:30, counted from the last answer.
 import { GET_TIMEOUT, createStateClient, newestAnswer, timeoutSignal } from './lib.js';
 import {
-  READ_XP, blankNewsState, breakingView, buildNewsView, dismissBreaking, editionLine, greeting, isBreakingToday,
+  READ_XP, blankNewsState, breakingView, buildNewsView, dateLine, dismissBreaking, greeting, isBreakingToday,
   isBreakingVisible, keepEdition, looksLikeEdition, newsLine, newsSource, nextCheckAt, normalizeNewsState, pageState,
   readStory, seenRealEdition, singleFlight, tvSignals,
 } from './news-lib.js';
@@ -58,9 +58,11 @@ async function getJson(url) {
  *   isReady: () => boolean,     everything (both desks' state, both editions) has loaded
  *   canAward: () => boolean,    Product Feed's state, where XP lives, can be saved
  *   reloadXpState: () => Promise<void>,  reload Product Feed's state (XP) if nothing is waiting to be saved
+ *   roomShown: () => boolean,   the room is on screen (its TV and desk list show the News state)
+ *   onChecked: () => void,      a timed check (midnight, 5:30 to 6:30) has asked the server: redraw the room
  * }} options
  */
-export function createNewsPage({ award, toast, isReady, canAward, reloadXpState = async () => {} }) {
+export function createNewsPage({ award, toast, isReady, canAward, reloadXpState = async () => {}, roomShown = () => false, onChecked = () => {} }) {
   let news = null; // the edition, or null when it couldn't be loaded
   let source = ''; // where the server took it from (X-Desk-News-Source): live, last-good, edition:<file> or sample
   let fetchFailed = false; // the last GET /api/news failed: network, an error status, junk or no answer in 10 s
@@ -168,24 +170,26 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
     return changed;
   }
 
-  // While the desk is on screen: ask again at midnight and every 5 minutes from 5:30 to 6:30 (Toronto),
-  // so a desk left open picks up the new edition. The next check is counted from the server's last
-  // answer, not from now: a check missed while the Mac slept is still due when it wakes (a redraw
-  // doesn't push it to the next midnight), and runs a second later. It wakes at least every 10
-  // minutes to read the wall clock. It stops when Snow leaves the desk or the tab is hidden; opening
-  // the desk or coming back to the tab (app.js's round, which asks the server itself) starts it over.
+  // While the desk or the room is on screen: ask again at midnight and every 5 minutes from 5:30 to 6:30
+  // (Toronto), so a desk or a room left open picks up the new edition (the room's TV and desk list
+  // redraw: onChecked). The next check is counted from the server's last answer, not from now: a check
+  // missed while the Mac slept is still due when it wakes (a redraw doesn't push it to the next
+  // midnight), and runs a second later. It wakes at least every 10 minutes to read the wall clock. It
+  // stops when Snow leaves for another desk or the tab is hidden; drawing the desk or the room
+  // (render, watch) or coming back to the tab (app.js's round, which asks the server itself) starts it over.
   let checkTimer = 0;
   const tabHidden = () => document.visibilityState === 'hidden';
+  const watching = () => !$('#news').hidden || roomShown();
   function scheduleChecks() {
     clearTimeout(checkTimer);
     checkTimer = 0;
-    if ($('#news').hidden || tabHidden()) return;
+    if (!watching() || tabHidden()) return;
     const now = Date.now();
     const due = nextCheckAt(answeredAt ?? now);
     checkTimer = setTimeout(() => {
       checkTimer = 0;
-      if ($('#news').hidden || tabHidden()) return;
-      if (Date.now() >= due) refresh().catch(() => {}).finally(scheduleChecks);
+      if (!watching() || tabHidden()) return;
+      if (Date.now() >= due) refresh().catch(() => {}).finally(() => { onChecked(); scheduleChecks(); });
       else scheduleChecks();
     }, Math.max(MIN_TIMER_WAIT, Math.min(due - now, MAX_TIMER_WAIT)));
   }
@@ -203,11 +207,14 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
   // neutral words until the server is asked (pageState). seenReal: Snow's saved state shows a real
   // edition, so a sample the server falls back to never says "first edition".
   const currentState = () => pageState({ news, fetchFailed, now: new Date(), answeredAt, seenReal: seenRealEdition(N) });
+  // The edition's own state, whether or not the last fetch failed: a stale edition kept under the
+  // "can't reach" panel is still stale for the room (no "3 new" for it). Held like the page's.
+  const keptEditionState = () => pageState({ news, fetchFailed: false, now: new Date(), answeredAt, seenReal: seenRealEdition(N) });
   // The breaking story, while it is from today in Toronto (a page left open past midnight holds yesterday's).
   const todaysBreaking = () => (isBreakingToday(breaking, Date.now()) ? breaking : null);
 
   function renderCapsule(es) {
-    $('#newsDate').textContent = editionLine(view.edition);
+    $('#newsDate').textContent = dateLine(view, Date.now());
     $('#newsSample').hidden = !view.sample;
     const line = news ? newsLine(view, { today: es.today }) : 'No stories to show just now.';
     $('#newsLine').textContent = es.quiet ? `${line} ${es.quiet}` : line;
@@ -391,12 +398,15 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
     flush: () => store.flush(),
     render,
     /**
-     * For the TV in the room (N5): { unread, total, breaking, sample } from the edition, breaking story
-     * and News state; null (a quiet TV) until Snow's News state has loaded, so a page that opened while
-     * the server was down never shows stories she has read or a banner she has dismissed as new. A
-     * breaking story counts only on its own Toronto day (todaysBreaking), like the banner.
+     * For the TV in the room (N5): { unread, total, breaking, sample, loaded, stale } from the edition,
+     * breaking story and News state; null (a quiet TV) until Snow's News state has loaded, so a page that
+     * opened while the server was down never shows stories she has read or a banner she has dismissed as
+     * new. A breaking story counts only on its own Toronto day (todaysBreaking), like the banner. stale:
+     * the edition is older than yesterday, by its own date, even when the last fetch failed (N7).
      */
-    signals: () => (store.canSave ? tvSignals(news, todaysBreaking(), N, { stale: currentState().state === 'stale' }) : null),
+    signals: () => (store.canSave ? tvSignals(news, todaysBreaking(), N, { stale: keptEditionState().state === 'stale' }) : null),
+    /** The room has been drawn: keep the midnight and 5:30 to 6:30 checks going while it is on screen. */
+    watch: () => scheduleChecks(),
     /** The last reload of the News state was skipped or dropped because of a change here. */
     missed: () => store.missed,
     /** Resolves once the News state has nothing waiting to be saved. */

@@ -294,12 +294,25 @@ export function greeting(now = new Date()) {
 }
 
 const dayFormat = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' });
-/** "Monday 7 December · Morning edition"; just "Morning edition" without a usable date. */
-export function editionLine(edition) {
+/**
+ * "Monday 7 December · Morning edition"; with the year when the edition isn't from this year in Toronto
+ * ("Tuesday 1 January 2019 · Morning edition"); just "Morning edition" without a usable date.
+ * now: the moment that decides "this year" (tests inject it).
+ */
+export function editionLine(edition, now = Date.now()) {
   if (!isCalendarDate(edition)) return 'Morning edition';
   const [y, m, d] = edition.split('-').map(Number);
   const p = Object.fromEntries(dayFormat.formatToParts(new Date(Date.UTC(y, m - 1, d, 12))).map(({ type, value }) => [type, value]));
-  return `${p.weekday} ${p.day} ${p.month} · Morning edition`;
+  const year = edition.slice(0, 4) === torontoDate(now).slice(0, 4) ? '' : ` ${y}`;
+  return `${p.weekday} ${p.day} ${p.month}${year} · Morning edition`;
+}
+
+/**
+ * The date line over the edition: the edition's own date, but today's (Toronto) while The Desk's sample
+ * shows, since the sample's date is made up (data/samples/news.sample.json is dated a week ahead).
+ */
+export function dateLine(view, now = Date.now()) {
+  return editionLine(view && view.sample ? torontoDate(now) : view && view.edition, now);
 }
 
 /* ================= friendly states: late, early, stale, sample, can't reach (N7) ================= */

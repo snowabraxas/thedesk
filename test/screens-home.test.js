@@ -163,6 +163,23 @@ describe('scripts/screens-home.js', () => {
     }
   });
 
+  test('early: yesterday\'s edition and no breaking story, shot at 5:00 (a banner "at 08:30" would be from the future)', async () => {
+    const home = freshDir();
+    const r = run(home, '--state=early', `--day=${DAY}`);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(fs.existsSync(breakingPath(home)), false);
+    assert.match(r.stdout, /breaking story: none \(the early state is shot at 5:00, before any breaking story\)/);
+    assert.match(r.stdout, new RegExp(`docs/screens/n7 early --news-only --now=${DAY}T05:00:00-05:00$`, 'm'));
+    const { news } = await served(home);
+    assert.equal(editionState({ news, now: new Date(`${DAY}T05:00:00-05:00`) }).state, 'early');
+    // A breaking story an earlier run wrote is removed too.
+    const again = freshDir();
+    assert.equal(run(again, '--state=late', `--day=${DAY}`).status, 0);
+    assert.equal(fs.existsSync(breakingPath(again)), true);
+    assert.equal(run(again, '--state=early', `--day=${DAY}`).status, 0);
+    assert.equal(fs.existsSync(breakingPath(again)), false);
+  });
+
   test('refuses a bad state, a bad day, an unknown option, and a folder it did not make', () => {
     for (const args of [['--state=nope'], ['--day=2026-02-30'], ['--day=tomorrow'], ['--loud']]) {
       const r = run(freshDir(), ...args);
@@ -173,5 +190,69 @@ describe('scripts/screens-home.js', () => {
     fs.writeFileSync(path.join(theirs, 'keep.txt'), 'not ours');
     assert.equal(run(theirs, '--state=late').status, 2);
     assert.equal(fs.readFileSync(path.join(theirs, 'keep.txt'), 'utf8'), 'not ours');
+  });
+});
+
+// The guard for Snow's real Desk data, tried against a pretend home: HOME points at a temporary folder with
+// its own agent-house, so nothing here can reach the real ~/agent-house (os.homedir() reads HOME).
+describe('scripts/screens-home.js never writes into ~/agent-house, however the path is spelled', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'the-desk-guard-')));
+  tmpDirs.push(root);
+  const fakeHome = path.join(root, 'home');
+  const agentHouse = path.join(fakeHome, 'agent-house');
+  fs.mkdirSync(path.join(agentHouse, 'desks', 'news'), { recursive: true });
+  fs.writeFileSync(path.join(agentHouse, 'desks', 'news', 'news.json'), '{"real":"Snow\'s edition"}\n');
+  const asFake = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env: { ...process.env, HOME: fakeHome, npm_lifecycle_event: '' } });
+  // Every file in the pretend agent-house, with its contents.
+  const snapshot = () => {
+    const out = {};
+    const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else out[path.relative(agentHouse, f)] = fs.readFileSync(f, 'utf8'); } };
+    walk(agentHouse);
+    return out;
+  };
+  const before = snapshot();
+  const refused = (target, why) => {
+    const r = asFake(target, '--state=fresh', `--day=${DAY}`);
+    assert.equal(r.status, 2, `${why}: ${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, /refusing to write to .*~\/agent-house/, why);
+    assert.deepEqual(snapshot(), before, `${why}: the pretend agent-house is untouched`);
+  };
+
+  test('the folder itself, inside it, and a folder that holds it (as before)', () => {
+    assert.ok(!fakeHome.startsWith(os.homedir() + path.sep) || os.homedir() !== fakeHome, 'a pretend home');
+    refused(agentHouse, 'agent-house itself');
+    refused(path.join(agentHouse, 'x'), 'inside it');
+    refused(fakeHome, 'the home that holds it');
+  });
+
+  test('another letter case (macOS disks ignore case)', { skip: !['darwin', 'win32'].includes(process.platform) && 'case matters on this system' }, () => {
+    refused(path.join(fakeHome, 'AGENT-HOUSE', 'x'), 'AGENT-HOUSE/x');
+    refused(path.join(fakeHome, 'Agent-House'), 'Agent-House');
+    refused(path.join(root, 'HOME', 'agent-house', 'x'), 'HOME/agent-house/x');
+  });
+
+  test('a symlink into it, a symlink to the home that holds it, and a symlink that leads nowhere', () => {
+    fs.symlinkSync(agentHouse, path.join(root, 'to-house'));
+    refused(path.join(root, 'to-house', 'x'), 'a symlink into agent-house');
+    refused(path.join(root, 'to-house'), 'a symlink to agent-house');
+    fs.symlinkSync(fakeHome, path.join(root, 'to-home'));
+    refused(path.join(root, 'to-home'), 'a symlink to the home');
+    fs.symlinkSync(path.join(agentHouse, 'not-yet'), path.join(root, 'dangling'));
+    refused(path.join(root, 'dangling', 'x'), 'a symlink that leads nowhere (yet) inside agent-house');
+  });
+
+  test('a test Desk of its own whose desks folder became a symlink into agent-house: nothing written or removed', () => {
+    const desk = path.join(root, 'desk');
+    assert.equal(asFake(desk, '--state=fresh', `--day=${DAY}`).status, 0, 'an ordinary test Desk is fine');
+    fs.rmSync(path.join(desk, 'desks'), { recursive: true });
+    fs.symlinkSync(path.join(agentHouse, 'desks'), path.join(desk, 'desks'));
+    refused(desk, 'desks -> agent-house/desks');
+    assert.equal(fs.readFileSync(path.join(agentHouse, 'desks', 'news', 'news.json'), 'utf8'), '{"real":"Snow\'s edition"}\n', "Snow's edition still there");
+  });
+
+  test('an ordinary folder next to it is still fine', () => {
+    const r = asFake(path.join(root, 'agent-house-test'), '--state=sample', `--day=${DAY}`);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(snapshot(), before);
   });
 });

@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, mock, test } from 'node:test';
 import { STATUS_REVEAL_MS, createNewsPage } from '../app/news.js';
 import { at, edition, flush, installPage } from './helpers/news-page.js';
+import { newsWords, tvLook } from '../app/tv-lib.js';
 
 const MIN = 60_000;
 let page = null;
@@ -167,6 +168,101 @@ describe('the room agrees with the page (N7 merged with N6\'s desk list)', () =>
     assert.equal(state(), 'late');
     mock.timers.setTime(at('2026-11-28T00:05:00-05:00')); // the edition is two days old now, but nobody has asked
     assert.equal(p.news.signals().stale, false, 'not "stale" before the server is asked (the page holds "late")');
+  });
+});
+
+describe('a stale edition kept under the can\'t-reach panel is still stale for the room', () => {
+  for (const [how, fail] of [['answers 503', 500], ['refuses the connection', 'network']]) {
+    test(`stale, then the server ${how} on a tab return: no "3 new" in the room`, async () => {
+      const p = open('2026-11-30T10:00:00-05:00', (s) => { s.edition = edition('2026-11-27'); });
+      await p.start();
+      assert.equal(state(), 'stale');
+      assert.equal(p.news.signals().stale, true);
+      page.server.fail = fail === 500 ? 503 : fail;
+      await comeBack(p);
+      p.news.render();
+      assert.equal(state(), 'unreachable', 'the page says it can\'t reach the desk');
+      assert.equal(page.$('#newsTopTitle').textContent, 'Friday’s top 3', 'the kept edition under its own heading');
+      const s = p.news.signals();
+      assert.equal(s.stale, true, 'still stale by its own date');
+      assert.equal(s.loaded, true);
+      assert.equal(tvLook(s).on, false, 'a quiet TV');
+      assert.equal(newsWords(s).row, 'No new edition');
+    });
+  }
+
+  test('a fresh edition kept under the can\'t-reach panel still counts its unread stories', async () => {
+    const p = open('2026-11-30T10:00:00-05:00', (s) => { s.edition = edition('2026-11-30'); });
+    await p.start();
+    page.server.fail = 'network';
+    await comeBack(p);
+    assert.equal(p.news.signals().stale, false);
+    assert.equal(newsWords(p.news.signals()).row, '3 new');
+  });
+});
+
+describe('the room left open picks up the new edition by itself (N7)', () => {
+  test('stale at 5:50, the edition written at 5:55, "3 new" by 6:01 with no tab return', async () => {
+    let checked = 0;
+    mock.timers.enable({ apis: ['setTimeout', 'Date'], now: at('2026-11-30T05:50:00-05:00') });
+    page = installPage();
+    page.server.edition = edition('2026-11-26');
+    let ready = false;
+    const news = createNewsPage({ award() {}, toast() {}, isReady: () => ready, canAward: () => true, roomShown: () => true, onChecked: () => { checked += 1; } });
+    await news.load();
+    ready = true;
+    page.$('#news').hidden = true; // the room is on screen, not the News page
+    await flush();
+    news.watch(); // app.js's renderRoom ends with this
+    assert.equal(newsWords(news.signals()).row, 'No new edition');
+    const asked = page.server.calls.news;
+    await wait(5 * MIN, 15_000);
+    page.server.edition = edition('2026-11-30'); // the agent writes the edition at 5:55
+    await wait(6 * MIN, 15_000); // to 6:01
+    assert.ok(page.server.calls.news > asked, 'it asked the server, with no tab return');
+    assert.ok(checked >= 1, 'and asked the room to redraw');
+    const s = news.signals();
+    assert.equal(s.stale, false);
+    assert.equal(newsWords(s).row, '3 new');
+    assert.equal(newsWords(s).tag, 'News · 3 new');
+  });
+
+  test('no checks while neither the room nor the desk is on screen (another desk), or the tab is hidden', async () => {
+    let shown = false;
+    mock.timers.enable({ apis: ['setTimeout', 'Date'], now: at('2026-11-30T05:50:00-05:00') });
+    page = installPage();
+    page.server.edition = edition('2026-11-26');
+    let ready = false;
+    const news = createNewsPage({ award() {}, toast() {}, isReady: () => ready, canAward: () => true, roomShown: () => shown });
+    await news.load();
+    ready = true;
+    page.$('#news').hidden = true;
+    await flush();
+    news.watch();
+    const asked = page.server.calls.news;
+    await wait(15 * MIN, 30_000);
+    assert.equal(page.server.calls.news, asked, 'on the Product Feed or Games: nothing asked');
+    shown = true;
+    news.watch();
+    await wait(15 * MIN, 30_000);
+    assert.ok(page.server.calls.news > asked, 'back in the room: asked');
+  });
+});
+
+describe('the date line while the sample shows', () => {
+  test("today's date in Toronto, not the sample's made-up one; a real edition keeps its own", async () => {
+    const p = open('2026-11-30T10:00:00-05:00', (s) => { s.edition = edition('2026-12-07', { sample: true }); s.source = 'sample'; });
+    await p.start();
+    assert.equal(state(), 'sample');
+    assert.equal(page.$('#newsDate').textContent, 'Monday 30 November · Morning edition');
+    assert.equal(page.$('#newsSample').hidden, false, 'with "· Sample stories" after it');
+    page.server.edition = edition('2026-11-30');
+    page.server.source = 'live';
+    await p.news.refresh();
+    assert.equal(page.$('#newsDate').textContent, 'Monday 30 November · Morning edition');
+    page.server.edition = edition('2019-01-01');
+    await p.news.refresh();
+    assert.equal(page.$('#newsDate').textContent, 'Tuesday 1 January 2019 · Morning edition', 'another year is named');
   });
 });
 

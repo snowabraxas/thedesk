@@ -17,8 +17,9 @@
 // too, so the banner only shows when --day is today.
 //   sample       no news.json: the server shows its sample (the default)
 //   fresh        news.json dated the day
-//   late         news.json dated the day before: from 6:00 the late panel shows ("Yesterday's top 3");
-//                shot before 6:00 (--now=<day>T05:00) it's the early state: Wila's quiet line instead
+//   late         news.json dated the day before: from 6:00 the late panel shows ("Yesterday's top 3")
+//   early        the same edition, and no breaking story: shot at 5:00 (--now=<day>T05:00, as printed),
+//                before the edition lands and before any breaking story, it's the early state (Wila's quiet line)
 //   stale        news.json from 3 days before ("Tuesday's top 3" for a Friday)
 //   stale-week   news.json from 8 days before ("The 19 November edition")
 //   thin-2       the day's news.json with 2 top stories and the desk's note, 3 on the shelf
@@ -30,16 +31,17 @@
 // Run it again on the same folder to move the dates to the new day or switch state, then restart the
 // server (it keeps the last good edition in memory). It only writes into a folder that is new, empty,
 // or one it made before (it leaves a .screens-home marker), and never anywhere in ~/agent-house,
-// Snow's real Desk data.
+// Snow's real Desk data, however the path is spelled: through a symlink, or in another letter case
+// (macOS disks ignore case).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { SAMPLE_BREAKING_PATH, SAMPLE_FEED_PATH, SAMPLE_NEWS_PATH, breakingPath, lastGoodPath, newsPath, statePath } from '../server/config.js';
 import { validateNews } from '../server/news-schema.js';
 
-const USAGE = 'Usage: node scripts/screens-home.js <dir> [--used] [--state=<sample|fresh|late|stale|stale-week|thin-2|thin-0|unreachable>] [--day=YYYY-MM-DD] [--no-breaking]';
+const USAGE = 'Usage: node scripts/screens-home.js <dir> [--used] [--state=<sample|fresh|late|early|stale|stale-week|thin-2|thin-0|unreachable>] [--day=YYYY-MM-DD] [--no-breaking]';
 const MARKER = '.screens-home';
-const STATES = ['sample', 'fresh', 'late', 'stale', 'stale-week', 'thin-2', 'thin-0', 'unreachable'];
+const STATES = ['sample', 'fresh', 'late', 'early', 'stale', 'stale-week', 'thin-2', 'thin-0', 'unreachable'];
 
 const args = process.argv.slice(2);
 if (args.includes('-h') || args.includes('--help')) { console.log(USAGE); process.exit(0); }
@@ -54,19 +56,57 @@ if (positional.length !== 1 || unknown.length) {
 }
 const state = flag('state') ?? 'sample';
 if (!STATES.includes(state)) { console.error(`screens-home: --state must be one of ${STATES.join(', ')}.`); process.exit(2); }
-const withBreaking = !flags.includes('--no-breaking');
+// The early state is shot at 5:00: a breaking story "at 08:30" would be from the future then.
+const withBreaking = !flags.includes('--no-breaking') && state !== 'early';
 const used = flags.includes('--used');
 
 // `npm run` moves to the repo root; INIT_CWD is where the command was typed.
 const viaNpm = process.env.npm_lifecycle_event === 'screens-home' && process.env.INIT_CWD;
 const home = path.resolve(viaNpm ? process.env.INIT_CWD : process.cwd(), positional[0]);
 
+// ~/agent-house, Snow's real Desk data, is compared as the disk sees it: symlinks followed (the real path
+// of the nearest part of a path that exists), letter case ignored on macOS and Windows (their disks
+// usually ignore it), and the same folder by device and inode too.
 const realHome = path.join(os.homedir(), 'agent-house');
-const inside = (child, parent) => { const r = path.relative(parent, child); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
-if (inside(home, realHome) || inside(realHome, home)) {
-  console.error(`screens-home: refusing to write to ${home}: it is or holds ~/agent-house, Snow's real Desk data.`);
-  process.exit(2);
+const caseless = process.platform === 'darwin' || process.platform === 'win32';
+const fold = (p) => (caseless ? p.toLowerCase() : p);
+const inside = (child, parent) => { const r = path.relative(fold(parent), fold(child)); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
+// The path with its existing part resolved through any symlinks; null when a symlink on the way leads nowhere.
+function realPath(p) {
+  let cur = path.resolve(p);
+  const rest = [];
+  for (;;) {
+    let exists = false;
+    try { fs.lstatSync(cur); exists = true; } catch { /* not there */ }
+    if (exists) {
+      try { return path.join(fs.realpathSync.native(cur), ...rest); } catch { return null; }
+    }
+    const up = path.dirname(cur);
+    if (up === cur) return path.join(cur, ...rest);
+    rest.unshift(path.basename(cur));
+    cur = up;
+  }
 }
+const statOf = (p) => { try { return fs.statSync(p); } catch { return null; } };
+/** True when writing (or deleting) at `target` could reach ~/agent-house, or `target` holds it. */
+function reachesAgentHouse(target) {
+  const t = realPath(target);
+  const h = realPath(realHome) ?? realHome;
+  if (t === null) return true;
+  if (inside(t, h) || inside(h, t) || inside(path.resolve(target), realHome)) return true;
+  const home = statOf(realHome);
+  if (!home) return false;
+  for (let cur = t; ; cur = path.dirname(cur)) {
+    const st = statOf(cur);
+    if (st && st.dev === home.dev && st.ino === home.ino) return true;
+    if (path.dirname(cur) === cur) return false;
+  }
+}
+const refuse = (where) => {
+  console.error(`screens-home: refusing to write to ${where}: it is in or holds ~/agent-house, Snow's real Desk data (or a link that leads nowhere).`);
+  process.exit(2);
+};
+if (reachesAgentHouse(home)) refuse(home);
 if (fs.existsSync(home)) {
   const entries = fs.readdirSync(home);
   if (entries.length && !entries.includes(MARKER)) {
@@ -102,7 +142,7 @@ function editionFor(name) {
   switch (name) {
     case 'sample': return null;
     case 'fresh': case 'unreachable': return dated(day);
-    case 'late': return dated(daysBefore(1));
+    case 'late': case 'early': return dated(daysBefore(1));
     case 'stale': return dated(daysBefore(3));
     case 'stale-week': return dated(daysBefore(8));
     case 'thin-2': return dated(day, {
@@ -123,6 +163,10 @@ if (news) {
   if (!check.ok) { console.error(`screens-home: the ${state} edition doesn't pass the contract:\n  ${check.errors.join('\n  ')}`); process.exit(1); }
 }
 
+// Every file this writes or removes, checked again (a folder made earlier could hold a symlink by now).
+for (const target of [path.join(home, MARKER), breakingPath(home), newsPath(home), lastGoodPath(home, 'news'), statePath(home, 'product-feed'), statePath(home, 'news')]) {
+  if (reachesAgentHouse(target)) refuse(target);
+}
 fs.mkdirSync(path.dirname(breakingPath(home)), { recursive: true });
 fs.writeFileSync(path.join(home, MARKER), 'Made by scripts/screens-home.js for screenshots. Safe to delete.\n');
 // A state from an earlier run must not shadow this one: the server would show its last good copy.
@@ -168,11 +212,11 @@ if (used) {
   fs.writeFileSync(statePath(home, 'news'), `${JSON.stringify(newsState, null, 2)}\n`);
 }
 
-const nowFlag = `--now=${day}T10:00:00${offset}`;
+const nowFlag = `--now=${day}T${state === 'early' ? '05' : '10'}:00:00${offset}`;
 const shootFlags = state === 'unreachable' ? ' --news=drops' : '';
 console.log(`Test Desk ready in ${home}`);
 console.log(`  News: ${news ? `${state}, edition ${news.edition}, ${news.stories.length} top stories, ${news.more.length} on the shelf` : 'the sample edition'}`);
-console.log(`  breaking story: ${breakingAt ? `${breakingAt} (the banner shows only on ${day} in Toronto${day === realToday ? ', today' : `, not today (${realToday})`})` : 'none'}`);
+console.log(`  breaking story: ${breakingAt ? `${breakingAt} (the banner shows only on ${day} in Toronto${day === realToday ? ', today' : `, not today (${realToday})`})` : state === 'early' ? 'none (the early state is shot at 5:00, before any breaking story)' : 'none'}`);
 if (used) console.log(`  lived in: every article read, two folders, saved articles, a note, XP and badges; News ${news?.stories.length === 0 ? 'shelf story' : 'story'} 1 read`);
 console.log(`  start it with: DESK_HOME="${home}" PORT=4423 node server/index.js`);
 console.log(`  shoot it with: node scripts/screens.js http://127.0.0.1:4423 docs/screens/n7 ${state} --news-only ${nowFlag}${shootFlags}`);

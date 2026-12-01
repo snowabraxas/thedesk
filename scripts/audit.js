@@ -720,8 +720,10 @@ const asEdition = (date, more = () => ({})) => answer => { const { sample, ...e 
 const THIN_2 = e => ({ note: 'Only two stories had two independent sources by press time. Three smaller ones are on the shelf.', stories: e.stories.slice(0, 2), more: e.more.slice(0, 3) });
 const THIN_0 = e => ({ note: 'A quiet night: nothing cleared the bar for a top story. Four smaller ones are on the shelf.', stories: [], more: e.more.slice(0, 4) });
 // fail: 'drops' (the first GET is answered, every later one is a 503: the edition that was showing stays) or
-// 'down' (every GET is refused: no edition at all).
-async function forceNews(ctx, { edition = null, fail: how = '' }) {
+// 'down' (every GET is refused: no edition at all). noBreaking: GET /api/breaking answers none (the early
+// state is at 5:00, before the test Desk's 08:30 story, as screens-home's early state has none).
+async function forceNews(ctx, { edition = null, fail: how = '', noBreaking = false }) {
+  if (noBreaking) await ctx.route(url => url.origin === base.origin && url.pathname === '/api/breaking', route => (route.request().method() === 'GET' ? route.fulfill({ status: 200, contentType: 'application/json', body: '{"breaking":null}' }) : route.fallback()));
   if (!edition && !how) return;
   let seen = 0;
   await ctx.route(url => url.origin === base.origin && url.pathname === '/api/news', async route => {
@@ -912,6 +914,16 @@ async function run() {
       room: [
         { name: "Wila's line after Not now", root: '#dialogue', act: async p => { await p.click('#hideDialogue'); await p.click('#wilaOrb'); await p.locator('#dialogue:not([hidden])').waitFor(); } },
         { name: 'a toast', root: '#toast', act: async p => { await p.locator('#hotspots .hs[data-id=opps]').click({ force: true }); await holdToast(p); } },
+        // N7: the desk list's News row in the states whose words are longest (a stale edition, or none, with
+        // the test Desk's breaking story), where the list shows (phones, sideways, the tablet).
+        ...[
+          { name: 'stale edition, breaking story', row: 'No new edition · breaking story', edition: asEdition(daysBefore(3)) },
+          { name: 'no edition, breaking story', row: 'Not ready yet · breaking story', fail: 'down' },
+        ].map(n7 => ({
+          ...n7, n7room: true, name: `N7 desk list, ${n7.name}`, root: '#deskList',
+          setup: ctx => forceNews(ctx, n7),
+          act: async p => { await p.waitForFunction(w => document.querySelector('.dl[data-id="news"] .dlstate')?.textContent === w, n7.row, { timeout: 15000 }); },
+        })),
       ],
       feed: [
         { name: 'a Save menu', root: '#list details.savebox[open] .menu', act: async p => { await p.locator('#list details.savebox summary').first().click(); } },
@@ -931,7 +943,7 @@ async function run() {
         // want: the page's own word for the state (#news[data-state]), checked before anything is measured.
         ...[
           { name: 'fresh', want: 'fresh', edition: asEdition(N7_DAY) },
-          { name: 'early (5:00)', want: 'early', edition: asEdition(daysBefore(1)), at: new Date(`${N7_DAY}T05:00:00-05:00`) },
+          { name: 'early (5:00)', want: 'early', edition: asEdition(daysBefore(1)), at: new Date(`${N7_DAY}T05:00:00-05:00`), noBreaking: true },
           { name: 'late', want: 'late', edition: asEdition(daysBefore(1)) },
           { name: 'stale (Tuesday)', want: 'stale', edition: asEdition(daysBefore(3)) },
           { name: 'stale (a week)', want: 'stale', edition: asEdition(daysBefore(8)) },
@@ -958,7 +970,9 @@ async function run() {
     // Only the sizes --sizes names (all of these by default).
     const stateSizes = [{ w: 1440, h: 900 }, { w: 390, h: 844 }, { w: 844, h: 390 }, { w: 1366, h: 768 }, { w: 1100, h: 800 }, { w: 1024, h: 768 }, { w: 768, h: 1024 }]
       .filter(sz => SIZES.some(x => x.w === sz.w && x.h === sz.h));
-    const stateHere = (sz, st, phase) => (st.n7
+    const stateHere = (sz, st, phase) => (st.n7room
+      ? sz.w === 390 || ((sz.w === 844 || sz.w === 768) && phase === PHASES[0])
+      : st.n7
       ? sz.w === 1440 || sz.w === 390 || sz.w === 1100 || ((sz.w === 844 || sz.w === 768) && phase === PHASES[0])
       : sz.w === 1100 ? false : sz.w === 1440 || sz.w === 390 ? true : sz.h < 500 ? st.name === 'the notes drawer' : /toast/.test(st.name));
     if (PASSES.has('states')) for (const sz of stateSizes) for (const view of VIEWS) for (const st of STATES[view] || []) for (const phase of PHASES) await limit(`state ${view} ${phase} @${sz.w}x${sz.h}, ${st.name}`, st.n7 && HOVER ? 900e3 : st.n7 ? 300e3 : 120e3, async () => {

@@ -10,7 +10,7 @@ import { DATE_TIME_PARTS as SERVER_DATE_TIME_PARTS, isCalendarDate as serverIsCa
 import { checkState } from '../server/state-store.js';
 import {
   CHECK_TIMES, DATE_TIME_PARTS, KIND_LABEL, MAX_MORE, READ_XP, REGION_LABEL, blankNewsState, breakingTime, breakingView, buildNewsView,
-  daysBetween, dismissBreaking, editionLine, editionState, greeting, isBreakingToday, isBreakingVisible, isCalendarDate, isDateTime, isStoryKey,
+  dateLine, daysBetween, dismissBreaking, editionLine, editionState, greeting, isBreakingToday, isBreakingVisible, isCalendarDate, isDateTime, isStoryKey,
   keepEdition, kindLabel, looksLikeEdition, mergeNewsState, newsLine, newsSource, nextCheckAt, normalizeNewsState, pageState, readingMinutes, readStory, regionOf,
   seenRealEdition, singleFlight, sourcesOf, storyKey, text, toggleRead, torontoDate, tvSignals,
 } from '../app/news-lib.js';
@@ -280,11 +280,24 @@ describe("Wila's line, the greeting and the edition date", () => {
     assert.equal(greeting(at('00:00')), 'Hello, Snow');
   });
 
-  test('writes the edition date out', () => {
-    assert.equal(editionLine('2026-12-07'), 'Monday 7 December · Morning edition');
-    assert.equal(editionLine('2027-01-01'), 'Friday 1 January · Morning edition');
-    assert.equal(editionLine('2026-02-30'), 'Morning edition');
-    assert.equal(editionLine(EVIL), 'Morning edition');
+  test('writes the edition date out, with the year when it is not this year in Toronto', () => {
+    const now = new Date('2026-11-30T10:00:00-05:00');
+    assert.equal(editionLine('2026-12-07', now), 'Monday 7 December · Morning edition');
+    assert.equal(editionLine('2027-01-01', now), 'Friday 1 January 2027 · Morning edition');
+    assert.equal(editionLine('2027-01-01', new Date('2027-01-01T08:00:00-05:00')), 'Friday 1 January · Morning edition');
+    assert.equal(editionLine('2019-01-01', now), 'Tuesday 1 January 2019 · Morning edition');
+    // New Year's Eve at 21:00 in Toronto is already 2027 in UTC: Toronto's year decides.
+    assert.equal(editionLine('2026-12-31', new Date('2026-12-31T21:00:00-05:00')), 'Thursday 31 December · Morning edition');
+    assert.equal(editionLine('2026-02-30', now), 'Morning edition');
+    assert.equal(editionLine(EVIL, now), 'Morning edition');
+  });
+
+  test("the date line: the edition's date, but today's in Toronto while the sample shows (its own date is made up)", () => {
+    const now = new Date('2026-11-30T10:00:00-05:00');
+    assert.equal(dateLine(buildNewsView({ ...SAMPLE, sample: true }, blankNewsState()), now), 'Monday 30 November · Morning edition');
+    assert.equal(dateLine(buildNewsView(SAMPLE, blankNewsState()), now), 'Monday 7 December · Morning edition', 'a real edition keeps its date');
+    assert.equal(dateLine(buildNewsView({ ...SAMPLE, sample: true }, blankNewsState()), new Date('2026-12-01T00:30:00-05:00')), 'Tuesday 1 December · Morning edition');
+    assert.equal(dateLine(buildNewsView(null, blankNewsState()), now), 'Morning edition');
   });
 });
 
