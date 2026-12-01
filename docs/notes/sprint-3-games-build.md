@@ -374,7 +374,7 @@ stages each state in the browser (page.route on the two Games routes, saves answ
 nothing written to the Desk): `waiting` and `done` on Wednesday 25 Nov 2026, `weekend-half` on Saturday
 28 Nov with the repo's long sample in the long slot. For each state: the room at 1440 and at 390 (full
 page, touch) in the three lights, a 1440 close-up at twice the pixels, and a morning close-up with
-keyboard focus so the tag shows. Each shot is checked first (classes, name, row). Files:
+keyboard focus so the tag shows. Each shot is checked first: the classes, the look (lit while waiting; the sky mark, 24px on a laptop and 14px on a phone, once done), the name, the row, and N6's tag-layout checks read for the board's mark (6px from the tag, its ring touching no tag, badge, Wila's orb, the HUD or her card, no tag's text covered on a phone). Phone pages are shot by making the viewport page-tall (Playwright's own full-page capture drops (hover:none) on a mobile context, and the tags vanish). Files:
 `games-board-<state>-<phase>-<width>.png`, `games-board-<state>-<phase>-1440-closeup.png`,
 `games-board-<state>-morning-1440-closeup-focus.png` in docs/screens (gitignored; the designer
 re-shoots after styling). Run it on a scratch Desk: `mkdir -p .tmp-g7/home && DESK_HOME=.tmp-g7/home

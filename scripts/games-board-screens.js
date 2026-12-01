@@ -205,13 +205,18 @@ async function settle(page) {
 const boardState = (page) => page.evaluate((sel) => {
   const b = document.querySelector(sel);
   if (!b) return null;
+  const mark = b.querySelector('.gmark');
   return {
     waiting: b.classList.contains('game-waiting'),
     done: b.classList.contains('game-done'),
     label: b.getAttribute('aria-label'),
     full: b.querySelector('.tag .tfull').textContent,
     short: b.querySelector('.tag .tshort').textContent,
-    mark: Number(getComputedStyle(b.querySelector('.gmark')).opacity) > 0.5,
+    // The designer's look: the board's light (its .glow) while waiting; the sky disc with the check once done.
+    light: Number(getComputedStyle(b.querySelector('.glow')).opacity) > 0.3,
+    mark: Number(getComputedStyle(mark).opacity) > 0.5,
+    markColor: getComputedStyle(mark).backgroundColor,
+    markSize: Math.round(mark.getBoundingClientRect().width),
   };
 }, BOARD);
 const rowState = (page) => page.evaluate((sel) => {
@@ -220,31 +225,100 @@ const rowState = (page) => page.evaluate((sel) => {
   return { shown: getComputedStyle(r).display !== 'none', text: r.querySelector('.dlstate').textContent.replace(/ /g, ' '), label: r.getAttribute('aria-label'), bold: r.classList.contains('new') };
 }, ROW);
 
+// The classes, with the look settled: lit (the light at .65 at rest under reduced motion) while waiting, the
+// mark at full once done, the light off then.
 async function waitBoard(page, st) {
   try {
     await page.waitForFunction(([sel, want]) => {
       const b = document.querySelector(sel);
-      return !!b && b.classList.contains('game-waiting') === want.waiting && b.classList.contains('game-done') === want.done;
+      if (!b || b.classList.contains('game-waiting') !== want.waiting || b.classList.contains('game-done') !== want.done) return false;
+      const mark = Number(getComputedStyle(b.querySelector('.gmark')).opacity);
+      const light = Number(getComputedStyle(b.querySelector('.glow')).opacity);
+      return mark === (want.done ? 1 : 0) && (want.waiting ? light > 0.3 : light === 0);
     }, [BOARD, st.want], { timeout: STEP_TIMEOUT });
   } catch {
     throw new Error(`the chessboard never showed ${JSON.stringify(st.want)} (it shows ${JSON.stringify(await boardState(page))})`);
   }
 }
 
-// The board's classes, its name (the tag, in full and short) and its desk-list row must all say the staged state.
+// The board's classes, its look (lit while waiting; the sky mark, 24px on a laptop and 14px on a phone, once
+// done), its name (the tag, in full and short) and its desk-list row must all say the staged state.
 async function checkBoard(page, st, phone) {
   const b = await boardState(page);
   expect(b && b.label === st.tag && b.full === st.tag, `the chessboard's name is "${b && b.label}"`);
   expect(b.short === 'Games', `its short tag (the phone's) is "${b.short}"`);
+  expect(b.light === st.want.waiting, `its light is ${b.light ? 'on' : 'off'}`);
   expect(b.mark === st.want.done, `its mark is ${b.mark ? 'shown' : 'hidden'}`);
+  if (st.want.done) expect(b.markColor === 'rgb(159, 208, 218)' && b.markSize === (phone ? 14 : 24), `the mark is the sky disc, ${b.markSize}px (${b.markColor})`);
   const r = await rowState(page);
   expect(r && r.text === st.row && r.label === `Games · ${st.row}`, `the desk-list row says "${r && r.text}" (named "${r && r.label}")`);
   expect(r.bold === st.want.waiting, `the row is ${r.bold ? 'bold' : 'not bold'}`);
   if (phone) expect(r.shown, 'the desk list shows on the phone');
 }
 
-// Opens the room on the staged day in one light and waits for the chessboard to show the state.
-async function openRoom(context, st, phase, long) {
+// The labels must stay readable (N6's checks, as scripts/screens.js runs them for the TV, here reading the
+// board's mark). allTags (a touch screen, where every tag shows): no tag's text may be covered by another tag,
+// a badge, a mark, Wila's orb, the HUD or Wila's card (sampled every 2px with elementFromPoint; the transparent
+// hotspot buttons don't count, they hide nothing). Text pushed off the screen's edge is only a warning (N6's
+// label clipping). Always: while the board's mark and its tag both show, they keep at least 6px apart.
+// allTags: the mark's ring (2px) touches no tag, badge, Wila's orb, the HUD or Wila's card.
+async function checkTagLayout(page, step, { allTags }) {
+  const style = await page.addStyleTag({ content: '#hotspots .hs{pointer-events:none!important}#hotspots .hs .tag,#hotspots .hs .badge,#hotspots .hs .bmark,#hotspots .hs .gmark{pointer-events:auto!important}' });
+  let r;
+  try {
+    r = await page.evaluate(({ sel, allTags }) => {
+      const OVER = '.tag, .badge, .bmark, .gmark, .wila, .hud, .dialogue';
+      const nameOf = (el) => el.closest('.hs')?.dataset.id || (el.closest('.wila') ? 'Wila' : el.closest('.hud') ? 'the HUD' : el.closest('.dialogue') ? 'Wila’s card' : el.tagName.toLowerCase());
+      const hidden = (el) => getComputedStyle(el).display === 'none';
+      const covered = [];
+      const clipped = [];
+      if (allTags) for (const tag of document.querySelectorAll('#hotspots .hs .tag')) {
+        if (hidden(tag)) continue; // Language's tag is in the desk list only, on a phone
+        const range = document.createRange();
+        range.selectNodeContents(tag);
+        const b = range.getBoundingClientRect();
+        const by = new Set();
+        let off = 0;
+        for (let y = b.top + 2; y < b.bottom - 1; y += 2) for (let x = b.left + 1; x < b.right - 1; x += 2) {
+          if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) { off++; continue; }
+          const el = document.elementFromPoint(x, y);
+          if (el && el !== tag && !tag.contains(el) && el.closest(OVER)) by.add(nameOf(el));
+        }
+        const id = tag.parentElement.dataset.id;
+        if (by.size) covered.push(`${id} under ${[...by].join(', ')}`);
+        if (off) clipped.push(id);
+      }
+      const board = document.querySelector(sel);
+      const tag = board.querySelector('.tag');
+      const mark = board.querySelector('.gmark');
+      const shows = (el) => Number(getComputedStyle(el).opacity) > 0.5;
+      const apart = (a, b) => Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom);
+      let gap = null;
+      const touching = [];
+      if (shows(mark)) {
+        const m = mark.getBoundingClientRect();
+        if (shows(tag)) gap = apart(m, tag.getBoundingClientRect());
+        const ring = { left: m.left - 2, right: m.right + 2, top: m.top - 2, bottom: m.bottom + 2 };
+        if (allTags) for (const el of document.querySelectorAll('#hotspots .hs .tag, #hotspots .hs .badge, .wila, .hud, .dialogue')) {
+          if (hidden(el) || (el === tag && !shows(tag))) continue;
+          if (apart(ring, el.getBoundingClientRect()) < 1) touching.push(nameOf(el));
+        }
+      }
+      return { covered, clipped, gap, touching };
+    }, { sel: BOARD, allTags });
+  } finally {
+    await style.evaluate((el) => el.remove());
+  }
+  if (r.covered.length) throw new Error(`${step}: a tag's text is covered: ${r.covered.join('; ')}.`);
+  if (r.gap !== null && r.gap < 6) throw new Error(`${step}: the board's mark and its tag are only ${r.gap.toFixed(1)}px apart (6px needed).`);
+  if (r.touching.length) throw new Error(`${step}: the board mark's ring touches ${r.touching.join(', ')}.`);
+  if (r.clipped.length) console.warn(`  (warning) ${step}: tag text runs off the screen: ${r.clipped.join(', ')} (N6).`);
+  console.log(`  ok  ${step}: the tags are readable${r.gap !== null ? `, the mark ${r.gap.toFixed(1)}px from the tag` : ''}`);
+}
+
+// Opens the room on the staged day in one light and waits for the chessboard to show the state. `vp` is the
+// context's viewport (DESKTOP or PHONE): on the phone every tag shows, so every tag's text is hit-tested.
+async function openRoom(context, vp, st, phase, long) {
   await context.clock.setFixedTime(new Date(clockOf(st, phase)));
   const page = await context.newPage();
   watch(page);
@@ -254,27 +328,34 @@ async function openRoom(context, st, phase, long) {
   // Everything has loaded once the room draws Snow's streak.
   await page.waitForFunction(() => (document.querySelector('#streakChip')?.textContent || '').trim() !== '', null, { timeout: STEP_TIMEOUT });
   await showPhase(page, phase);
+  // In the stacked room (a phone) the Preview chip sits under the painting and pressing it scrolls the page:
+  // back to the top before hit-testing and shooting. The mouse is parked too, so no control shows its hover look.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.mouse.move(0, 0);
   // A 1px nudge forces a fresh raster of the plate at its final size, so shots repeat exactly.
-  const vp = page.viewportSize();
   await page.setViewportSize({ width: vp.width + 1, height: vp.height });
-  await page.setViewportSize(vp);
+  await page.setViewportSize({ width: vp.width, height: vp.height });
   await waitBoard(page, st);
   await checkBoard(page, st, vp.isMobile);
+  await checkTagLayout(page, `${st.date} ${phase} @${vp.width}`, { allTags: vp.hasTouch });
   await settle(page);
   return page;
 }
 
 // Shoots until two shots in a row match (Chrome sharpens a big plate a moment after painting it).
-// fullPage: the viewport is first made as tall as the page, so fixed layers sit where they do on screen.
+// fullPage: the viewport is made as tall as the page and shot plain, as scripts/screens.js's shoot does: fixed
+// layers then sit where they do on screen, and Playwright's own full-page capture isn't used, since on a
+// mobile context it drops (hover:none) for the capture and every phone tag vanishes from the picture.
 // clip: just this box (CSS px), at the device's pixels (twice them on a 2x context).
 async function shoot(page, name, { fullPage = false, clip = null } = {}) {
   await page.mouse.move(0, 0);
-  const opts = { fullPage, animations: 'disabled', scale: clip ? 'device' : 'css', ...(clip ? { clip } : {}) };
+  const opts = { animations: 'disabled', scale: clip ? 'device' : 'css', ...(clip ? { clip } : {}) };
   const vp = page.viewportSize();
   let shot;
   let stable = false;
   try {
     if (fullPage) {
+      await page.evaluate(() => window.scrollTo(0, 0));
       const height = await page.evaluate(() => Math.ceil(document.documentElement.scrollHeight));
       if (height > vp.height) {
         await page.setViewportSize({ width: vp.width, height });
@@ -318,7 +399,7 @@ async function run() {
         const desk = await browser.newContext(contextOptions(DESKTOP, 2));
         await desk.addInitScript(NO_EXIT_WRITES);
         desk.setDefaultTimeout(STEP_TIMEOUT);
-        let page = await openRoom(desk, st, phase, long);
+        let page = await openRoom(desk, DESKTOP, st, phase, long);
         await shoot(page, `games-board-${name}-${phase}-1440.png`);
         written++;
         const r = await page.locator(BOARD).boundingBox();
@@ -331,6 +412,8 @@ async function run() {
           await page.locator(BOARD).focus();
           expect(await page.locator(BOARD).evaluate((el) => el.matches(':focus-visible')), 'the chessboard took keyboard focus with a visible ring');
           await page.waitForFunction((sel) => Number(getComputedStyle(document.querySelector(`${sel} .tag`)).opacity) === 1, BOARD, { timeout: STEP_TIMEOUT });
+          // With the tag shown, the mark (once done) must keep its 6px from it.
+          await checkTagLayout(page, `${st.date} morning @1440 focus`, { allTags: false });
           await shoot(page, `games-board-${name}-morning-1440-closeup-focus.png`, { clip });
           written++;
           await page.evaluate(() => document.activeElement?.blur());
@@ -341,7 +424,7 @@ async function run() {
         const phone = await browser.newContext(contextOptions(PHONE));
         await phone.addInitScript(NO_EXIT_WRITES);
         phone.setDefaultTimeout(STEP_TIMEOUT);
-        page = await openRoom(phone, st, phase, long);
+        page = await openRoom(phone, PHONE, st, phase, long);
         await shoot(page, `games-board-${name}-${phase}-390.png`, { fullPage: true });
         written++;
         await phone.close();
