@@ -396,7 +396,7 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
      * the server was down never shows stories she has read or a banner she has dismissed as new. A
      * breaking story counts only on its own Toronto day (todaysBreaking), like the banner.
      */
-    signals: () => (store.canSave ? tvSignals(news, todaysBreaking(), N) : null),
+    signals: () => (store.canSave ? tvSignals(news, todaysBreaking(), N, { stale: currentState().state === 'stale' }) : null),
     /** The last reload of the News state was skipped or dropped because of a change here. */
     missed: () => store.missed,
     /** Resolves once the News state has nothing waiting to be saved. */

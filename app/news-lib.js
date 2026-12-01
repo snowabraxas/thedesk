@@ -575,9 +575,11 @@ export function dismissBreaking(N, at, now = Date.now()) {
  * is waiting that Snow hasn't dismissed. sample: the edition is The Desk's sample, not the agent's.
  * loaded: there is an edition (one that couldn't be fetched leaves none), so the room's desk list can
  * tell "not ready yet" from an edition with no stories.
- * @returns {{ unread: number, total: number, breaking: boolean, sample: boolean, loaded: boolean }}
+ * stale: the News page is in its stale state (an edition older than yesterday: "No new edition since
+ * Tuesday."), so the room doesn't call its unread stories new (N7; the caller knows the page's state).
+ * @returns {{ unread: number, total: number, breaking: boolean, sample: boolean, loaded: boolean, stale: boolean }}
  */
-export function tvSignals(news, breaking, state) {
+export function tvSignals(news, breaking, state, { stale = false } = {}) {
   const v = buildNewsView(news, state);
-  return { unread: v.total - v.readCount, total: v.total, breaking: isBreakingVisible(breaking, state), sample: v.sample, loaded: v.edition !== '' };
+  return { unread: v.total - v.readCount, total: v.total, breaking: isBreakingVisible(breaking, state), sample: v.sample, loaded: v.edition !== '', stale: stale === true };
 }

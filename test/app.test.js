@@ -493,6 +493,15 @@ describe('N6: polish at 390 px and contrast', () => {
     assert.match(js, /row\.classList\.toggle\('new', !!o\.go && !!fresh\);/, 'coming-soon rows never flip');
   });
 
+  test('the News row agrees with the News page (N7): a stale edition is "No new edition", never "3 new" or "All read"', () => {
+    const js = read('app.js');
+    assert.match(js, /const stale = isTv && signals && signals\.stale === true && signals\.loaded !== false;/);
+    assert.match(js, /fresh \|\| \(stale \? 'No new edition' : total > 0 \? 'All read'/);
+    // The page's own state decides it (news.js), and the TV doesn't count a stale edition's stories (tv-lib.js).
+    assert.match(read('news.js'), /tvSignals\(news, todaysBreaking\(\), N, \{ stale: currentState\(\)\.state === 'stale' \}\)/);
+    assert.match(read('tv-lib.js'), /const unread = s\.stale !== true && /);
+  });
+
   test('shelf hovers darken (a white tint took beige text under 4.5:1 over the night lamp); edit buttons are 46px', () => {
     assert.match(rulesFor(css(), '.shelf>button.s:hover').join(';'), /background:var\(--midnight-green\)/);
     assert.match(rulesFor(css(), '.shelf .mini:hover').join(';'), /background:var\(--midnight-green\)/);
@@ -752,7 +761,7 @@ describe('app/app.js', () => {
     // ... and until Snow's News state has loaded, the TV gets no signals: a quiet TV, never her
     // read stories or dismissed banner shown as new.
     // (N7: and a breaking story counts only on its own Toronto day, as on the banner.)
-    assert.match(nj, /signals: \(\) => \(store\.canSave \? tvSignals\(news, todaysBreaking\(\), N\) : null\),/);
+    assert.match(nj, /signals: \(\) => \(store\.canSave \? tvSignals\(news, todaysBreaking\(\), N, \{ stale: currentState\(\)\.state === 'stale' \}\) : null\),/);
   });
 
   test('every GET gives up after 10 s, so a stuck one cannot keep a catch-up round running', () => {

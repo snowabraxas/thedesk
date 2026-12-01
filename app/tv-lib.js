@@ -1,15 +1,16 @@
 // The TV in the room (N5): how it looks, from the News desk's signals, and how the room refreshes them.
 // Pure: no DOM, no network. Imported by app.js in the browser and by test/tv-lib.test.js in Node.
 //
-// The signals come from news.signals() (tvSignals in news-lib.js): { unread, total, breaking, sample },
-// where `unread` counts unread top stories and `breaking` is a breaking story Snow hasn't dismissed
-// (exactly when the News page shows its banner).
+// The signals come from news.signals() (tvSignals in news-lib.js): { unread, total, breaking, sample,
+// loaded, stale }, where `unread` counts unread top stories, `breaking` is a breaking story Snow hasn't
+// dismissed (exactly when the News page shows its banner) and `stale` says the page is in its stale state.
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /**
  * How the TV shows in the room.
- * - on: its screen glows, soft rosy (at least one top story is unread; a sample edition counts like a real one)
+ * - on: its screen glows, soft rosy (at least one top story is unread; a sample edition counts like a real one;
+ *   a stale edition counts none, since the News page says there is no new edition: N7)
  * - breaking: the small rosy "on air" mark
  * - tag: the label above the TV, which is also its name for screen readers, so neither cue relies on colour:
  *   "News", "News · 3 new", "News · breaking story", "News · 3 new · breaking story"
@@ -21,7 +22,7 @@ const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArr
  */
 export function tvLook(signals, name = 'News') {
   const s = isPlainObject(signals) ? signals : {};
-  const unread = Number.isSafeInteger(s.unread) && s.unread > 0 ? s.unread : 0;
+  const unread = s.stale !== true && Number.isSafeInteger(s.unread) && s.unread > 0 ? s.unread : 0;
   const breaking = s.breaking === true;
   const short = unread ? `${name} · ${unread} new` : name;
   return { on: unread > 0, breaking, tag: breaking ? `${short} · breaking story` : short, short };

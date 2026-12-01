@@ -132,6 +132,44 @@ describe('a tab left open overnight (when Snow comes back to it)', () => {
   });
 });
 
+describe('the room agrees with the page (N7 merged with N6\'s desk list)', () => {
+  test('a stale edition: the signals say stale, so the TV is quiet and the desk list says "No new edition"', async () => {
+    const p = open('2026-11-27T10:00:00-05:00', (s) => { s.edition = edition('2026-11-24'); });
+    await p.start();
+    assert.equal(state(), 'stale');
+    const s = p.news.signals();
+    assert.equal(s.stale, true);
+    assert.equal(s.unread, 3);
+    assert.equal(s.loaded, true);
+  });
+
+  test('late, early, fresh, sample and can\'t reach are not stale: their unread stories still count', async () => {
+    for (const [now, setup, want] of [
+      ['2026-11-27T10:00:00-05:00', (s) => { s.edition = edition('2026-11-26'); }, 'late'],
+      ['2026-11-27T05:00:00-05:00', (s) => { s.edition = edition('2026-11-26'); }, 'early'],
+      ['2026-11-27T10:00:00-05:00', (s) => { s.edition = edition('2026-11-27'); }, 'fresh'],
+      ['2026-11-27T10:00:00-05:00', (s) => { s.edition = edition('2026-12-07', { sample: true }); s.source = 'sample'; }, 'sample'],
+      ['2026-11-27T10:00:00-05:00', (s) => { s.fail = 500; }, 'unreachable'],
+    ]) {
+      const p = open(now, setup);
+      await p.start();
+      assert.equal(state(), want);
+      assert.equal(p.news.signals().stale, false, want);
+      page.restore();
+      page = null;
+      mock.timers.reset();
+    }
+  });
+
+  test('a page holding last night\'s answer past midnight keeps its answered state for the room too, until it asks', async () => {
+    const p = open('2026-11-27T23:50:00-05:00', (s) => { s.edition = edition('2026-11-26'); });
+    await p.start();
+    assert.equal(state(), 'late');
+    mock.timers.setTime(at('2026-11-28T00:05:00-05:00')); // the edition is two days old now, but nobody has asked
+    assert.equal(p.news.signals().stale, false, 'not "stale" before the server is asked (the page holds "late")');
+  });
+});
+
 describe("\"I'll try again when you come back\"", () => {
   for (const fail of [500, 'network', 'junk']) {
     test(`coming back to the tab retries, and recovers (${fail})`, async () => {

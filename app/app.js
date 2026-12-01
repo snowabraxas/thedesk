@@ -258,10 +258,12 @@ function renderRoom() {
     if (row) {
       // "All read" only when there is an edition and every story in it is read; nothing loaded yet
       // (Wila says the Product Feed is still being set up; the News edition or state couldn't be fetched)
-      // says so; an edition with no stories says nothing.
+      // says so; an edition with no stories says nothing. A stale News edition (older than yesterday) is
+      // "No new edition", as its page says (N7).
       const total = isFeed ? feed.articles.length : isTv ? (signals && signals.loaded !== false ? signals.total : -1) : 0;
       const fresh = label.startsWith(`${o.name} · `) ? label.slice(o.name.length + 3) : '';
-      const state = o.go ? (fresh || (total > 0 ? 'All read' : total < 0 || (isFeed && !total) ? 'Not ready yet' : '')) : locked ? `level ${o.lock}` : 'coming soon';
+      const stale = isTv && signals && signals.stale === true && signals.loaded !== false;
+      const state = o.go ? (fresh || (stale ? 'No new edition' : total > 0 ? 'All read' : total < 0 || (isFeed && !total) ? 'Not ready yet' : '')) : locked ? `level ${o.lock}` : 'coming soon';
       row.querySelector('.dlstate').textContent = o.go ? state : locked ? `· level ${o.lock}` : '';
       row.setAttribute('aria-label', state ? `${o.name} · ${state}` : o.name);
       row.classList.toggle('new', !!o.go && !!fresh);

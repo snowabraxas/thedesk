@@ -38,6 +38,12 @@ describe('tvLook', () => {
     assert.deepEqual(tvLook({ unread: 0, total: 3, breaking: false, sample: false }), QUIET);
   });
 
+  test('a stale edition (the page says "No new edition since …", N7) is a quiet TV; a breaking story still shows', () => {
+    assert.deepEqual(tvLook({ unread: 3, total: 3, breaking: false, sample: false, stale: true }), QUIET);
+    assert.deepEqual(tvLook({ unread: 3, total: 3, breaking: true, sample: false, stale: true }), { on: false, breaking: true, tag: 'News · breaking story', short: 'News' });
+    assert.equal(tvLook({ unread: 3, total: 3, stale: 'yes' }).on, true, 'only a real true quiets it');
+  });
+
   test('a sample edition glows like a real one', () => {
     assert.deepEqual(tvLook({ unread: 3, total: 3, breaking: false, sample: true }), tvLook({ unread: 3, total: 3, breaking: false, sample: false }));
   });
@@ -98,6 +104,11 @@ describe('from the edition to the TV (tvSignals, then tvLook)', () => {
 
   test('no edition and no breaking story (nothing could be fetched): quiet', () => {
     assert.deepEqual(look(null, null, blankNewsState()), QUIET);
+  });
+
+  test('a stale edition with unread stories does not glow (stale comes from the page)', () => {
+    const s = tvSignals({ ...SAMPLE, edition: '2026-12-04' }, null, blankNewsState(), { stale: true });
+    assert.deepEqual(tvLook(s), QUIET);
   });
 
   test('an edition with no top stories does not glow', () => {
