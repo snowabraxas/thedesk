@@ -42,7 +42,7 @@ What happened: `agents add` kept the three files, added its standard `USER.md`, 
 
 Why Sonnet 5.5: a morning edition reads up to 12 pages and writes 12 summaries; Sonnet does that well at a fraction of Opus's price. `PRODUCT_FEED_MODEL` on the job changes it without touching the agent.
 
-## 2. Permissions (with Snow's OK; done 28 Nov 21:13; **the allowlist needs the fix below**, found 1 Dec)
+## 2. Permissions (with Snow's OK; done 28 Nov 21:13; allowlist fixed 1 Dec, see below)
 
 The agent needs to read and write `~/agent-house/desks/product-feed/`, fetch pages, and run the validator (`node scripts/validate-feed.js …`) in `~/the-desk-live`. Nothing else. The global tool profile is `full` with exec `full`; this agent gets the `coding` profile (files, exec, web, sessions, memory; no messaging) and exec in `allowlist` mode with two binaries:
 
@@ -55,7 +55,7 @@ openclaw approvals allowlist add --agent product-feed "/opt/homebrew/bin/node"
 openclaw exec-policy show
 ```
 
-**What the first Claude run showed (1 Dec):** both patterns above never match. OpenClaw matches a path pattern against the binary's *real* path (`matchAllowlist` in its runtime compares `resolvedRealPath`), and Homebrew's `/opt/homebrew/bin/node` and `npm` are symlinks into `/opt/homebrew/Cellar/node/<version>/bin/`. A test turn tried `npm run validate-feed -- …`, `node scripts/validate-feed.js …` and `/opt/homebrew/bin/node scripts/validate-feed.js …`: all three came back `exec denied: allowlist miss`. Also, `npm run <script>` can't be allowlisted at all (OpenClaw won't bind a package script to one file), so the brief now tells the agent to call `node scripts/validate-feed.js <file>` directly. The fix, for Snow to run (the lead dev's attempt was blocked by the app's own guard on OpenClaw changes):
+**What the first Claude run showed (1 Dec):** both patterns above never match. OpenClaw matches a path pattern against the binary's *real* path (`matchAllowlist` in its runtime compares `resolvedRealPath`), and Homebrew's `/opt/homebrew/bin/node` and `npm` are symlinks into `/opt/homebrew/Cellar/node/<version>/bin/`. A test turn tried `npm run validate-feed -- …`, `node scripts/validate-feed.js …` and `/opt/homebrew/bin/node scripts/validate-feed.js …`: all three came back `exec denied: allowlist miss`. Also, `npm run <script>` can't be allowlisted at all (OpenClaw won't bind a package script to one file), so the brief now tells the agent to call `node scripts/validate-feed.js <file>` directly. The fix (Snow approved it on 1 Dec and the lead dev ran it; the allowlist is now this one pattern):
 
 ```bash
 openclaw approvals allowlist add --agent product-feed "/opt/homebrew/Cellar/node/*/bin/node"
@@ -64,7 +64,7 @@ openclaw approvals allowlist remove --agent product-feed "/opt/homebrew/bin/node
 openclaw approvals get
 ```
 
-The `*` keeps the pattern valid across Homebrew's node upgrades. Until the fix is in, the agent's own validator call fails, but nothing is lost: `run.js` validates `feed.json` itself after the agent finishes and only keeps a valid edition. Shell chains need every segment allowlisted, and `cd` is a shell builtin, so the brief tells the agent to run the validator *in* `~/the-desk-live` (the exec tool's `workdir`) rather than `cd … && node …`. The fallback if the pattern still misses is `exec: { mode: "full" }` for this agent only, written down here.
+The `*` keeps the pattern valid across Homebrew's node upgrades. Checked right after: a test turn got `valid` from `node scripts/validate-feed.js …` and from `/opt/homebrew/bin/node scripts/validate-feed.js …`, while `npm run validate-feed -- …` stays denied, as expected. Whatever the agent does, `run.js` validates `feed.json` itself after the agent finishes and only keeps a valid edition. Shell chains need every segment allowlisted, and `cd` is a shell builtin, so the brief tells the agent to run the validator *in* `~/the-desk-live` (the exec tool's `workdir`) rather than `cd … && node …`. The fallback if the pattern still misses is `exec: { mode: "full" }` for this agent only, written down here.
 
 File tools are not fenced to the workspace (`tools.fs.workspaceOnly` stays off) because the desk's data lives in `~/agent-house`. The brief says which files it may write.
 

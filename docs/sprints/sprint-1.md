@@ -19,7 +19,7 @@ Update this table the moment a story changes state (Not started, In progress, In
 | S2 The Desk runs from the repo | Developer, designer | Done | |
 | S3 Feed schema and validator | Developer, tester | Done | |
 | S4 Always on | Developer | Done | Reboot verified 27 Nov |
-| S5 The Product Feed agent | Snow and lead dev | In progress | 30 Nov: first real run on Snow's data with the Ollama backup (12 articles, valid, live on 4321 in 56 s). 1 Dec: first Claude run (through the subscription token, Snow's call): 3 articles, valid, live in 34 s; the 6:00 job is on, full path, first scheduled run 2 Dec. One fix for Snow: the agent's exec allowlist pattern (docs/notes/agent-setup.md, section 2). Then 3 mornings to go |
+| S5 The Product Feed agent | Snow and lead dev | In progress | 30 Nov: first real run on Snow's data with the Ollama backup (12 articles, valid, live on 4321 in 56 s). 1 Dec: first Claude run (through the subscription token, Snow's call): 3 articles, valid, live in 34 s; the 6:00 job is on, full path, first scheduled run 2 Dec. The agent's exec allowlist fixed the same day (node's real path). 3 mornings to go: 2, 3 and 4 Dec |
 | S6 Stretch: talk with Wila | Build team | Not started | |
 
 ---
