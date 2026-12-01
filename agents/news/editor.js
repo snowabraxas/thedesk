@@ -357,6 +357,13 @@ export const REGION_WORDS = Object.freeze({
       'databricks', 'cerebras', 'scale ai', 'anduril', 'waymo', 'spacex', 'starlink', 'meta platforms', 'facebook', 'instagram', 'whatsapp']),
     exact(['US', 'USA', 'FTC', 'FCC', 'SEC', 'DOJ', 'BIS', 'Meta', 'Apple', 'Amazon', 'AWS']),
   ],
+  // Elsewhere: the other countries the desk's sources cover, by name (the lowest in a tie).
+  other: [
+    words(['canada', 'canadian', 'ottawa', 'ontario', 'quebec', 'britain', 'british', 'england', 'scotland', 'united kingdom', 'india', 'indian',
+      'japan', 'japanese', 'tokyo', 'south korea', 'korea', 'korean', 'seoul', 'taiwan', 'taiwanese', 'israel', 'israeli', 'saudi', 'emirates', 'uae',
+      'qatar', 'australia', 'australian', 'brazil', 'brazilian', 'singapore', 'indonesia', 'vietnam', 'mexico', 'nigeria', 'kenya', 'africa', 'african']),
+    exact(['UK']),
+  ],
 });
 /**
  * Names known without looking: the one-word places, companies and labs in the region lists, plus a
@@ -388,13 +395,14 @@ function countMatches(text, patterns) {
 /**
  * A group's region, us | china | eu | global | other: the region words in its headlines (counted
  * three times) and excerpts, plus each item's source region_hint (counted twice); the highest wins,
- * ties go china, eu, us, other. Nothing found: global.
+ * ties go china, eu, us, other ("other" is another country by name: Canada, the UK, India, Japan...).
+ * Nothing found: global.
  * @param {object[]} items the group's items
  */
 export function regionOf(items) {
   const score = { china: 0, us: 0, eu: 0, other: 0 };
   for (const item of items) {
-    for (const region of ['china', 'us', 'eu']) {
+    for (const region of ['china', 'us', 'eu', 'other']) {
       score[region] += HEADLINE_WEIGHT * countMatches(item.title, REGION_WORDS[region]) + Math.min(5, countMatches(item.excerpt || '', REGION_WORDS[region]));
     }
     if (item.regionHint && item.regionHint !== 'global' && Object.hasOwn(score, item.regionHint)) score[item.regionHint] += HINT_WEIGHT;

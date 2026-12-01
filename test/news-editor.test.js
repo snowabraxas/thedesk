@@ -330,6 +330,9 @@ describe('region and kind', () => {
     assert.equal(regionOf([item({ title: 'Nvidia unveils Kyber Galaxy rack' })]), 'us');
     assert.equal(regionOf([item({ title: 'Researchers find chatbots flatter users' })]), 'global');
     assert.equal(regionOf([item({ title: 'Startup raises seed round', regionHint: 'other' })]), 'other', 'the source\'s hint');
+    assert.equal(regionOf([item({ title: 'Canada warns some public websites may go offline after AI cyber threats' })]), 'other', 'another country by name');
+    assert.equal(regionOf([item({ title: 'UK and Japan sign AI safety pact' })]), 'other');
+    assert.equal(regionOf([item({ title: 'Canada and the US agree on AI chip rules' })]), 'us', 'a tie between us and other goes to us');
     assert.equal(regionOf([item({ title: 'A robot maker posts results', excerpt: 'The Shenzhen company said Huawei is a customer.' })]), 'china', 'excerpts count');
     assert.equal(regionOf([item({ title: 'Tell us what you think about this' })]), 'global', 'the word "us" is not the US');
   });
