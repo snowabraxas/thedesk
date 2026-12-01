@@ -20,6 +20,7 @@
     "feed:run": "node agents/product-feed/run.js",
     "games:make": "node scripts/games-make.js",
     "games:bank": "node scripts/games-bank.js",
+    "games:run": "node agents/games/run.js",
     "screens": "node scripts/screens.js",
     "screens-home": "node scripts/screens-home.js",
     "service:install": "node scripts/service.js install",
