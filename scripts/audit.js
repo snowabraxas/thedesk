@@ -739,7 +739,9 @@ async function run() {
           for (const r of runs) {
             if (r.covered) { report.hover.push({ where, text: r.text, ratio: 0, covered: r.covered }); fail(`hover ${where}: "${r.text}" covered by ${r.covered}`); console.log(`hover    ${where.padEnd(30)} "${r.text}" covered by ${r.covered}`); continue; }
             let w = Infinity;
-            for (const b of r.boxes) { const g = worstOver(img, b, r.color, mask); w = Math.min(w, Number.isFinite(g) ? g : worstOver(img, b, r.color)); }
+            for (const b of r.boxes) w = Math.min(w, worstOver(img, b, r.color, mask));
+            // As in contrast(): letters that leave no mark when hovered fail as not visible (no whole-box fallback).
+            if (!Number.isFinite(w)) { if (r.boxes.some(b => b.w > 2 && b.h > 2)) { report.hover.push({ where, text: r.text, ratio: 0, unmeasured: true }); fail(`hover ${where}: "${r.text}" letters not visible when hovered`); console.log(`hover    ${where.padEnd(30)} "${r.text}" letters not visible`); } continue; }
             if (w < MIN_RATIO) { report.hover.push({ where, text: r.text, ratio: +w.toFixed(2) }); fail(`hover ${where}: ${w.toFixed(2)} "${r.text}"`); console.log(`hover    ${where.padEnd(30)} ${w.toFixed(2)} "${r.text}"`); }
           }
         }

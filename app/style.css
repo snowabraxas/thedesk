@@ -194,7 +194,7 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 }
 /* Its ::before covers the 2px white ring too, so every pixel of the badge opens the Feed. */
 .hs .badge::before{content:"";position:absolute;inset:-2px;border-radius:inherit}
-.hs .badge{position:absolute;right:-6px;top:-6px;min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:var(--rosy-brown);color:var(--dark-green);font:600 13px/24px var(--font-display);text-align:center;box-shadow:0 0 0 2px rgba(252,251,243,.85),0 2px 6px rgba(6,30,24,.3);animation:hop 1.6s ease-in-out infinite}
+.hs .badge{position:absolute;right:-6px;top:-6px;min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:var(--rosy-brown);color:var(--dark-green);font:600 13px/24px var(--font-display);text-align:center;box-shadow:0 0 0 2px rgba(252,251,243,.85),0 2px 6px rgba(6,30,24,.3);animation:hop 1.6s ease-in-out infinite;z-index:1} /* above the laptop's focus ring, under its tag */
 @keyframes breathe{0%,100%{opacity:.25}50%{opacity:.75}}
 @keyframes hop{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
 /* The TV (News). While today's top stories are unread its screen is on: a soft rosy light with faint
@@ -270,6 +270,8 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 @media (hover:none) and (min-width:721px),(min-width:721px) and (max-width:979px){
   .hs[data-id=workout] .tag{top:4px;bottom:auto;transform:translate(-50%,0)}
   .hs[data-id=feed] .tag{left:50%;right:auto;top:20px;bottom:auto;transform:translate(-50%,0)} /* under the count badge (24px, 6px above the box) */
+  /* Touch tablets from 980px get the laptop-width hover rule above; keep the tag centred where it sits. */
+  .hs[data-id=feed]:hover .tag,.hs[data-id=feed]:focus-visible .tag{transform:translate(-50%,0)}
   .hs.tv .tag{bottom:calc(100% - 8px)}
 }
 /* A phone-sized painting (the painting above the HUD and Wila's card, so nothing here can lie over them).
