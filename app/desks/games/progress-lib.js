@@ -24,9 +24,14 @@ export const lookOf = (v) => (isLook(v) ? v : 'a');
 export const PLATE = Object.freeze({ width: 1672, height: 941 });
 /** Where each rank's stop sits on the plate, rank 1 at the lower bridge up to the summit at the Tower (the proposal's coordinates, by rank number minus one). */
 export const RANK_XY = Object.freeze([[130, 768], [400, 748], [690, 715], [900, 640], [790, 505], [520, 455], [300, 385], [610, 355], [430, 258], [355, 168]]);
-/** Where each achievement badge is pinned on the plate once earned: the proposal's five, plus three along the path for the ones it left out. */
+/**
+ * Where each achievement badge is pinned on the plate once earned: the proposal's five, plus three
+ * along the path for the ones it left out. Every spot is clear of every rank's dot and of its tag in
+ * both tag sizes (the lib test keeps it so): clean-10 sits right of rank 8's tag, streak-7 right of
+ * rank 3's, on the bridge.
+ */
 export const PIN_XY = Object.freeze({
-  'first-solve': [225, 690], 'first-clean': [545, 690], 'streak-7': [790, 775], 'clean-10': [600, 415], tower: [470, 158], 'clean-50': [660, 600], 'streak-30': [980, 740], 'weekend-both': [1010, 470],
+  'first-solve': [225, 690], 'first-clean': [545, 690], 'streak-7': [840, 790], 'clean-10': [770, 400], tower: [470, 158], 'clean-50': [660, 600], 'streak-30': [980, 740], 'weekend-both': [1010, 470],
 });
 /** The eight achievement badges, in the catalogue's order (the rank-ups are the ladder's climbed stops). */
 export const ACHIEVEMENTS = ['first-solve', 'first-clean', 'tower', 'clean-10', 'clean-50', 'streak-7', 'streak-30', 'weekend-both'];

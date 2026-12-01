@@ -123,6 +123,21 @@ describe('progress-lib: the small helpers', () => {
     assert.equal(RANK_XY.length, RANKS.length);
   });
 
+  test('every badge pin has a spot of its own: clear of every rank’s dot and of its tag, whichever rank is current', () => {
+    // In plate units (1672 x 941). A dot is 58 px across at most and a pin 32, so centres closer than
+    // 50 touch; a tag hangs under its dot, 30 to 95 units down and up to 125 to either side when the
+    // rank is the current one (the two-line tag), narrower otherwise. A pin inside that box would hide
+    // under the tag (or, drawn above it, cover its words).
+    for (const [id, [px, py]] of Object.entries(PIN_XY)) {
+      RANK_XY.forEach(([rx, ry], i) => {
+        const dx = Math.abs(px - rx);
+        const dy = py - ry;
+        assert.ok(Math.hypot(dx, dy) >= 50, `${id} at ${px},${py} sits on rank ${i + 1}’s dot at ${rx},${ry}`);
+        assert.ok(!(dx < 125 && dy >= 30 && dy <= 95), `${id} at ${px},${py} sits under rank ${i + 1}’s tag at ${rx},${ry}`);
+      });
+    }
+  });
+
   test('ladderOf and achievementsOf: the server’s rows (whole ones, by number), else the fallback', () => {
     assert.deepEqual(ladderOf(serverLadder()), FALLBACK_LADDER.map((r) => ({ ...r })));
     assert.deepEqual(ladderOf([]), FALLBACK_LADDER.map((r) => ({ ...r })));

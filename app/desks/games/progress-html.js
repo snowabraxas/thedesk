@@ -86,8 +86,9 @@ export function ladderHtml(view) {
     .filter((b) => b.pinned)
     .map((b) => `<button type="button" class="gp-pin" data-badge="${esc(b.id)}" style="--x:${num(b.px)};--y:${num(b.py)}" aria-label="${esc(b.aria)}"><i>${ICON.badge(b.id)}</i><span class="gp-tip" aria-hidden="true"><b>${esc(b.name)}</b> · ${esc(b.dateText)}</span></button>`)
     .join('');
-  // The pins go under the stops, so a rank's tag is never covered by a badge pinned near it.
-  return `${ladderPathSvg(view.path)}${pins}${stops}${you}`;
+  // The pins come after the stops: above them on the map (each has a spot of its own, clear of every
+  // tag: PIN_XY) and after the ladder in the Tab order.
+  return `${ladderPathSvg(view.path)}${stops}${you}${pins}`;
 }
 
 /** The seven skill tiles: level, the bar to level 10, the best time; the strongest marked. */
