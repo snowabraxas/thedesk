@@ -7,10 +7,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, test } from 'node:test';
-import { REPO_ROOT, breakingPath, lastGoodPath, newsPath } from '../server/config.js';
+import { REPO_ROOT, SAMPLE_FEED_PATH, SAMPLE_NEWS_PATH, breakingPath, lastGoodPath, newsPath, statePath } from '../server/config.js';
 import { createNewsLoader, torontoDate } from '../server/news.js';
 import { checkBreakingFile, validateNews } from '../server/news-schema.js';
-import { editionState } from '../app/news-lib.js';
+import { buildNewsView, editionState, seenRealEdition } from '../app/news-lib.js';
 
 const SCRIPT = path.join(REPO_ROOT, 'scripts', 'screens-home.js');
 const tmpDirs = [];
@@ -123,6 +123,44 @@ describe('scripts/screens-home.js', () => {
     assert.equal(ok.status, 0, 'a day ahead is fine');
     assert.match(ok.stdout, new RegExp(`the banner shows only on ${tomorrow} in Toronto, not today \\(${today}\\)`));
     assert.match(run(freshDir(), `--day=${today}`).stdout, new RegExp(`the banner shows only on ${today} in Toronto, today\\)`));
+  });
+
+  // N6's lived-in Desk, merged with N7's states: --used goes with any --state.
+  test('--used: every article read, two folders, a note, XP and badges, and the sample\'s first News story read', () => {
+    const home = freshDir();
+    const r = run(home, '--used', `--day=${DAY}`);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /lived in: every article read, two folders, saved articles, a note, XP and badges; News story 1 read/);
+    const feed = JSON.parse(fs.readFileSync(SAMPLE_FEED_PATH, 'utf8'));
+    const product = JSON.parse(fs.readFileSync(statePath(home, 'product-feed'), 'utf8'));
+    assert.deepEqual(Object.keys(product.read).sort(), feed.articles.map((a) => a.id).sort());
+    assert.equal(product.folders.length, 2);
+    assert.equal(product.notes.length, 1);
+    assert.equal(product.xp, feed.articles.length * 10 + 20);
+    assert.deepEqual(product.days, [DAY]);
+    const sample = JSON.parse(fs.readFileSync(SAMPLE_NEWS_PATH, 'utf8'));
+    const N = JSON.parse(fs.readFileSync(statePath(home, 'news'), 'utf8'));
+    assert.deepEqual(Object.keys(N.read), [`${sample.edition}/sample-${sample.stories[0].id}`]);
+    assert.equal(seenRealEdition(N), false, 'a sample read: the sample still says "first edition"');
+    assert.equal(fs.existsSync(newsPath(home)), false, 'the sample edition, as without --used');
+    assert.equal(fs.existsSync(breakingPath(home)), true);
+  });
+
+  test('--used with a --state reads the seeded edition\'s first story (its first shelf story with no top stories)', async () => {
+    for (const [state, want] of [['fresh', 'top'], ['late', 'top'], ['thin-0', 'more']]) {
+      const home = freshDir();
+      const r = run(home, `--state=${state}`, '--used', `--day=${DAY}`);
+      assert.equal(r.status, 0, `${state}: ${r.stderr}`);
+      const { news } = await served(home);
+      const N = JSON.parse(fs.readFileSync(statePath(home, 'news'), 'utf8'));
+      const first = want === 'top' ? news.stories[0] : news.more[0];
+      assert.deepEqual(Object.keys(N.read), [`${news.edition}/${first.id}`], state);
+      const view = buildNewsView(news, N);
+      assert.equal(view.readCount, want === 'top' ? 1 : 0, `${state}: the page counts it (top stories only)`);
+      assert.equal(seenRealEdition(N), true, state);
+      assert.match(r.stdout, want === 'top' ? /News story 1 read/ : /News shelf story 1 read/, state);
+      assert.equal(fs.existsSync(statePath(home, 'product-feed')), true, state);
+    }
   });
 
   test('refuses a bad state, a bad day, an unknown option, and a folder it did not make', () => {

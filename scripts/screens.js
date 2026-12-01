@@ -279,6 +279,24 @@ async function failNews(page) {
   });
 }
 
+// The test Desk's breaking story is dated the day it was made (the server only sends today's). With the clock
+// frozen on another day (the default --now), the page would hide it: it shows a breaking story only on its own
+// Toronto day (N7). So it is moved to --now's day, same time of day, and the banner and the TV's mark show as
+// the test Desk means them to. (On --now's own day, as screens-home prints for N7's states, nothing changes.)
+const torontoDay = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+async function breakingOnFrozenDay(context) {
+  if (!frozenNow) return;
+  await context.route(url => url.origin === base.origin && url.pathname === '/api/breaking', async route => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const res = await route.fetch();
+    let body;
+    try { body = await res.json(); } catch { return route.fulfill({ response: res }); }
+    const at = body?.breaking?.at;
+    if (typeof at === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(at)) body.breaking.at = `${torontoDay(frozenNow)}${at.slice(10)}`;
+    return route.fulfill({ response: res, json: body });
+  });
+}
+
 // A desk page in one light: open the room (where the Preview chip lives), pick the light, then
 // follow the hash to the desk, as the room's own links do. Returns the page and its watcher.
 async function openDeskPage(context, { hash, ready, fonts, phase, step }) {
@@ -551,6 +569,7 @@ async function run() {
       // The stores' flush on exit (a keepalive PUT) leaves through the browser, past the save mocks: answered
       // in the page instead, so the shots never change the Desk they look at.
       await context.addInitScript(NO_EXIT_WRITES);
+      await breakingOnFrozenDay(context);
       context.setDefaultTimeout(STEP_TIMEOUT);
       if (frozenNow) await context.clock.setFixedTime(frozenNow);
       console.log(`${vp.width}x${vp.height}`);
@@ -628,7 +647,7 @@ async function run() {
       if (hasNews && only.has('tv')) {
         const closeups = vp === VIEWPORTS[0];
         const tvContext = closeups ? await browser.newContext({ ...contextOptions(vp), deviceScaleFactor: 2 }) : context;
-        if (closeups) await tvContext.addInitScript(NO_EXIT_WRITES);
+        if (closeups) { await tvContext.addInitScript(NO_EXIT_WRITES); await breakingOnFrozenDay(tvContext); }
         tvContext.setDefaultTimeout(STEP_TIMEOUT);
         if (frozenNow) await tvContext.clock.setFixedTime(frozenNow);
         for (const phase of PHASES) written.push(...await shootTv(tvContext, vp, phase, closeups));
