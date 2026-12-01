@@ -1249,3 +1249,111 @@ describe('the chessboard in the room (G-7)', () => {
     assert.doesNotMatch(pj, /signals: \(\) => \{\s*try/, 'the room reads it through readSignals');
   });
 });
+
+describe("G-7 look: the chessboard's states", () => {
+  const css = () => read('style.css');
+  // Where the mark sits with a mouse (a laptop): the room's rules outside every small-painting block.
+  const laptop = () => stripCssComments(css()).replace(mediaBlock(css(), '(hover:none)'), '').replace(mediaBlock(css(), '(hover:none),(max-width:979px)'), '').replace(mediaAll(css(), '(max-width:720px)'), '');
+  const BOARD = { w: 14.5, h: 9 }; // the chessboard's box, % of the painting (OBJECTS in app.js)
+  const boxAt = (w) => ({ w: (w * BOARD.w) / 100, h: (((w * 941) / 1672) * BOARD.h) / 100 });
+
+  test("while a game waits the board's light is its one motion, a slow breath, and it stays lit without motion; the mark is still", () => {
+    const c = css();
+    const clean = stripCssComments(c);
+    const animated = [...selectorsWith(c, /animation\s*:/)].filter((s) => s.includes('.board'));
+    assert.deepEqual(animated, ['.hs.board.game-waiting .glow'], 'only the waiting light moves');
+    const lit = rulesFor(c, '.hs.board.game-waiting .glow').join(';');
+    const [, name, seconds] = lit.match(/animation\s*:\s*(\w+)\s+([\d.]+)s/) || [];
+    assert.equal(name, 'boardlit');
+    assert.ok(Number(seconds) >= 4, `a slow breath, not a blink (${seconds}s)`);
+    const frames = clean.match(/@keyframes boardlit\{(.*?)\}\}/)[1];
+    assert.doesNotMatch(frames, /transform|scale|translate/, 'the breath only dims and brightens');
+    const ops = [...frames.matchAll(/opacity:([\d.]+)/g)].map((m) => Number(m[1]));
+    assert.ok(ops.length >= 2 && Math.min(...ops) >= 0.4, `never dims below 0.4 (${ops})`);
+    // With reduced motion (no animation) the rule's own opacity shows: lit, inside the breath's range.
+    const rest = Number((lit.match(/(^|;)opacity:([\d.]+)(;|$)/) || [])[2]);
+    assert.ok(rest >= Math.min(...ops) && rest <= Math.max(...ops), `lit at rest (${rest})`);
+    // The light fades in under a second; quiet until the room says so.
+    const glow = rulesFor(c, '.hs.board .glow').join(';');
+    const [, fade] = glow.match(/transition:opacity ([\d.]+)s/) || [];
+    assert.ok(Number(fade) > 0 && Number(fade) < 1, `fades in over ${fade}s`);
+    assert.match(rulesFor(c, '.hs .glow').join(';'), /(^|;)opacity:0(;|$)/);
+    assert.match(rulesFor(c, '.hs .glow').join(';'), /pointer-events:none/);
+    // The light sits on the squares, the lower half of the box, not above the pieces.
+    const [, top, , bottom] = glow.match(/inset:(-?[\d.]+)% (-?[\d.]+)% (-?[\d.]+)% (-?[\d.]+)%/);
+    assert.ok(Number(top) >= 0 && Number(bottom) <= 0, `centred below the box's middle (inset ${top}% .. ${bottom}%)`);
+    // The mark is still: it fades and scales in once, under a second, and never moves on its own.
+    for (const s of ['.hs.board .gmark', '.hs.board.game-done .gmark']) assert.equal(rulesFor(c, s).some((b) => /animation/.test(b)), false, `${s} has no animation`);
+    const mark = rulesFor(c, '.hs.board .gmark').join(';');
+    for (const [, t] of mark.match(/transition:([^;]+)/)[1].matchAll(/([\d.]+)s/g)) assert.ok(Number(t) < 1, `entrance ${t}s`);
+    assert.match(mark, /(^|;)opacity:0(;|$)/);
+    assert.match(rulesFor(c, '.hs.board.game-done .gmark').join(';'), /(^|;)opacity:1(;|$)/);
+    // And reduced motion turns every animation and transition off, house-wide (the state shows at rest).
+    assert.match(clean, /@media \(prefers-reduced-motion:reduce\)\{\*,\*::before,\*::after\{animation:none!important;transition:none!important/);
+  });
+
+  test("the mark and the board's tag keep 6px apart on a laptop, a tablet or sideways phone, and a phone; its ring clears the mat", () => {
+    const c = css();
+    // Laptop: the tag shows 4px above the board (hover or focus); the mark starts 2px below the board's top.
+    assert.match(rulesFor(laptop(), '.hs:hover .tag').join(';'), /transform:translate\(-50%,-4px\)/);
+    const mark = rulesFor(laptop(), '.hs.board .gmark').join(';');
+    assert.match(mark, /translate:-50% 0/, 'centred sideways only, so `top` is its top edge');
+    assert.ok(pxOf(mark, 'top') + 4 >= 6, `laptop gap ${pxOf(mark, 'top') + 4}px`);
+    assert.match(mark, /width:clamp\(16px,1\.7vw,24px\)/, "the TV's size");
+    // A tablet or a phone held sideways (721 to 979px, touch): the tag still shows above the board; the mark is 14px.
+    const touch = mediaBlock(c, '(hover:none),(max-width:979px)');
+    const touchMark = rulesFor(touch, '.hs.board .gmark').join(';');
+    assert.ok(pxOf(touchMark, 'top') + 4 >= 6, `tablet gap ${pxOf(touchMark, 'top') + 4}px`);
+    assert.equal(pxOf(touchMark, 'width'), 14, "the TV's phone size");
+    // A phone (to 720px): the tag hangs 4px under the board, so the mark rides the board's top edge and
+    // keeps 6px from the tag even at 320, where the board is 16px tall.
+    const phone = mediaBlock(c, '(max-width:720px)');
+    const phoneTag = rulesFor(phone, '.hs[data-id=games] .tag').join(';');
+    assert.match(phoneTag, /bottom:auto;top:100%;transform:translate\(-50%,4px\)/);
+    const phoneMark = rulesFor(phone, '.hs.board .gmark').join(';');
+    const phoneTop = pxOf(phoneMark, 'top');
+    for (const w of [320, 360, 390, 430]) {
+      const gap = boxAt(w).h + 4 - (phoneTop + 14);
+      assert.ok(gap >= 6, `phone gap ${gap.toFixed(1)}px at ${w}`);
+    }
+    // And at the board's left end: Workout's tag sits in the top of its mat, which starts 0.5% of the painting
+    // past the board's right edge, and at 320 and 360 it reaches down to the board's top, so a mark on the
+    // right corner touched it. On the left there is only the TV's tag, 12px up at 320. The mark and its 2px
+    // ring stay inside the board's own box (so a tap on it never lands on another object's art).
+    const [, phoneLeft] = phoneMark.match(/left:([\d.]+)%/) || [];
+    assert.ok(Number(phoneLeft) <= 40, `on the board's left end (${phoneLeft}%)`);
+    for (const w of [320, 360, 390, 430]) {
+      const box = boxAt(w).w, centre = (box * Number(phoneLeft)) / 100;
+      assert.ok(centre - 7 - 2 >= 0 && centre + 7 + 2 <= box, `inside the box at ${w}`);
+    }
+    // A tablet or sideways phone (721 to 979): the laptop's 82%, the 14px mark and ring inside the box.
+    const [, left] = mark.match(/left:([\d.]+)%/) || [];
+    for (const w of [721, 768, 844, 979]) {
+      const box = boxAt(w).w, centre = (box * Number(left)) / 100;
+      assert.ok(centre + 7 + 2 <= box, `inside the box at ${w}`);
+    }
+    for (const w of [1024, 1280, 1440]) {
+      const box = boxAt(w).w, size = Math.min(24, Math.max(16, 0.017 * w)), centre = (box * Number(left)) / 100;
+      assert.ok(centre + size / 2 + 2 <= box, `inside the box at ${w}`);
+    }
+  });
+
+  test('the mark lets taps through until it shows; then every pixel of it opens Games. No blend mode.', () => {
+    const c = css();
+    assert.match(rulesFor(c, '.hs.board .gmark').join(';'), /pointer-events:none/);
+    assert.match(rulesFor(c, '.hs.board.game-done .gmark').join(';'), /pointer-events:auto/);
+    assert.equal([...selectorsWith(c, /mix-blend-mode/)].filter((s) => s.includes('.board')).length, 0);
+  });
+
+  test("the board signals in the Games desk's own sky, the light and the mark alike; no amber or yellow", () => {
+    const c = css();
+    const board = rulesFor(c, '.hs.board').join(';');
+    assert.match(board, /--games-sky:#9FD0DA;--games-glow:159,208,218/);
+    // One name, one colour: the Games page uses the same tokens (desks/games/page.css).
+    assert.match(read('desks/games/page.css'), /--games-sky:#9FD0DA;--games-glow:159,208,218/);
+    assert.match(rulesFor(c, '.hs.board .gmark').join(';'), /background:var\(--games-sky\);color:var\(--dark-green\)/);
+    assert.match(rulesFor(c, '.hs.board .glow').join(';'), /rgba\(var\(--games-glow\)/);
+    const block = stripCssComments(c).match(/\.hs\.board\{[\s\S]*?\.hs\.board \.gmark svg\.ic\{[^}]*\}/)[0];
+    for (const { text, rgb } of [...hexes(block), ...rgbs(block)]) assert.ok(!isAmberOrYellow(rgb), `${text} is amber or yellow`);
+  });
+});
