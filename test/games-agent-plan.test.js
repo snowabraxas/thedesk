@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, test } from 'node:test';
 import { FORMATS, makeDay } from '../server/games-engine.js';
-import { BANK_MIN, KIND_FORMAT, START_DIFFICULTY, briefLine, describeDay, formatOrder, fridayAfter, pickFormat, planFor, readNext, stableJson, wilaOnlyChange, withoutWila } from '../agents/games/plan.js';
+import { BANK_MIN, KIND_FORMAT, START_DIFFICULTY, briefLine, describeDay, formatOrder, fridayAfter, pickFormat, planFor, previousDay, readNext, stableJson, wilaOnlyChange, withoutWila, yesterdayKind } from '../agents/games/plan.js';
 
 const WEEK = { '2026-12-07': 'mon', '2026-12-08': 'tue', '2026-12-09': 'wed', '2026-12-10': 'thu', '2026-12-11': 'fri', '2026-12-12': 'sat', '2026-12-13': 'sun' };
 
@@ -30,6 +30,14 @@ describe('planFor', () => {
       }
     }
     assert.throws(() => planFor('2026-02-30'), /planFor needs a calendar date/);
+  });
+
+  test('previousDay: the day before, across a month, a year and a leap day', () => {
+    assert.equal(previousDay('2026-12-07'), '2026-12-06');
+    assert.equal(previousDay('2026-12-01'), '2026-11-30');
+    assert.equal(previousDay('2027-01-01'), '2026-12-31');
+    assert.equal(previousDay('2028-03-01'), '2028-02-29');
+    assert.throws(() => previousDay('2026-02-30'), /previousDay needs a calendar date/);
   });
 
   test('fridayAfter: the next Friday strictly after the date, across a month and a year end', () => {
@@ -104,6 +112,25 @@ describe('readNext', () => {
     assert.equal((await readNext(dir)).difficulty, 5);
     fs.writeFileSync(file, 'null');
     assert.equal((await readNext(dir)).difficulty, 5);
+  });
+});
+
+describe('yesterdayKind', () => {
+  test('the kind of a valid days/<yesterday>.json; null when it is missing or invalid', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'the-desk-games-plan-'));
+    tmpDirs.push(dir);
+    assert.equal(await yesterdayKind(dir, '2026-12-10'), null, 'no days/ folder');
+    fs.mkdirSync(path.join(dir, 'days'));
+    const file = path.join(dir, 'days', '2026-12-09.json');
+    fs.writeFileSync(file, JSON.stringify(makeDay({ format: 'nonogram', difficulty: 5, date: '2026-12-09' })));
+    assert.deepEqual(await yesterdayKind(dir, '2026-12-10'), { kind: 'spatial', file });
+    assert.equal(await yesterdayKind(dir, '2026-12-11'), null, 'the day after reads another file');
+    fs.writeFileSync(file, '{"desk": "games",');
+    assert.equal(await yesterdayKind(dir, '2026-12-10'), null, 'a broken file avoids nothing');
+    const bad = makeDay({ format: 'nonogram', difficulty: 5, date: '2026-12-09' });
+    bad.puzzles[0].solution.cells = bad.puzzles[0].solution.cells.map((row) => row.replace('#', '.'));
+    fs.writeFileSync(file, JSON.stringify(bad));
+    assert.equal(await yesterdayKind(dir, '2026-12-10'), null, 'a file that fails the contract avoids nothing');
   });
 });
 

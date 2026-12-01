@@ -3,6 +3,7 @@
 // engine for, the line Wila says, and the check that Claude changed nothing but `wila`.
 import path from 'node:path';
 import { FORMATS, KINDS, hash32, weekdayOf } from '../../server/games-engine.js';
+import { checkDayFile } from '../../server/games-schema.js';
 import { plain, readJsonFile } from '../../server/schema-common.js';
 
 /** The format each kind maps to, for avoiding yesterday's kind (a number sequence is an IQ day too). */
@@ -29,6 +30,27 @@ export function planFor(date) {
   const slots = [{ slot: 'today', long: weekday === 'fri', file: 'today.json', copy: path.join('days', `${date}.json`) }];
   if (isWeekend(weekday)) slots.push({ slot: 'long', long: true, file: 'today-long.json', copy: path.join('days', `${date}-long.json`) });
   return { date, weekday, slots };
+}
+
+/** The calendar day before `date`. */
+export function previousDay(date) {
+  if (!weekdayOf(date)) throw new TypeError(`previousDay needs a calendar date (got ${plain(String(date))})`);
+  const [y, m, d] = date.split('-').map(Number);
+  const at = new Date(Date.UTC(2000, 0, 1));
+  at.setUTCFullYear(y, m - 1, d - 1);
+  return at.toISOString().slice(0, 10);
+}
+
+/**
+ * Yesterday's kind from the desk's own files, for when progress.json has no round on record
+ * (no progress yet, or Snow hasn't played): days/<yesterday>.json when it is a valid day file.
+ * Null when it is missing or invalid (then nothing is avoided). Never throws.
+ * @returns {Promise<{ kind: string, file: string } | null>}
+ */
+export async function yesterdayKind(gamesDir, date) {
+  const file = path.join(gamesDir, 'days', `${previousDay(date)}.json`);
+  const r = await checkDayFile(file);
+  return r.ok ? { kind: r.day.kind, file } : null;
 }
 
 /** The first Friday strictly after `date` (Thursday night prepares the next morning's game). */

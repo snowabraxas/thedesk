@@ -324,7 +324,8 @@ describe('run', () => {
     assert.match(task, /^Today is 2026-12-07 \(Toronto\)\. The puzzles are made and checked; you write Wila's lines\./);
     assert.ok(task.includes(`- ${h.today} (the small game: ${day.kind} d5 ${day.puzzles[0].format}, ${Math.round(day.time_limit_s / 60)} min)`), task);
     assert.ok(task.includes(`${h.dir}/progress.json`));
-    assert.ok(task.includes(`In ${REPO_ROOT}, run: npm run validate-games -- <file>`));
+    assert.ok(task.includes(`In ${REPO_ROOT}, run: node scripts/validate-games.js <file> for each file above (call node directly: npm run is not allowed for you).`));
+    assert.ok(!task.includes('npm run validate-games'), 'npm run cannot be allowlisted in OpenClaw');
     assert.ok(!task.includes('today-long.json'), 'a weekday names one file');
   });
 
@@ -411,7 +412,7 @@ describe('run', () => {
     assert.equal((await checkDayFile(h4.today)).ok, true);
   });
 
-  test('a non-zero exit after a good rewrite still counts, with a warning', async () => {
+  test('a non-zero exit or a timeout after a good rewrite still counts, with a warning: a valid rewrite is a valid rewrite', async () => {
     const h = setup();
     h.onClaude = (hh) => {
       good(hh);
@@ -421,6 +422,48 @@ describe('run', () => {
     assert.equal(readJson(h.today).wila.nudge, 'Claude says: a game is up, about 8 minutes.');
     assert.match(h.readLog('games.log'), /games: warning: claude exit 137, but today\.json is a valid rewrite of wila, which stands\n/);
     assert.match(h.stdout(), /; Claude's lines\)\n$/);
+    assert.equal(fs.readFileSync(h.brief, 'utf8'), 'Claude says: a game is up, about 8 minutes.\n');
+
+    const h2 = setup();
+    h2.onClaude = (hh) => {
+      good(hh);
+      return { status: null, stdout: '', stderr: '', error: Object.assign(new Error('spawnSync ETIMEDOUT'), { code: 'ETIMEDOUT' }), signal: 'SIGTERM' };
+    };
+    assert.equal(await h2.run(), 0);
+    assert.equal(readJson(h2.today).wila.nudge, 'Claude says: a game is up, about 8 minutes.');
+    assert.equal(fs.readFileSync(h2.copy(TODAY), 'utf8'), fs.readFileSync(h2.today, 'utf8'));
+    assert.match(h2.readLog('games.log'), /games: warning: claude timed out after 660 s, but today\.json is a valid rewrite of wila, which stands\n/);
+    assert.match(h2.stdout(), /; Claude's lines\)\n$/);
+  });
+
+  test('with no round on record, yesterday\'s kind comes from days/<yesterday>.json and is avoided; a missing or broken file avoids nothing', async () => {
+    const WED = new Date('2026-12-09T05:00:00-05:00');
+    const THU = new Date('2026-12-10T05:00:00-05:00');
+    const h = setup();
+    assert.equal(await h.run(['--code-only'], { now: () => WED }), 0, h.stderr());
+    const wednesday = readJson(h.today);
+    assert.match(h.readLog('games.log'), /games: no round on record and no valid days\/2026-12-08\.json: no kind to avoid\n/);
+    assert.equal(wednesday.puzzles[0].format, pickFormat({ date: '2026-12-09', slot: 'today' }));
+
+    assert.equal(await h.run(['--code-only'], { now: () => THU }), 0, h.stderr());
+    const thursday = readJson(h.today);
+    assert.notEqual(thursday.kind, wednesday.kind, 'no repeat of yesterday\'s kind');
+    assert.equal(thursday.puzzles[0].format, pickFormat({ date: '2026-12-10', slot: 'today', avoidKind: wednesday.kind }));
+    assert.match(h.readLog('games.log'), new RegExp(`games: no round on record to avoid: yesterday's game in days/2026-12-09\\.json was ${wednesday.kind}, so that kind is avoided\\n`));
+
+    // progress.json with a round on record wins over the file.
+    h.writeProgress({ difficulty: 5, long_difficulty: 6, avoid_kind: FORMAT_KIND[pickFormat({ date: '2026-12-10', slot: 'today', avoidKind: wednesday.kind })] });
+    fs.rmSync(h.today);
+    assert.equal(await h.run(['--code-only'], { now: () => THU }), 0, h.stderr());
+    assert.doesNotMatch(h.readLog('games.log').split('started (code only)').at(-1), /no round on record/);
+
+    // A broken yesterday file: nothing avoided.
+    fs.rmSync(path.join(h.dir, 'progress.json'));
+    fs.rmSync(h.today);
+    fs.writeFileSync(h.copy('2026-12-09'), '{"desk": "games",');
+    assert.equal(await h.run(['--code-only'], { now: () => THU }), 0, h.stderr());
+    assert.match(h.readLog('games.log').split('started (code only)').at(-1), /no round on record and no valid days\/2026-12-09\.json: no kind to avoid\n/);
+    assert.equal(readJson(h.today).puzzles[0].format, pickFormat({ date: '2026-12-10', slot: 'today' }));
   });
 
   test('the lock: a live recent run means exit 3 and nothing made; a stale, dead or unreadable one is removed', async () => {
@@ -467,7 +510,7 @@ describe('run', () => {
     assert.equal(fs.existsSync(path.join(h2.work, 'run.lock')), false);
   });
 
-  test('--dry-run: prints the plan, the openclaw command and what would be written; writes nothing, takes no lock, leaves the workspace brief', async () => {
+  test('--dry-run: prints the plan, the openclaw command and what would be written; makes nothing, takes no lock, leaves the workspace brief, still logs', async () => {
     const h = setup({ bank: false });
     fs.writeFileSync(path.join(h.ws, 'AGENTS.md'), 'an older brief');
     assert.equal(await h.run(['--dry-run']), 0, h.stderr());
@@ -479,6 +522,7 @@ describe('run', () => {
     assert.equal(fs.existsSync(path.join(h.work, 'run.lock')), false);
     assert.equal(fs.existsSync(path.join(h.work, 'task-main.md')), false);
     assert.equal(fs.readFileSync(path.join(h.ws, 'AGENTS.md'), 'utf8'), 'an older brief');
+    assert.deepEqual(fs.readdirSync(h.work), [], 'the work/ folder exists (for the logs\' sake) but holds nothing');
     const detail = h.readLog('games.log');
     assert.match(detail, /games: started \(dry run\)\n/);
     assert.match(detail, /games: making mon 2026-12-07: one small game \(today\.json\)/);
@@ -488,7 +532,7 @@ describe('run', () => {
     assert.match(detail, /games: would write \S+task-main\.md for 2026-12-07 naming today\.json\n/);
     assert.match(detail, /games: would run claude: \/fake\/openclaw agent --agent games --model anthropic\/test-main --message-file \S+task-main\.md --session-key agent:games:day-2026-12-07 --timeout 600 --json\n/);
     assert.match(detail, /games: would write brief\.txt: Today's game is ready: \w+, about \d+ minutes\.\n/);
-    assert.equal(h.stdout(), 'games: dry run finished in 0m 0s (nothing was written)\n');
+    assert.equal(h.stdout(), 'games: dry run finished in 0m 0s (nothing was made or run)\n');
     assert.match(h.readLog('agent-runs.log'), /started \(dry run\)\n.*dry run finished/);
 
     // A dry run of the Friday prep and of a weekend day, with no workspace, still shows everything.
@@ -496,7 +540,7 @@ describe('run', () => {
     assert.equal(await h2.run(['--dry-run', '--prepare-friday']), 0, h2.stderr());
     assert.equal(fs.existsSync(path.join(h2.work, FRIDAY_FILE)), false);
     assert.match(h2.readLog('games.log'), /games: started \(dry run, Friday prep\)\n.*games: preparing fri 2026-12-11: [\s\S]*games: work\/friday-long\.json: would write long \w+ d5 [\w-]+ \(3 puzzles\), 25 min, seed \d+\n/);
-    assert.equal(h2.stdout(), 'games: dry run finished in 0m 0s (nothing was written)\n');
+    assert.equal(h2.stdout(), 'games: dry run finished in 0m 0s (nothing was made or run)\n');
     assert.equal(await h2.run(['--dry-run'], { now: () => SAT }), 0, h2.stderr());
     const d2 = h2.readLog('games.log');
     assert.match(d2, /games: no OpenClaw workspace at \S+: run openclaw agents add first \(see docs\/notes\/games-agent-setup\.md\); the engine's lines will stand\n/);
@@ -563,7 +607,7 @@ describe('run', () => {
     assert.match(filled, /^Today is 2026-12-12 \(Toronto\)\./);
     assert.ok(filled.includes('- /d/today.json (a)\n- /d/today-long.json (b)\n'));
     assert.ok(filled.includes('/d/progress.json'));
-    assert.ok(filled.includes('In /live, run: npm run validate-games -- <file>'));
+    assert.ok(filled.includes('In /live, run: node scripts/validate-games.js <file>'));
   });
 
   test('settings come from the environment with the documented defaults', () => {

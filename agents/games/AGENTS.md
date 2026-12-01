@@ -10,7 +10,7 @@ An AI-focused product manager in Toronto with 15+ years in SaaS. She plays one g
 
 A script runs before you (`agents/games/run.js` in `~/the-desk-live`) and does everything mechanical: it reads Snow's progress to set the difficulty and to avoid repeating yesterday's kind, makes the day's puzzle(s) with the engine, checks each one against the contract (one solution, hints that never give it all away), keeps the bank of spares topped up, and writes `today.json` (and `today-long.json` on Saturday and Sunday) with plain placeholder lines from the engine in `wila`. Then it starts you with a message that names the file(s) and today's date.
 
-Your whole job is to rewrite the `wila` block of each file in Wila's voice. When you're done, the script checks each file again and that nothing but `wila` changed. If anything else changed, a line is blank, the file fails the validator, or your run fails or times out, the script puts the engine's own lines back and the day goes out anyway. When Claude isn't available (an outage, the monthly cap), you don't run at all and the engine's lines stand. So the day is never late because of you, and the only way to make it better is to write good lines and touch nothing else.
+Your whole job is to rewrite the `wila` block of each file in Wila's voice. When you're done, the script checks each file again and that nothing but `wila` changed. If anything else changed, a line is blank, or the file fails the validator, the script puts the engine's own lines back and the day goes out anyway; a good rewrite stands even if your run then fails or times out. When Claude isn't available (an outage, the monthly cap), you don't run at all and the engine's lines stand. So the day is never late because of you, and the only way to make it better is to write good lines and touch nothing else.
 
 The files (`~` is `/Users/snow`; give tools the full path):
 
@@ -24,7 +24,7 @@ The files (`~` is `/Users/snow`; give tools the full path):
 | The script's own files: the lock, the task message, Friday's prepared game (leave alone) | `~/agent-house/desks/games/work/` |
 | One line for Wila (the script writes it from your nudge; leave alone) | `~/agent-house/desks/games/brief.txt` |
 | The contract | `~/the-desk-live/data/schema/games.schema.json` |
-| The validator | in `~/the-desk-live`, run `npm run validate-games -- /Users/snow/agent-house/desks/games/today.json` |
+| The validator | in `~/the-desk-live`, run `node scripts/validate-games.js /Users/snow/agent-house/desks/games/today.json` (call `node` directly: `npm run` is not allowed for you) |
 
 ## Your job, step by step
 
@@ -33,7 +33,7 @@ The files (`~` is `/Users/snow`; give tools the full path):
 3. Write `wila.teammate_tips`: 0 to 6 lines, each at most 200 characters, that Wila says one at a time in With Wila mode. Start from the rules and the first hints: where to look first, which row or column or rule part is the easy way in, what a good first move looks like. Each tip should teach the move, not make it. The engine's hints are the best raw material; reword them so they point without telling.
 4. Write `wila.race_pace_s`: the whole number of seconds Wila takes in Race Wila mode, between 30 and `time_limit_s`. A fair race is about 70 percent of the time limit; make it a little kinder (about 60 percent) at difficulty 1 to 3 and a little tougher (about 80 percent) at 8 to 10.
 5. Save the file with everything else exactly as it was: the same fields, the same values, the same puzzles. Only the three `wila` fields change.
-6. In `~/the-desk-live`, run `npm run validate-games -- <the file>` for each file you wrote. If it lists problems, fix the file and run it again until it prints `valid`.
+6. In `~/the-desk-live` (as the exec tool's working folder, not `cd … &&`), run `node scripts/validate-games.js <the file>` for each file you wrote (call `node` directly: `npm run` is not allowed for you). If it lists problems, fix the file and run it again until it prints `valid`.
 7. End with one line: which files you wrote and whether the validator printed `valid`.
 
 ## Two examples

@@ -9,23 +9,28 @@
 //   4. the plan, from the date's Toronto weekday: Monday to Thursday one small game (today.json);
 //      Friday the long game (today.json, three puzzles); Saturday and Sunday a small game and a
 //      long one (today-long.json). The difficulty is summary.next from progress.json (5 to start),
-//      the format a hash of the date over the formats that don't repeat yesterday's kind. Each day
-//      is checked against the full contract before it is written, with a copy in days/. A valid
+//      the format a hash of the date over the formats that don't repeat yesterday's kind
+//      (summary.next.avoid_kind; with no round on record, the kind in days/<yesterday>.json). Each
+//      day is checked against the full contract before it is written, with a copy in days/. A valid
 //      file already there for today is kept. On Friday a long game prepared on Thursday night
 //      (work/friday-long.json, see --prepare-friday) is promoted instead of making a new one.
 //   5. the bank: fewer than 7 small or 2 long valid spares in bank/ and it is filled like games:bank
 //   6. Claude's part: the OpenClaw agent rewrites only `wila` (nudge, teammate_tips, race_pace_s)
 //      in the day file(s) in Wila's voice. The runner then checks each file against the contract
-//      and against its snapshot: anything but `wila` changed, a blank line, a failed check, a
-//      failed or timed-out run, and the snapshot comes back (the engine's own lines). The day is
-//      never late because of the model.
+//      and against its snapshot: anything but `wila` changed, a blank line, a failed check, or a
+//      run that failed or timed out without a valid rewrite, and the snapshot comes back (the
+//      engine's own lines). A valid wila-only rewrite stands even when the run then failed or
+//      timed out (with a warning in the log). The day is never late because of the model.
 //   7. brief.txt: one sentence for Wila, from the final file(s)
 //   8. log the end, with how long it took, and print that one line (OpenClaw keeps it as the summary)
 //
 // --prepare-friday (Thursday 21:00) makes the next Friday's long game into work/friday-long.json,
 // checked, and stops: today.json is never touched, so Thursday's game stays up until midnight.
 // --code-only skips Claude: the engine's lines stand. --dry-run prints the plan, the exact
-// openclaw command and what would be written, and writes nothing (no lock, no brief copy).
+// openclaw command and what would be written; it makes no day or bank file, no task, no brief.txt
+// and no lock, and leaves the workspace brief alone. Like Product Feed's dry run it still logs
+// every step, so it creates the logs/ and work/ folders and appends its started and finished
+// lines to both logs.
 //
 // Settings come from the environment, each with a default:
 //   GAMES_MODEL         anthropic/claude-sonnet-5-5
@@ -49,7 +54,7 @@ import { localTimestamp, rotateLog } from '../../server/log-file.js';
 import { torontoDate } from '../../server/news.js';
 import { isCalendarDate, plain, show } from '../../server/schema-common.js';
 import { DEFAULT_COUNT, LONG_GAMES, countBank, fillBank } from '../../scripts/games-bank.js';
-import { BANK_MIN, briefLine, describeDay, formatOrder, fridayAfter, isWeekend, planFor, readNext, wilaOnlyChange } from './plan.js';
+import { BANK_MIN, briefLine, describeDay, formatOrder, fridayAfter, isWeekend, planFor, previousDay, readNext, wilaOnlyChange, yesterdayKind } from './plan.js';
 
 export { BANK_MIN };
 export const DEFAULTS = {
@@ -68,7 +73,7 @@ const USAGE = `${USAGE_LINE}
   game on Friday, both on Saturday and Sunday), keeps the bank of spares topped up, asks the
   OpenClaw agent (Claude) to write Wila's lines in the file(s), checks that nothing else changed
   (else the engine's lines stand), and writes brief.txt for Wila.
-  --dry-run          print the plan, the openclaw command and what would be written; write nothing
+  --dry-run          print the plan, the openclaw command and what would be written; make nothing (it still logs)
   --code-only        skip Claude: the engine's lines stand
   --date             the day to make (default: today in Toronto)
   --prepare-friday   make the next Friday's long game into work/friday-long.json and stop (Thursday night)`;
@@ -306,6 +311,17 @@ export async function run({
     log(`${opts.prepareFriday ? 'preparing' : 'making'} ${plan.weekday} ${date}: ${planWords}; desk folder ${dir}; model ${settings.model}; openclaw ${settings.bin}`);
     const next = await readNext(dir);
     log(next.found ? `progress.json says: difficulty ${next.difficulty}, long ${next.long_difficulty}, avoid ${next.avoid_kind ?? 'nothing'}` : `no next difficulty in progress.json yet: ${next.difficulty} for a small game, ${next.long_difficulty} for a long one`);
+    // No round on record (no progress yet, or none played): yesterday's own file says what to avoid.
+    let avoidKind = next.avoid_kind;
+    if (avoidKind === null) {
+      const yesterday = await yesterdayKind(dir, date);
+      if (yesterday) {
+        avoidKind = yesterday.kind;
+        log(`no round on record to avoid: yesterday's game in days/${previousDay(date)}.json was ${yesterday.kind}, so that kind is avoided`);
+      } else {
+        log(`no round on record and no valid days/${previousDay(date)}.json: no kind to avoid`);
+      }
+    }
 
     // 4. The brief in the OpenClaw workspace follows the repo's (only when Claude will be asked).
     let claudeSkipped = null; // why Claude's part can't run, when it can't
@@ -366,7 +382,7 @@ export async function run({
       // A small game avoids yesterday's kind; the long game may use any format, but on a weekend
       // not the small game's.
       const small = slots.find((s) => s.slot === 'today' && !s.long && s.day);
-      const order = formatOrder({ date, slot: slot.slot, avoidKind: slot.long ? null : next.avoid_kind, avoidFormats: slot.long && small ? [small.day.puzzles[0].format] : [] });
+      const order = formatOrder({ date, slot: slot.slot, avoidKind: slot.long ? null : avoidKind, avoidFormats: slot.long && small ? [small.day.puzzles[0].format] : [] });
       for (const format of order) {
         const day = makeDay({ format, difficulty, date, long: slot.long });
         const check = validateDay(day);
@@ -386,7 +402,7 @@ export async function run({
       if (!(await fillSlot(slot))) return end(1, `failed in ${elapsed()}: ${slot.name}: the engine made no valid game for ${date}`);
     }
     if (opts.prepareFriday) {
-      if (opts.dryRun) return end(0, `dry run finished in ${elapsed()} (nothing was written)`);
+      if (opts.dryRun) return end(0, `dry run finished in ${elapsed()} (nothing was made or run)`);
       return end(0, `finished ok in ${elapsed()} (Friday ${date} prepared: ${describeDay(slots[0].day)}, in work/${FRIDAY_FILE})`);
     }
 
@@ -479,7 +495,7 @@ export async function run({
     if (opts.dryRun) {
       const line = briefLine(slots.map((s) => s.day));
       log(`would write brief.txt: ${plain(line, 240)}`);
-      return end(0, `dry run finished in ${elapsed()} (nothing was written)`);
+      return end(0, `dry run finished in ${elapsed()} (nothing was made or run)`);
     }
     for (const slot of slots) {
       const bytes = readBytes(slot.file);
