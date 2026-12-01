@@ -445,14 +445,16 @@ export function createGamesPage({ toast, isReady = () => true, phase = () => 'mo
     render,
     /**
      * For the chessboard in the room (G-7): { loaded, game, weekend, day, long }, read by boardWords
-     * (board-lib.js, which says what each means). `loaded` once the first load has finished and
-     * today's answer is here (until then, or while the fetch has never worked, the board is quiet);
-     * `game` when a game could be served; `day` and `long` are today's slot states from the progress
+     * (board-lib.js, which says what each means). `loaded` once the first load has finished with
+     * today's answer and the progress both in (until then, or while either has never worked, the board
+     * is quiet: a progress that couldn't be read, progressFailed until a later read works, must not
+     * turn into "today's game is waiting", since without her progress the house can't claim she hasn't
+     * played); `game` when a game could be served; `day` and `long` are today's slot states from the progress
      * as loaded, this tab's own rounds included (slotState). Nothing from the day file but whether it
      * exists reaches the room.
      */
     signals: () => ({
-      loaded: loaded && isObj(today),
+      loaded: loaded && isObj(today) && !progressFailed,
       game: isObj(today) && isObj(today.today),
       weekend: weekend(),
       day: slotState(history(), todayDate(), 'day'),

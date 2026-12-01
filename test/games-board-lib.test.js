@@ -21,7 +21,7 @@ const everyState = () => [
 describe('boardWords: a weekday', () => {
   test('no round yet: waiting, and the tag and row say so', () => {
     assert.deepEqual(boardWords(weekday('none')), {
-      waiting: true, done: false, solved: false, tag: 'Games · today’s game is waiting', short: 'Games', row: 'Today’s game is waiting', rowShown: `Today’s${NBSP}game${NBSP}is${NBSP}waiting`,
+      waiting: true, done: false, solved: false, tag: 'Games · today’s game is waiting', short: 'Games', row: 'Today’s game is waiting', rowShown: `Today’s${NBSP}game is${NBSP}waiting`,
     });
   });
 
@@ -43,12 +43,12 @@ describe('boardWords: a weekday', () => {
 
 describe('boardWords: the weekend, two games', () => {
   test('both waiting: "2 games waiting"', () => {
-    assert.deepEqual(boardWords(weekend('none', 'none')), { waiting: true, done: false, solved: false, tag: 'Games · 2 games waiting', short: 'Games', row: '2 games waiting', rowShown: `2${NBSP}games${NBSP}waiting` });
+    assert.deepEqual(boardWords(weekend('none', 'none')), { waiting: true, done: false, solved: false, tag: 'Games · 2 games waiting', short: 'Games', row: '2 games waiting', rowShown: `2${NBSP}games waiting` });
   });
 
   test('one of the two done, solved or not, in either slot: still waiting, "1 of 2 done"', () => {
     for (const [day, long] of [['solved', 'none'], ['played', 'none'], ['none', 'solved'], ['none', 'played']]) {
-      assert.deepEqual(boardWords(weekend(day, long)), { waiting: true, done: false, solved: false, tag: 'Games · 1 of 2 done', short: 'Games', row: '1 of 2 done', rowShown: `1${NBSP}of${NBSP}2${NBSP}done` }, `${day}/${long}`);
+      assert.deepEqual(boardWords(weekend(day, long)), { waiting: true, done: false, solved: false, tag: 'Games · 1 of 2 done', short: 'Games', row: '1 of 2 done', rowShown: `1${NBSP}of${NBSP}2 done` }, `${day}/${long}`);
     }
   });
 
@@ -82,7 +82,9 @@ describe('boardWords: quiet when there is nothing to say', () => {
   });
 
   test('not loaded (the first fetch has not answered, or has never worked): quiet, whatever else the signals say', () => {
-    assert.deepEqual(boardWords({ ...weekday('none'), loaded: false }), QUIET);
+    // The page says loaded only with today's answer and her progress both in: with the progress unread (a 500,
+    // the file unreadable) the slots read "none" from a blank history, and a quiet board is the only honest one.
+    assert.deepEqual(boardWords({ ...weekday('none'), loaded: false }), QUIET, 'today fetched, the progress not: never "today’s game is waiting"');
     assert.deepEqual(boardWords({ ...weekend('solved', 'solved'), loaded: false }), QUIET);
     assert.deepEqual(boardWords({ game: true, weekend: false, day: 'none', long: 'none' }), QUIET, 'loaded missing');
   });
@@ -128,13 +130,18 @@ describe('boardWords: the words themselves', () => {
     assert.equal(boardWords(null).tag, 'Games');
   });
 
-  test('rowShown is the row kept whole with no-break spaces, so a narrow row never breaks mid-phrase; row keeps normal spaces for the aria-label', () => {
+  test('rowShown pairs the words with no-break spaces and allows one break in the long rows, so a 320px row wraps to two tidy lines and never overflows; row keeps normal spaces for the aria-label', () => {
+    // At 320 (touch) "Today’s game is waiting" is 150px in a 137px box: whole, it overflowed into the row's
+    // padding; paired, it wraps to "Today’s game" / "is waiting" (N6: the state wraps, the name never shrinks).
+    const PAIRS = { 'Today’s game is waiting': ['Today’s game', 'is waiting'], '2 games waiting': ['2 games', 'waiting'], '1 of 2 done': ['1 of 2', 'done'] };
     for (const s of everyState()) {
       const w = boardWords(s);
-      assert.doesNotMatch(w.rowShown, / /, w.rowShown);
       assert.doesNotMatch(w.row, / /, w.row);
-      assert.equal(w.rowShown.replace(/ /g, ' '), w.row);
-      assert.equal(w.rowShown.split(NBSP).length, w.row.split(' ').length);
+      assert.equal(w.rowShown.replace(/ /g, ' '), w.row, 'the same words');
+      const parts = w.rowShown.split(' ');
+      assert.ok(parts.length <= 2, `at most one break: ${w.rowShown}`);
+      assert.deepEqual(parts.map((p) => p.replace(/ /g, ' ')), PAIRS[w.row] || [w.row], w.row);
+      for (const p of parts) assert.ok(p.length, 'never a break at either end');
     }
     assert.equal(boardWords(null).rowShown, '');
   });

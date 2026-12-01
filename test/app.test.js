@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { APP_DIR, REPO_ROOT } from '../server/config.js';
+import { boardWords } from '../app/desks/games/board-lib.js';
 
 const read = (file) => fs.readFileSync(path.join(APP_DIR, file), 'utf8');
 const stripCssComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -1230,7 +1231,7 @@ describe('the chessboard in the room (G-7)', () => {
     assert.deepEqual([...new Set([...lib.matchAll(/\$\{([^}]+)\}/g)].map((m) => m[1]))].sort(), ['lowerFirst(row)', 'name']);
     // The page's signals carry booleans and slot states (from slotState), never a day file's strings.
     const pj = read('desks/games/page.js');
-    assert.match(pj, /signals: \(\) => \(\{\s*loaded: loaded && isObj\(today\),\s*game: isObj\(today\) && isObj\(today\.today\),\s*weekend: weekend\(\),\s*day: slotState\(history\(\), todayDate\(\), 'day'\),\s*long: slotState\(history\(\), todayDate\(\), 'long'\),\s*\}\),/);
+    assert.match(pj, /signals: \(\) => \(\{\s*loaded: loaded && isObj\(today\) && !progressFailed,\s*game: isObj\(today\) && isObj\(today\.today\),\s*weekend: weekend\(\),\s*day: slotState\(history\(\), todayDate\(\), 'day'\),\s*long: slotState\(history\(\), todayDate\(\), 'long'\),\s*\}\),/);
   });
 
   test('page.js: a first load the room can share, a sync that fetches today’s game again, and signals in the returned object', () => {
@@ -1355,5 +1356,20 @@ describe("G-7 look: the chessboard's states", () => {
     assert.match(rulesFor(c, '.hs.board .glow').join(';'), /rgba\(var\(--games-glow\)/);
     const block = stripCssComments(c).match(/\.hs\.board\{[\s\S]*?\.hs\.board \.gmark svg\.ic\{[^}]*\}/)[0];
     for (const { text, rgb } of [...hexes(block), ...rgbs(block)]) assert.ok(!isAmberOrYellow(rgb), `${text} is amber or yellow`);
+  });
+
+  test('a failed progress read leaves the board quiet, not waiting: without her progress the house can’t claim she hasn’t played', () => {
+    const pj = read('desks/games/page.js');
+    // Today's game fetched but GET /api/games/progress failing (a 500, the file unreadable): the history is blank, so
+    // the slots would read none; loaded must say no until a progress read has worked.
+    assert.match(pj, /loaded: loaded && isObj\(today\) && !progressFailed,/);
+    // Set by the first load (with its one toast), cleared by the next read that works: a tab return's catch-up
+    // (sync, freshProgress) or the page opening; the catch-up itself never toasts again.
+    assert.match(pj, /const r = await store\.load\(\);\s*P = r\.state;\s*progressFailed = !r\.ok;\s*if \(!r\.ok\) toast\(/);
+    assert.match(pj, /const r = await store\.catchUp\(applyProgress\);\s*if \(r\.ok\) progressFailed = false;/);
+    assert.doesNotMatch(pj.match(/async function freshProgress\(\) \{[\s\S]*?\n {2}\}/)[0], /toast\(/, 'no second toast on the catch-up');
+    assert.match(pj, /await Promise\.all\(\[loadToday\(\), freshProgress\(\)\]\);/, 'sync reads the progress again');
+    // And loaded false is a quiet board whatever the slots say: no class, the name alone, no row.
+    assert.deepEqual(boardWords({ loaded: false, game: true, weekend: false, day: 'none', long: 'none' }), { waiting: false, done: false, solved: false, tag: 'Games', short: 'Games', row: '', rowShown: '' });
   });
 });

@@ -313,8 +313,9 @@ What the room knows about Games before Games is ever opened, and how it says it.
 is the model: a pure words module, class hooks the designer styles, and the tag as the button's name.
 
 **The signals.** `games.signals()` (app/desks/games/page.js) answers `{ loaded, game, weekend, day, long }`:
-`loaded` once the first `GET /api/games/today` has answered (until then, or while the fetch has never
-worked, the board is quiet); `game` when a game could be served (`today` not null; the route's
+`loaded` once the first load has finished with today's answer and her progress both in (until then, or
+while either has never worked, the board is quiet: a progress that couldn't be read, `progressFailed` until a
+later read works, keeps it quiet, since without her progress the house can't claim she hasn't played); `game` when a game could be served (`today` not null; the route's
 `sources.today` isn't `"none"`); `weekend` when a long game exists too (Saturday and Sunday); `day` and
 `long` are each that slot's state on the server's date, from the progress as loaded with this tab's
 own rounds: `none` (no round recorded), `solved` (a round with result `clean` or `assisted`) or
@@ -341,8 +342,9 @@ words, so nothing from a day file (kinds, Wila's nudge) can reach the room.
 
 `short` (the tag on a touch screen, where every tag shows at once) is always "Games", the start of
 the tag, as the laptop's is "Product Feed" with the count on its badge: the mark on the board and the
-desk-list row say the state there. `rowShown` is the row with no-break spaces, so a narrow row never
-breaks mid-phrase; `row` (normal spaces) goes into the row's aria-label. The row is `.new` (bold) while
+desk-list row say the state there. `rowShown` pairs the words with no-break spaces and allows one break in the long rows ("Today’s game" /
+"is waiting", "2 games" / "waiting", "1 of 2" / "done"), so a 320px row wraps to two tidy lines and never
+overflows its box; `row` (normal spaces) goes into the row's aria-label. The row is `.new` (bold) while
 `waiting`, as the TV's row is while stories are unread.
 
 **Hooks for the designer** (app.js sets them; the look is the designer's):
@@ -390,3 +392,9 @@ node scripts/games-bank.js && PORT=4508 DESK_HOME=.tmp-g7/home node server/index
 - The existing test regexes on the lines the board shares with the TV (the hotspot template, the row
   lines, the start-up `Promise.all`, `open()`'s await) were updated to the new literal text; nothing
   else in those tests changed.
+- **A failed progress read leaves the board quiet** (the tester's find): with today's game fetched but the
+  progress unreadable, a blank history would have read as "today’s game is waiting"; `signals().loaded` now also
+  needs `!progressFailed`, which the next read that works clears (a tab return, the page opening). One toast, at the
+  first failure.
+- **The long rows may break once** (the tester's find at 320): "Today’s game is waiting" at 150px overflowed a
+  137px box when kept whole; `rowShown` now pairs the words and allows one break, so it wraps to two tidy lines.
