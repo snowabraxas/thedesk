@@ -25,7 +25,7 @@ Update a row the moment its state changes (Not started, In progress, In review, 
 | G-4 The three game windows | Designer, developer | Done | Snow approved 30 Nov (mini grid A, white); tester passed; merged and live |
 | G-5 The world page and the quest path | Designer, developer | Done | Snow approved 30 Nov; tester showed every stop state; merged and live |
 | G-6 Progress, rank and play modes | Designer, developer | Done | Snow approved both looks 1 Dec; live on 4321 with the look switch |
-| G-7 The chessboard in the room | Designer, developer | Not started | After N6 and N7 merge |
+| G-7 The chessboard in the room | Designer, developer | In progress | N6 and N7 are on main; building on g7-board (waiting and done states, three lights, 390 px) |
 | G-8 The Games agent | Snow and lead dev | Not started | After S5 |
 
 ---
