@@ -18,7 +18,7 @@ Update this table the moment a story changes state (Not started, In progress, In
 | N4 The News desk page | Designer, developer | Done | Live 27 Nov. Snow approved the screenshots and tried it on the sample edition ("all good"). Save edge cases follow in N4b |
 | N5 The TV in the room | Designer, developer | Done | Live 27 Nov. Glows for unread news, badge (A) for a breaking story; tester showed every state in morning, golden and night. Phone tag layout fixed for News/Language; the rest of the phone room is N6 |
 | N6 Polish at 390 px and contrast | Designer | Done | Merged and live (a597733). Snow approved the final look on 30 Nov; tester and full audit passed on both test Desks |
-| N7 Sample edition and friendly states | Tester | In review | Branch n7-friendly-states: built, 789 tests (late, early, stale, sample, thin, can't-reach states). Merges after N5 and N6; Snow sees it with the N7 showing |
+| N7 Sample edition and friendly states | Tester | Done | Merged and live (f9aa22b). Snow approved the states on 1 Dec; 1587 tests, tester and full audit passed on both test Desks. The room and phone desk list agree with the News page |
 | N9 The News agent | Snow and lead dev | Not started | After S5 |
 | P1 Product Feed: today's top picks | Designer, developer | Not started | Snow's ask, 28 Nov. After N7 |
 | P2 Product Feed: add, edit and remove sources | Designer, developer | Not started | Snow's ask, 28 Nov. After N7 |
