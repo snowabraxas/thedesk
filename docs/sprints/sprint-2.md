@@ -19,7 +19,7 @@ Update this table the moment a story changes state (Not started, In progress, In
 | N5 The TV in the room | Designer, developer | Done | Live 27 Nov. Glows for unread news, badge (A) for a breaking story; tester showed every state in morning, golden and night. Phone tag layout fixed for News/Language; the rest of the phone room is N6 |
 | N6 Polish at 390 px and contrast | Designer | Done | Merged and live (a597733). Snow approved the final look on 30 Nov; tester and full audit passed on both test Desks |
 | N7 Sample edition and friendly states | Tester | Done | Merged and live (f9aa22b). Snow approved the states on 1 Dec; 1587 tests, tester and full audit passed on both test Desks. The room and phone desk list agree with the News page |
-| N9 The News agent | Lead dev | In progress | First slice on branch n9-code-edition: the edition is made by code (collect, check, group, rank) so Snow sees real news today (her ask, 1 Dec). The agent's analysis waits for her review of docs/proposals/news-code-first.md |
+| N9 The News agent | Lead dev | In progress | First slice live (2cc572e, 1 Dec): code makes the edition (77 feeds, stories with 2+ independent free outlets, every shown link opened); today's edition is on 4321. Tester and 4 reviews passed; 1793 tests. The 5:30 daily job waits for Snow's OK (docs/notes/news-setup.md); the agent's analysis waits for her review of docs/proposals/news-code-first.md |
 | P1 Product Feed: today's top picks | Designer, developer | Not started | Snow's ask, 28 Nov. After N7 |
 | P2 Product Feed: add, edit and remove sources | Designer, developer | Not started | Snow's ask, 28 Nov. After N7 |
 
