@@ -1,0 +1,225 @@
+/*
+THE GAMES DESK · the progress and milestones page (G-6), in Lotus (docs/design/lotus), from
+docs/design/games/progress-proposal.html. Two looks Snow flips between on her Desk (data-games-look
+on #games): A, the climb: the rank ladder is the cliffs themselves, ten stops up the painted path
+with her pin at her rank, the badges pinned where they were earned, the skill tiles and the
+milestones in a glass aside on the right; B, the contestant card: a frosted gameshow ID card over the
+softened world, with the milestones as a dated timeline beside it. Tokens come from app/style.css
+(:root) and page.css (--games-sky, --games-glow). Only Lotus colours plus the Games accent; no amber
+or yellow anywhere. The designer tunes this after the build; class names are gp-* so the world
+page's rules stay apart.
+*/
+
+/* ---- the world under the page: A keeps it sharp (a light veil, heavier over the bright sky at the top
+   right); B is a reading page, the plate softened by blur-room under the Lotus room veil. The quest path
+   and its stops are the Today page's, hidden here. ---- */
+[data-games-view=progress] .gpath,[data-games-view=progress] .gstops{display:none}
+[data-games-view=progress][data-games-look=a] .gveil{background:
+  linear-gradient(90deg,rgba(10,51,35,0) 52%,rgba(10,51,35,.38) 100%),
+  linear-gradient(180deg,rgba(10,51,35,.46) 0%,rgba(16,86,102,.3) 13%,rgba(16,86,102,.2) 24%,rgba(16,86,102,.2) 100%)}
+[data-games-view=progress][data-games-look=b] .gstage .plate{filter:blur(var(--blur-room));transform:scale(1.01)}
+[data-games-view=progress][data-games-look=b] .gveil{background:linear-gradient(180deg,rgba(10,51,35,.2) 0%,rgba(10,51,35,0) 20%),rgba(16,86,102,.54)}
+
+/* the page's skeleton: the capsule and the rail stay above A's ladder layer */
+#games .capsule{position:relative;z-index:2}
+.gp-view{display:flex;flex-direction:column;gap:20px;pointer-events:none}
+.gp-tools{position:relative;z-index:2;display:flex;justify-content:flex-end;pointer-events:none}
+.gp-tools>*{pointer-events:auto}
+.gp-h2{margin:0;font:600 17px/1.2 var(--font-display);color:var(--rosy-light)}
+.gp-view .muted{color:var(--on-glass-muted)}
+.gp-cap{font-size:13px;line-height:1.4}
+.gp-empty{margin:0;font-size:14px;color:var(--on-glass-muted)}
+.gp-view button{font:inherit;color:inherit}
+
+/* ---- the look switch: two pills, the current one beige ---- */
+.gp-look{box-sizing:border-box;border-radius:var(--radius-pill);padding:5px;display:flex;gap:4px}
+.gp-look button{min-width:44px;min-height:44px;padding:0 16px;border-radius:var(--radius-pill);border:0;background:transparent;color:var(--beige);font:600 14px var(--font-display);cursor:pointer}
+.gp-look button:hover{background:var(--pill-tint)}
+.gp-look button[aria-pressed=true]{background:var(--beige);color:var(--midnight-green)}
+
+/* ================= A · THE CLIMB ================= */
+.gp-climb{display:flex;gap:22px;align-items:flex-start;min-height:calc(100vh - 230px);pointer-events:none}
+.gp-space{flex:1 1 560px;min-width:0;align-self:flex-start;min-height:calc(100vh - 230px);position:relative;pointer-events:none}
+/* the ladder layer: the plate's own size and place (page.css's .gstage), so a stop placed in the
+   plate's 1672 x 941 space lands on the painted path. Fixed, under the glass (the capsule, the aside
+   and the rounds carry a z-index above it), and only its stops and pins take the pointer. */
+.gp-ladder{position:fixed;left:0;top:0;width:max(100vw,calc(100vh * 1672 / 941));height:max(100vh,calc(100vw * 941 / 1672));z-index:0;pointer-events:none}
+.gp-path{position:absolute;inset:0;width:100%;height:100%}
+.gp-path .gp-done{fill:none;stroke:var(--beige);stroke-width:4;stroke-linecap:round;stroke-linejoin:round;opacity:.9}
+.gp-path .gp-dots{fill:none;stroke:var(--beige);stroke-width:4;stroke-dasharray:2 14;stroke-linecap:round;opacity:.9}
+.gp-path .gp-walked{fill:none;stroke:var(--games-sky);stroke-width:6;stroke-linecap:round}
+/* a stop takes the pointer on its dot and its tag only (never on the empty box around them), so a pin beside a wide tag stays clickable */
+.gp-stop{position:absolute;left:calc(var(--x) / 1672 * 100%);top:calc(var(--y) / 941 * 100%);transform:translate(-50%,-50%);border:0;background:none;padding:0;margin:0;display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;color:var(--beige);pointer-events:none;-webkit-tap-highlight-color:transparent}
+.gp-stop .gp-dot,.gp-stop .gp-tag{pointer-events:auto}
+.gp-dot{position:relative;box-sizing:border-box;width:48px;height:48px;border-radius:50%;display:grid;place-items:center;font:700 18px/1 var(--font-display);transition:transform .2s ease}
+.gp-dot svg.ic{width:22px;height:22px;fill:none;stroke:var(--dark-green);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.gp-stop.climbed .gp-dot{background:var(--moss-green);border:3px solid var(--beige)}
+.gp-stop.ahead .gp-dot{background:rgba(16,86,102,.62);color:var(--beige);border:2px dashed rgba(252,251,243,.85)}
+.gp-stop.now .gp-dot{width:58px;height:58px;background:var(--beige);color:var(--midnight-green);border:3px solid var(--games-sky);box-shadow:0 0 0 6px rgba(var(--games-glow),.45),0 0 26px 8px rgba(var(--games-glow),.6)}
+.gp-stop.summit .gp-dot{width:58px;height:58px;font-size:22px}
+.gp-stop.summit.ahead .gp-dot{border-color:var(--rosy-brown)}
+.gp-tag{font:600 13px/1 var(--font-display);padding:7px 11px;border-radius:var(--radius-pill);white-space:nowrap;background:rgba(16,86,102,.62);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid var(--glass-edge);box-shadow:0 6px 16px rgba(6,30,24,.25)}
+#games .gp-tag.glass{background:rgba(16,86,102,.62)}
+.gp-tag small{font:500 12px/1 var(--font-sans);color:var(--on-glass-muted)}
+.gp-stop.now .gp-tag{display:flex;flex-direction:column;gap:5px;align-items:center;padding:9px 14px;border-color:rgba(var(--games-glow),.7)}
+#games .gp-stop.now .gp-tag.glass{background:rgba(16,86,102,.7)}
+.gp-stop.now .gp-tag b{font:600 14px/1 var(--font-display)}
+.gp-stop:hover .gp-dot,.gp-stop:focus-visible .gp-dot{transform:scale(1.06)}
+.gp-stop:focus-visible{outline:none;box-shadow:none}
+.gp-stop:focus-visible .gp-dot,.gp-pin:focus-visible i{outline:3px solid var(--beige);outline-offset:3px;box-shadow:0 0 0 3px var(--midnight-green)}
+.gp-pin:focus-visible{outline:none;box-shadow:none}
+.gp-you{position:absolute;left:calc(var(--x) / 1672 * 100%);top:calc(var(--y) / 941 * 100%);transform:translate(-50%,calc(-100% - 48px));font:600 12px/1 var(--font-display);letter-spacing:.08em;text-transform:uppercase;color:var(--dark-green);background:var(--games-sky);padding:6px 10px;border-radius:var(--radius-pill);pointer-events:none;white-space:nowrap}
+.gp-you::after{content:"";position:absolute;left:50%;bottom:-6px;width:12px;height:12px;background:var(--games-sky);transform:translateX(-50%) rotate(45deg);border-radius:2px}
+/* the badge pins on the map, with a tip on hover and focus */
+.gp-pin{position:absolute;left:calc(var(--x) / 1672 * 100%);top:calc(var(--y) / 941 * 100%);transform:translate(-50%,-50%);width:44px;height:44px;border:0;background:none;padding:0;display:grid;place-items:center;cursor:pointer;color:var(--beige);pointer-events:auto}
+.gp-pin i{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:rgba(16,86,102,.72);border:2px solid var(--rosy-light);box-shadow:0 6px 14px rgba(6,30,24,.35)}
+.gp-pin svg.ic{width:16px;height:16px;fill:none;stroke:var(--rosy-light);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.gp-tip{position:absolute;left:50%;top:100%;transform:translate(-50%,2px);font:500 12px/1.3 var(--font-sans);padding:6px 10px;border-radius:var(--radius-md);white-space:nowrap;background:rgba(16,86,102,.86);border:1px solid var(--glass-edge);opacity:0;pointer-events:none;transition:opacity .15s}
+.gp-pin:hover .gp-tip,.gp-pin:focus-visible .gp-tip{opacity:1}
+.gp-tip b{font:600 12px var(--font-display);color:var(--rosy-light)}
+
+/* the aside: the skill tiles and the milestones, over the brightest sky (a hair more tint) */
+.gp-aside{flex:0 0 340px;display:flex;flex-direction:column;gap:16px;position:relative;z-index:2;pointer-events:auto}
+.gp-panel{border-radius:var(--radius-lg);padding:16px 20px;display:flex;flex-direction:column;gap:10px}
+#games .gp-aside .gp-panel.glass{background:linear-gradient(var(--veil-boost),var(--veil-boost)),linear-gradient(var(--room-veil),var(--room-veil)),rgba(16,86,102,.64)}
+.gp-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.gp-tiles{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.gp-tile{box-sizing:border-box;border-radius:var(--radius-md);padding:8px 12px 9px;display:flex;flex-direction:column;gap:5px;background:rgba(16,86,102,.4);border-color:rgba(255,255,255,.18)}
+.gp-tile .gp-top{display:flex;align-items:baseline;justify-content:space-between;gap:6px}
+.gp-tile .gp-name{font:600 14px/1.2 var(--font-display)}
+.gp-tile .gp-lv{font:600 15px/1 var(--font-display)}
+.gp-bar{height:6px;border-radius:4px;background:rgba(255,255,255,.2);overflow:hidden}
+.gp-bar>span{display:block;height:100%;background:var(--games-sky);border-radius:4px;transition:width .6s ease}
+.gp-tile.best .gp-bar>span{background:var(--rosy-light)}
+.gp-tile .gp-cap{font-size:12px;color:var(--beige)}
+.gp-tile.best{border-color:rgba(243,205,198,.55)}
+.gp-badges{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px}
+.gp-badge{display:flex;align-items:center;gap:10px;min-height:31px;font-size:14px}
+.gp-badge i{flex:0 0 28px;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--moss-green);border:2px solid var(--beige)}
+.gp-badge i svg.ic{width:15px;height:15px;fill:none;stroke:var(--dark-green);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.gp-badge .gp-name{flex:1;font:500 14px var(--font-sans);overflow-wrap:anywhere}
+.gp-badge time,.gp-badge .gp-to{font-size:13px;color:var(--on-glass-muted);white-space:nowrap}
+.gp-badge.next i{background:rgba(16,86,102,.5);border:2px dashed rgba(252,251,243,.7)}
+.gp-badge.next i svg.ic{stroke:var(--beige)}
+.gp-subhead{margin:2px 0 0;font:600 12px/1 var(--font-display);letter-spacing:.1em;text-transform:uppercase;color:var(--beige)}
+#gamesMilestones:focus{outline:none}
+
+/* the recent rounds: a strip of pills, at the bottom of the climb in A and under the card in B */
+.gp-rounds{box-sizing:border-box;border-radius:var(--radius-lg);padding:10px 18px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;pointer-events:auto}
+.gp-rounds .gp-h2{flex:0 0 auto}
+.gp-rounds ol{list-style:none;margin:0;padding:0;display:flex;gap:6px;flex-wrap:wrap;flex:1}
+.gp-rounds li{flex:none;padding:6px 11px;font-size:12.5px;white-space:nowrap;display:inline-flex;align-items:center;gap:7px;border-radius:var(--radius-pill);background:rgba(16,86,102,.4);border-color:rgba(255,255,255,.18)}
+.gp-rounds li b{flex:none;font:600 13px var(--font-display)}
+.gp-ok{flex:none;width:8px;height:8px;border-radius:50%;background:var(--moss-green);border:1px solid var(--beige)}
+.gp-meh{flex:none;width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.2);border:1px dashed var(--beige)}
+/* in A the strip sits at the foot of the climb in one row (the proposal's), the older rounds a sideways scroll away, so it never covers the first stops */
+.gp-climb .gp-rounds{position:absolute;left:0;bottom:0;right:0;flex-wrap:nowrap}
+.gp-climb .gp-rounds ol{flex-wrap:nowrap;overflow-x:auto;min-width:0;padding:2px 0;scrollbar-width:thin}
+
+/* ================= B · THE CONTESTANT CARD ================= */
+.gp-b{display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap;pointer-events:none}
+.gp-bleft{flex:1 1 560px;max-width:640px;min-width:0;display:flex;flex-direction:column;gap:16px}
+.gp-bleft>*{pointer-events:auto}
+.gp-card{border-radius:var(--radius-lg);overflow:hidden;display:flex;flex-direction:column;color-scheme:light}
+.gp-strap{position:relative;background:var(--games-sky);color:var(--dark-green);padding:12px 22px 10px;display:flex;align-items:center;justify-content:space-between;gap:12px;font:600 12px/1 var(--font-display);letter-spacing:.14em;text-transform:uppercase}
+.gp-slot{position:absolute;left:50%;top:9px;transform:translateX(-50%);width:64px;height:10px;border-radius:6px;background:rgba(10,51,35,.55);box-shadow:inset 0 2px 3px rgba(0,0,0,.35)}
+.gp-body{padding:22px 24px 20px;display:grid;grid-template-columns:auto 1fr;gap:18px 22px;align-items:center}
+.gp-ring{position:relative;width:168px;height:168px}
+.gp-ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.gp-ring .gp-track{fill:none;stroke:rgba(var(--games-glow),.55);stroke-width:12}
+.gp-ring .gp-fill{fill:none;stroke:var(--midnight-green);stroke-width:12;stroke-linecap:round}
+.gp-ring .gp-fill.none{visibility:hidden} /* at 0 XP into the rank the round cap would still show a dot */
+.gp-mid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.gp-mid b{font:700 46px/1 var(--font-display);color:var(--midnight-green)}
+.gp-mid small{font:600 11px/1 var(--font-display);letter-spacing:.14em;text-transform:uppercase;color:var(--ink-muted)}
+.gp-ident{display:flex;flex-direction:column;gap:6px;min-width:0}
+.gp-cname{margin:0;font:600 30px/1.1 var(--font-display);color:var(--dark-green)}
+.gp-crank{margin:0;font:600 20px/1.2 var(--font-display);color:var(--midnight-green);overflow-wrap:anywhere}
+.gp-xp{margin:0;font-size:14px;color:var(--ink-muted);overflow-wrap:anywhere}
+.gp-xpbar{height:8px;border-radius:4px;background:rgba(16,86,102,.14);overflow:hidden;margin-top:2px}
+.gp-xpbar span{display:block;height:100%;width:0;background:var(--midnight-green);border-radius:4px;transition:width .6s ease}
+.gp-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.gp-chips span{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 11px;border-radius:var(--radius-pill);background:var(--chip);color:var(--dark-green);font-size:13px;font-weight:500}
+.gp-chips svg.ic{width:14px;height:14px;fill:none;stroke:var(--midnight-green);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.gp-lower{grid-column:1 / -1;display:grid;grid-template-columns:316px 1fr;gap:16px;align-items:start;padding-top:14px;border-top:1px dashed rgba(16,86,102,.25)}
+.gp-card h3{margin:0 0 8px;font:600 12px/1 var(--font-display);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-muted)}
+.gp-radar{width:316px;max-width:100%;height:auto;display:block}
+.gp-radar .gp-grid{fill:none;stroke:rgba(10,51,35,.14);stroke-width:1}
+.gp-radar .gp-axis{stroke:rgba(10,51,35,.14);stroke-width:1}
+.gp-radar .gp-area{fill:rgba(16,86,102,.2);stroke:var(--midnight-green);stroke-width:2;stroke-linejoin:round}
+.gp-radar .gp-pt{fill:var(--games-sky);stroke:var(--midnight-green);stroke-width:2}
+.gp-radar text{font:500 12px var(--font-sans);fill:var(--dark-green)}
+.gp-radar text.gp-lvt{font:600 11px var(--font-display);fill:var(--midnight-green)}
+.gp-bests{list-style:none;margin:0;padding:0}
+.gp-bests li{display:flex;align-items:center;gap:10px;min-height:31px;font-size:14px;border-bottom:1px solid rgba(16,86,102,.1);color:var(--dark-green)}
+.gp-bests li:last-child{border-bottom:0}
+.gp-bests .gp-k{flex:1}
+.gp-bests .gp-lvc{font:600 11px/1 var(--font-display);padding:5px 8px;border-radius:var(--radius-pill);background:var(--chip);color:var(--midnight-green)}
+.gp-bests .gp-lvc.top{background:var(--midnight-green);color:var(--beige)}
+.gp-bests .gp-t{font:600 16px/1 var(--font-display);color:var(--dark-green);min-width:46px;text-align:right}
+.gp-bests .gp-t.muted{color:var(--ink-muted)}
+.gp-bests .gp-d{font-size:12px;color:var(--ink-muted);min-width:50px}
+
+/* the timeline: next up first, then every badge and rank-up, newest to oldest */
+.gp-timeline{box-sizing:border-box;flex:1 1 360px;min-width:0;border-radius:var(--radius-lg);padding:18px 22px 20px;display:flex;flex-direction:column;gap:10px;position:relative;pointer-events:auto}
+.gp-timeline ol{list-style:none;margin:4px 0 0;padding:0;position:relative;display:flex;flex-direction:column;gap:2px}
+.gp-timeline ol::before{content:"";position:absolute;left:100px;top:6px;bottom:6px;border-left:2px dashed rgba(252,251,243,.45)}
+.gp-timeline li{display:grid;grid-template-columns:86px 28px 1fr;align-items:center;gap:0 8px;min-height:34px}
+.gp-timeline time,.gp-when{font:600 13px var(--font-display);color:var(--on-glass-muted);text-align:right;padding-right:6px}
+.gp-node{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--moss-green);border:2px solid var(--beige);position:relative;z-index:1}
+.gp-node svg.ic{width:15px;height:15px;fill:none;stroke:var(--dark-green);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.gp-node.rank{background:var(--games-sky);color:var(--dark-green);font:700 12px/1 var(--font-display)}
+.gp-node.next{background:rgba(16,86,102,.5);border:2px dashed rgba(252,251,243,.7)}
+.gp-node.next svg.ic{stroke:var(--beige)}
+.gp-what{font-size:14px;overflow-wrap:anywhere}
+.gp-what small{font-size:13px;color:var(--on-glass-muted)}
+.gp-timeline li.next .gp-what{color:var(--beige)}
+.gp-soonhead{font:600 12px/1 var(--font-display);letter-spacing:.1em;text-transform:uppercase;color:var(--beige);grid-column:1 / -1;min-height:0;margin:2px 0 4px}
+.gp-timeline li.gp-soonhead{display:block}
+
+/* ---- motion: one small entrance each (A: the pin lands, B: the ring draws), off with reduced motion ---- */
+@media (prefers-reduced-motion:no-preference){
+  .gp-stop.now .gp-dot{animation:gp-land .8s cubic-bezier(.2,.9,.3,1.2) both}
+  .gp-ring .gp-fill{animation:gp-draw .9s ease-out both}
+}
+@keyframes gp-land{from{transform:translateY(-18px) scale(.9);opacity:0}to{transform:none;opacity:1}}
+@keyframes gp-draw{from{stroke-dasharray:0 100}}
+@media (prefers-reduced-motion:reduce){
+  .gp-stop.now .gp-dot{animation:none}
+  .gp-ring .gp-fill{animation:none}
+  .gp-bar>span,.gp-xpbar span,.gp-dot,.gp-tip{transition:none}
+}
+
+/* ---- smaller screens: B's card stacks its columns; A's aside goes under the climb ---- */
+@media (max-width:1199px){
+  .gp-climb{flex-wrap:wrap;min-height:0}
+  .gp-space{flex:1 1 100%;min-height:calc(100vh - 230px)}
+  .gp-aside{flex:1 1 100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+  .gp-lower{grid-template-columns:1fr}
+}
+/* ---- a phone: everything in one column, the ladder a list from the summit down to rank 1 (phone play is parked; nothing is cut off) ---- */
+@media (max-width:760px){
+  .gp-tools{justify-content:stretch}
+  .gp-look{width:100%}
+  .gp-look button{flex:1}
+  .gp-climb{flex-direction:column;min-height:0}
+  .gp-space{align-self:auto;width:100%;min-height:0;pointer-events:auto;display:flex;flex-direction:column;gap:16px}
+  .gp-ladder{position:relative;left:auto;top:auto;width:auto;height:auto;z-index:auto;box-sizing:border-box;border-radius:var(--radius-lg);padding:16px 18px;display:flex;flex-direction:column-reverse;gap:8px;background:rgba(16,86,102,.62);-webkit-backdrop-filter:blur(var(--blur-glass)) saturate(1.4);backdrop-filter:blur(var(--blur-glass)) saturate(1.4);border:1px solid var(--glass-edge);box-shadow:var(--shadow-glass);pointer-events:auto}
+  .gp-path,.gp-pin,.gp-you{display:none}
+  .gp-ladder::before{content:"";position:absolute;left:41px;top:24px;bottom:24px;border-left:3px dotted rgba(252,251,243,.7)}
+  .gp-stop{position:relative;left:auto;top:auto;transform:none;flex-direction:row;gap:12px;min-height:44px;width:100%;text-align:left}
+  .gp-stop .gp-dot{flex:none}
+  .gp-tag,#games .gp-tag.glass,#games .gp-stop.now .gp-tag.glass{background:none;padding:0;box-shadow:none;border:0;white-space:normal;-webkit-backdrop-filter:none;backdrop-filter:none}
+  .gp-stop.now .gp-tag{align-items:flex-start}
+  .gp-aside{display:flex;flex:0 0 auto;width:100%}
+  .gp-climb .gp-rounds{position:static;flex-wrap:wrap}
+  .gp-rounds{flex-direction:column;align-items:flex-start;gap:8px}
+  .gp-rounds ol,.gp-climb .gp-rounds ol{width:100%;flex-wrap:wrap;overflow:visible}
+  .gp-body{grid-template-columns:1fr;justify-items:center;text-align:center}
+  .gp-ident{align-items:center}
+  .gp-chips{justify-content:center}
+  .gp-lower{grid-template-columns:1fr;justify-items:center}
+  .gp-bests{width:100%;text-align:left}
+  .gp-timeline ol::before{left:78px}
+  .gp-timeline li{grid-template-columns:64px 28px 1fr}
+}

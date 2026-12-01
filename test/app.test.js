@@ -143,7 +143,7 @@ describe('app/style.css', () => {
   });
 
   test('no amber or yellow anywhere in the app', () => {
-    for (const file of ['style.css', 'app.js', 'news.js', 'news-html.js', 'news-lib.js', 'tv-lib.js', 'index.html', 'favicon.svg', 'desks/games/page.css', 'desks/games/page.js', 'desks/games/page-html.js', 'desks/games/page-lib.js']) {
+    for (const file of ['style.css', 'app.js', 'news.js', 'news-html.js', 'news-lib.js', 'tv-lib.js', 'index.html', 'favicon.svg', 'desks/games/page.css', 'desks/games/page.js', 'desks/games/page-html.js', 'desks/games/page-lib.js', 'desks/games/progress.css', 'desks/games/progress-html.js', 'desks/games/progress-lib.js']) {
       const text = read(file);
       for (const c of [...hexes(text), ...rgbs(text)]) assert.ok(!isAmberOrYellow(c.rgb), `${file}: ${c.text} is amber or yellow`);
     }
@@ -594,7 +594,7 @@ describe('app/app.js', () => {
 describe('the Games desk in the house (G-5)', () => {
   test('the Games desk is its own hidden section: its world, the quest path, the rail, the capsule, the play layer and the week card', () => {
     const html = read('index.html');
-    assert.match(html, /<link rel="stylesheet" href="desks\/games\/games\.css">\s*<link rel="stylesheet" href="desks\/games\/page\.css">/);
+    assert.match(html, /<link rel="stylesheet" href="desks\/games\/games\.css">\s*<link rel="stylesheet" href="desks\/games\/page\.css">\s*<link rel="stylesheet" href="desks\/games\/progress\.css">/);
     assert.match(html, /<section id="games" class="view games" hidden aria-labelledby="gamesTitle" data-games-view="map">/);
     const games = html.match(/<section id="games"[\s\S]*?\n<\/section>/)[0];
     // Its own world: the three plates, lit by app.js's renderScene like the study's (class plate, data-phase).
@@ -605,19 +605,22 @@ describe('the Games desk in the house (G-5)', () => {
     assert.match(games, /<div id="gamesPath" aria-hidden="true"><\/div>\s*<nav class="gstops" id="gamesStops" aria-label="This week’s quest path"><\/nav>/);
     assert.match(games, /<nav class="rail glass" id="gamesRail" aria-label="Games sections">\s*<a class="rb back" href="#" aria-label="Back to the room"/);
     assert.match(games, /<button class="rb" type="button" data-games-go="today" aria-current="true" aria-label="Today’s game"/);
-    // Your progress and Milestones wait for Snow's pick (G-6); Opponents is Phase 2: promises, not controls.
-    assert.match(games, /<span class="rb soon" role="img" aria-label="Your progress, coming after Snow’s pick"/);
-    assert.match(games, /<span class="rb soon" role="img" aria-label="Milestones, coming after Snow’s pick"/);
+    // Your progress and Milestones open the progress page (G-6); Opponents is Phase 2: a promise, not a control.
+    assert.match(games, /<button class="rb" type="button" data-games-go="progress" aria-label="Your progress: rank, skill levels, best times" title="Your progress">/);
+    assert.match(games, /<button class="rb" type="button" data-games-go="milestones" aria-label="Milestones" title="Milestones">/);
     assert.match(games, /<span class="rb soon" role="img" aria-label="Opponents, coming in Phase 2"/);
-    assert.match(games, /<h1 id="gamesTitle"><span class="sr">Games: <\/span>Ready to play, Snow\?<\/h1>/);
+    assert.equal((games.match(/class="rb soon"/g) || []).length, 1, 'only Opponents is still a promise');
+    assert.match(games, /<h1 id="gamesTitle"><span class="sr">Games: <\/span><span id="gamesTitleText">Ready to play, Snow\?<\/span><\/h1>/);
     assert.match(games, /<button type="button" class="pill gtoggle" id="gamesToggle">Play<\/button>/);
     assert.match(games, /<div class="gplay" id="gamesPlay" hidden>/);
     assert.match(games, /<h2 id="gamesPlayTitle" class="sr" tabindex="-1">Today’s game<\/h2>\s*<div id="gamesSwitch"><\/div>\s*<div id="gamesWindow"><\/div>/);
     assert.match(games, /<aside class="gaside" id="gamesAside" aria-label="Your progress"><\/aside>/);
+    // The progress page (G-6): a hidden section in the main column with its own title, the look switch and the body, all drawn.
+    assert.match(games, /<section class="gp-view" id="gamesProgress" hidden aria-labelledby="gamesProgressTitle">\s*<h2 id="gamesProgressTitle" class="sr" tabindex="-1">Your progress and milestones<\/h2>\s*<div class="gp-tools" id="gamesLook"><\/div>\s*<div id="gamesProgressBody"><\/div>\s*<\/section>/);
     assert.match(games, /<section class="glass gweek" id="gamesWeek" aria-labelledby="gamesWeekTitle">\s*<h2 id="gamesWeekTitle">This week’s path<\/h2>/);
-    // One h1; the h2s in the skeleton (the aside's and the window's are drawn).
+    // One h1; the h2s in the skeleton (the aside's, the window's and the progress page's are drawn).
     assert.equal((games.match(/<h1\b/g) || []).length, 1);
-    assert.deepEqual([...games.matchAll(/<h2\b[^>]*id="(\w+)"/g)].map((m) => m[1]), ['gamesPlayTitle', 'gamesWeekTitle']);
+    assert.deepEqual([...games.matchAll(/<h2\b[^>]*id="(\w+)"/g)].map((m) => m[1]), ['gamesPlayTitle', 'gamesProgressTitle', 'gamesWeekTitle']);
   });
 
   test('the chessboard opens Games, #games is routed like #news, and the room zooms into the chessboard', () => {
@@ -669,18 +672,22 @@ describe('the Games desk in the house (G-5)', () => {
   test('page.js puts agent text in the page only through textContent or page-html.js', () => {
     const pj = read('desks/games/page.js');
     for (const [, value] of pj.matchAll(/\.innerHTML = ([^;]+);/g)) {
-      assert.match(value, /^(rankPillHtml\(aside\.rank\)|streakPillHtml\(streakText\(P\.summary\)\)|pathSvg\(pathPoints\(st\)\)|stopsHtml\(st\)|weekCardHtml\(\{[^;]*\}\)|asideHtml\(asideView\(P\.summary, st\)\)|weekend\(\) \? weekendSwitchHtml\([^;]*\) : ''|noGameHtml\(\)|'')$/, value);
+      assert.match(value, /^(rankPillHtml\(aside\.rank\)|streakPillHtml\(streakText\(P\.summary\)\)|pathSvg\(pathPoints\(st\)\)|stopsHtml\(st\)|weekCardHtml\(\{[^;]*\}\)|asideHtml\(asideView\(P\.summary, st\)\)|weekend\(\) \? weekendSwitchHtml\([^;]*\) : ''|noGameHtml\(\)|lookSwitchHtml\(look\)|progressHtml\(progress\(\), look\)|'')$/, value);
     }
     assert.doesNotMatch(pj, /insertAdjacentHTML|outerHTML|document\.write/);
     assert.match(pj, /\$\('#gamesWila'\)\.textContent = wilaLineFor\(/);
     assert.match(pj, /\$\('#gamesDay'\)\.textContent = /);
+    // The progress page's capsule lines and title are text too (the view's strings, never markup); a stop or pin toasts its own label.
+    assert.match(pj, /\$\('#gamesTitleText'\)\.textContent = TITLE\[view\] \|\| TITLE\.map;/);
+    assert.match(pj, /\$\('#gamesDay'\)\.textContent = pv\.dayLine;\s*\$\('#gamesWila'\)\.textContent = pv\.wila;/);
+    assert.match(pj, /toast\(b\.getAttribute\('aria-label'\) \|\| ''\)/);
   });
 
   test('page.js: Play pressed while today is still loading gets its window once the day lands, on the redraw after the load', () => {
     const pj = read('desks/games/page.js');
     assert.match(pj, /function mountIfWaiting\(\) \{\s*if \(view === 'play' && !win && currentDay\(\)\) mountWindow\(\);\s*\}/);
     // Every full redraw runs it, before the switch is drawn, so open()'s render after the first load and refresh()'s after a late file both mount.
-    assert.match(pj, /renderAside\(st\);\s*mountIfWaiting\(\);\s*renderSwitch\(\);/);
+    assert.match(pj, /renderAside\(st\);\s*if \(view === 'progress'\) renderProgress\(\);\s*mountIfWaiting\(\);\s*renderSwitch\(\);/);
     assert.match(pj, /await loading;\s*if \(showing\(\)\) render\(\);/);
     assert.match(pj, /await Promise\.all\(\[loadToday\(\), freshProgress\(\)\]\);\s*if \(showing\(\)\) render\(\);/);
     // Games strings are curly, the save and load toasts included.
@@ -693,5 +700,48 @@ describe('the Games desk in the house (G-5)', () => {
     assert.deepEqual([...animated].filter((s) => !s.startsWith('.gstop.today .gdot')).length, 0, [...animated].join(', '));
     assert.match(mediaBlock(css, '(prefers-reduced-motion:reduce)'), /\.gstop\.today \.gdot\{animation:none\}/);
     assert.doesNotMatch(css, /mix-blend-mode/);
+  });
+});
+
+describe('the progress and milestones page in the house (G-6)', () => {
+  test('page.js: a third view, progress, opened by the rail; the look remembered under games.progress.look, read and written inside try/catch', () => {
+    const pj = read('desks/games/page.js');
+    assert.match(pj, /import \{ LOOK_KEY, lookOf, progressView \} from '\.\/progress-lib\.js';\s*import \{ lookSwitchHtml, progressHtml \} from '\.\/progress-html\.js';/);
+    assert.match(pj, /let view = 'map'; \/\/ 'map' \| 'play' \| 'progress'/);
+    assert.match(pj, /let look = readLook\(\);/);
+    assert.match(pj, /function readLook\(\) \{\s*try \{\s*return lookOf\(localStorage\.getItem\(LOOK_KEY\)\);\s*\} catch \{\s*return 'a';\s*\}\s*\}/);
+    assert.match(pj, /function keepLook\(look\) \{\s*try \{\s*localStorage\.setItem\(LOOK_KEY, look\);\s*\} catch \{/);
+    assert.equal(read('desks/games/progress-lib.js').match(/export const LOOK_KEY = '([^']+)';/)[1], 'games.progress.look');
+    // The view's containers follow the view; the look rides on the section for the CSS.
+    assert.match(pj, /s\.dataset\.gamesView = view;\s*s\.dataset\.gamesLook = look;\s*\$\('#gamesPlay'\)\.hidden = view !== 'play';\s*\$\('#gamesWeek'\)\.hidden = view !== 'map';\s*\$\('#gamesProgress'\)\.hidden = view !== 'progress';/);
+    // Opening the page leaves a playing window first (as "See the map" does), then draws and moves the focus; Milestones scrolls to the section.
+    assert.match(pj, /function showProgress\(\{ milestones = false \} = \{\}\) \{\s*leaveWindow\(\);\s*view = 'progress';\s*render\(\);/);
+    assert.match(pj, /const target = milestones \? \$\('#gamesMilestones'\) : null;/);
+    assert.match(pj, /\$\('#gamesProgressTitle'\)\.focus\(\{ preventScroll: true \}\);/);
+    assert.match(pj, /else if \(b\.dataset\.look\) pickLook\(b\.dataset\.look\);/);
+    assert.match(pj, /else if \(b\.dataset\.gamesGo === 'progress'\) showProgress\(\);\s*else if \(b\.dataset\.gamesGo === 'milestones'\) showProgress\(\{ milestones: true \}\);/);
+    assert.match(pj, /else if \(view === 'progress'\) showMap\(\);/, 'Today’s game returns to the map from the progress page');
+    // The rail's current item follows the view; the focus goes back to the same switch button, stop or pin after a redraw.
+    assert.match(pj, /const on = b\.dataset\.gamesGo === 'today' \? view !== 'progress' : view === 'progress';/);
+    assert.match(pj, /else if \(a\.dataset\.look\) again = `\[data-look="\$\{CSS\.escape\(a\.dataset\.look\)\}"\]`;/);
+    // Entering always shows the map; the capsule's button reads "Back to today" on the progress page.
+    assert.match(pj, /async function open\(\) \{\s*view = 'map';/);
+    assert.match(read('desks/games/page-html.js'), /view === 'progress' \? 'Back to today' : 'Play'/);
+  });
+
+  test('progress.css: one entrance motion per look (A: the pin lands, B: the ring draws), off under reduced motion; B softens the world, A keeps it sharp', () => {
+    const css = stripCssComments(read('desks/games/progress.css'));
+    const animated = [...selectorsWith(css, /animation\s*:\s*(?!none)/)];
+    assert.deepEqual(animated.sort(), ['.gp-ring .gp-fill', '.gp-stop.now .gp-dot']);
+    const reduced = mediaBlock(css, '(prefers-reduced-motion:reduce)');
+    assert.match(reduced, /\.gp-stop\.now \.gp-dot\{animation:none\}/);
+    assert.match(reduced, /\.gp-ring \.gp-fill\{animation:none\}/);
+    assert.doesNotMatch(css, /mix-blend-mode/);
+    assert.ok(rulesFor(css, '[data-games-view=progress][data-games-look=b] .gstage .plate').some((b) => /filter:blur\(var\(--blur-room\)\)/.test(b)), 'B blurs the plate');
+    assert.equal(rulesFor(css, '[data-games-view=progress][data-games-look=a] .gstage .plate').length, 0, 'A leaves the plate sharp');
+    assert.ok(rulesFor(css, '[data-games-view=progress] .gpath,[data-games-view=progress] .gstops').some((b) => /display:none/.test(b)) || rulesFor(css, '[data-games-view=progress] .gstops').some((b) => /display:none/.test(b)), 'the quest path is the Today page’s');
+    // The ladder layer is the plate's own size and place (page.css's .gstage), so the stops land on the painted path.
+    assert.ok(rulesFor(css, '.gp-ladder').some((b) => /position:fixed;left:0;top:0;width:max\(100vw,calc\(100vh \* 1672 \/ 941\)\);height:max\(100vh,calc\(100vw \* 941 \/ 1672\)\)/.test(b)));
+    assert.ok(mediaBlock(css, '(max-width:760px)').includes('.gp-ladder{position:relative'), 'on a phone the ladder is a list');
   });
 });

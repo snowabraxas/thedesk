@@ -9,6 +9,9 @@
 // Entering shows the map. Today's stop, the big button and the capsule's Play open the play view;
 // "See the map" brings the map back, and leaving the window (the map, closing the page, the tab
 // going away) calls its finish() first, so a round that got stuck and was abandoned still records.
+// The rail's "Your progress" and "Milestones" open the progress view (G-6: progress-lib.js and
+// progress-html.js), in the look Snow last chose, A (the climb) or B (the card), remembered in
+// localStorage under LOOK_KEY; "Today's game" and the capsule's "Back to today" return to the map.
 // Snow keeps The Desk open in more than one place: opening the page, and the tab coming back (sync,
 // from app.js), reload the progress when nothing here is waiting to be saved, and the summary is
 // read back from the server after every save, so the rank is the server's.
@@ -20,6 +23,8 @@ import {
   todayStop, torontoDate, wilaLineFor,
 } from './page-lib.js';
 import { asideHtml, noGameHtml, pathSvg, rankPillHtml, stopsHtml, streakPillHtml, toggleLabel, weekCardHtml, weekendSwitchHtml } from './page-html.js';
+import { LOOK_KEY, lookOf, progressView } from './progress-lib.js';
+import { lookSwitchHtml, progressHtml } from './progress-html.js';
 
 const TODAY_URL = '/api/games/today';
 const PROGRESS_URL = '/api/games/progress';
@@ -27,6 +32,23 @@ const PROGRESS_URL = '/api/games/progress';
 const $ = (s) => document.querySelector(s);
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const TITLE = { map: 'Ready to play, Snow?', play: 'Ready to play, Snow?', progress: 'Your climb so far, Snow' };
+
+// The look Snow chose for the progress page, from localStorage (which may be off or full: then the climb, and the choice holds for the session).
+function readLook() {
+  try {
+    return lookOf(localStorage.getItem(LOOK_KEY));
+  } catch {
+    return 'a';
+  }
+}
+function keepLook(look) {
+  try {
+    localStorage.setItem(LOOK_KEY, look);
+  } catch {
+    /* the choice holds for the session */
+  }
+}
 const minutesOf = (day) => (isObj(day) && Number.isInteger(day.time_limit_s) && day.time_limit_s > 0 ? Math.max(1, Math.round(day.time_limit_s / 60)) : 0);
 
 // A GET that hasn't answered in 10 s counts as failed (lib.js's GET_TIMEOUT), so a stuck one can't
@@ -49,7 +71,8 @@ export function createGamesPage({ toast, isReady = () => true, phase = () => 'mo
   let today = null; // GET /api/games/today's answer { date, weekday, today, long, sources }, or null
   let P = blankProgress(); // the progress as last loaded: { history, summary }
   const ownLines = {}; // the rounds this tab recorded, by key (what it saves)
-  let view = 'map'; // 'map' | 'play'
+  let view = 'map'; // 'map' | 'play' | 'progress'
+  let look = readLook(); // the progress page's look: 'a' (the climb) | 'b' (the card)
   let slot = 'day'; // 'day' | 'long' (the weekend's switch)
   let mode = 'solo'; // remembered for the session; the window's chips change it
   let win = null; // the mounted game window, while the play view is up
@@ -115,11 +138,21 @@ export function createGamesPage({ toast, isReady = () => true, phase = () => 'mo
 
   /* ---------- drawing ---------- */
 
+  // The progress page's view: the summary and the lists as loaded, this tab's own lines included in the history.
+  const progress = () => progressView({ summary: P.summary, history: history(), ladder: P.ladder, catalog: P.badge_catalog, today: today?.date ?? torontoDate(now()) });
+
   function renderCapsule(st) {
     const day = currentDay();
     const todays = todayStop(st);
-    $('#gamesDay').textContent = today ? dayLine({ date: today.date, slot, sources: today.sources, day }) : loaded ? 'Today’s game couldn’t be fetched. I’ll try again when you come back.' : 'Finding today’s game…';
-    $('#gamesWila').textContent = wilaLineFor(day, todays ? todays.state : 'today');
+    $('#gamesTitleText').textContent = TITLE[view] || TITLE.map;
+    if (view === 'progress') {
+      const pv = progress();
+      $('#gamesDay').textContent = pv.dayLine;
+      $('#gamesWila').textContent = pv.wila;
+    } else {
+      $('#gamesDay').textContent = today ? dayLine({ date: today.date, slot, sources: today.sources, day }) : loaded ? 'Today’s game couldn’t be fetched. I’ll try again when you come back.' : 'Finding today’s game…';
+      $('#gamesWila').textContent = wilaLineFor(day, todays ? todays.state : 'today');
+    }
     const aside = asideView(P.summary, st);
     $('#gamesRank').innerHTML = rankPillHtml(aside.rank);
     $('#gamesStreak').innerHTML = streakPillHtml(streakText(P.summary));
@@ -135,6 +168,22 @@ export function createGamesPage({ toast, isReady = () => true, phase = () => 'mo
 
   function renderAside(st) {
     $('#gamesAside').innerHTML = asideHtml(asideView(P.summary, st));
+  }
+
+  // The progress page, in the chosen look, from what is loaded now (redrawn with every render, so a
+  // catch-up or a round just recorded shows at once).
+  function renderProgress() {
+    $('#gamesLook').innerHTML = lookSwitchHtml(look);
+    $('#gamesProgressBody').innerHTML = progressHtml(progress(), look);
+  }
+
+  // The rail: "Today's game" is current on the map and while playing; "Your progress" and "Milestones" (the same page, scrolled) on the progress view.
+  function renderRail() {
+    for (const b of $('#gamesRail').querySelectorAll('[data-games-go]')) {
+      const on = b.dataset.gamesGo === 'today' ? view !== 'progress' : view === 'progress';
+      if (on) b.setAttribute('aria-current', 'true');
+      else b.removeAttribute('aria-current');
+    }
   }
 
   function renderSwitch() {
@@ -161,16 +210,23 @@ export function createGamesPage({ toast, isReady = () => true, phase = () => 'mo
     if (a && s.contains(a)) {
       if (a.dataset.stop) again = `[data-stop="${CSS.escape(a.dataset.stop)}"]`;
       else if (a.dataset.slot) again = `[data-slot="${CSS.escape(a.dataset.slot)}"]`;
+      else if (a.dataset.look) again = `[data-look="${CSS.escape(a.dataset.look)}"]`;
+      else if (a.dataset.rank) again = `[data-rank="${CSS.escape(a.dataset.rank)}"]`;
+      else if (a.dataset.badge) again = `[data-badge="${CSS.escape(a.dataset.badge)}"]`;
       else if (a.hasAttribute('data-games-play')) again = '[data-games-play]';
     }
     s.dataset.phase = phase();
     s.dataset.gamesView = view;
+    s.dataset.gamesLook = look;
     $('#gamesPlay').hidden = view !== 'play';
     $('#gamesWeek').hidden = view !== 'map';
+    $('#gamesProgress').hidden = view !== 'progress';
     const st = stops();
+    renderRail();
     renderCapsule(st);
     renderMap(st);
     renderAside(st);
+    if (view === 'progress') renderProgress();
     mountIfWaiting();
     renderSwitch();
     if (again && !s.contains(document.activeElement)) {
@@ -226,7 +282,7 @@ export function createGamesPage({ toast, isReady = () => true, phase = () => 'mo
       .catch(() => {});
   }
 
-  /* ---------- the two views ---------- */
+  /* ---------- the three views ---------- */
 
   function showPlay() {
     if (view !== 'play') {
@@ -245,6 +301,33 @@ export function createGamesPage({ toast, isReady = () => true, phase = () => 'mo
     window.scrollTo(0, 0);
     const todays = section().querySelector('.gstop[aria-current="step"]');
     (todays || $('#gamesWeekBody [data-games-play]') || $('#gamesToggle')).focus({ preventScroll: true });
+  }
+
+  // The progress page (the rail's "Your progress"), or the same page scrolled to its milestones (the
+  // rail's "Milestones"). A playing round is left first, as "See the map" leaves it.
+  function showProgress({ milestones = false } = {}) {
+    leaveWindow();
+    view = 'progress';
+    render();
+    const target = milestones ? $('#gamesMilestones') : null;
+    if (target) {
+      target.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+      target.focus({ preventScroll: true });
+    } else {
+      window.scrollTo(0, 0);
+      $('#gamesProgressTitle').focus({ preventScroll: true });
+    }
+  }
+
+  // The look switch: the choice is kept for next time and the page redrawn in place.
+  function pickLook(l) {
+    const next = lookOf(l);
+    if (next === look) return;
+    look = next;
+    keepLook(look);
+    render();
+    const btn = section().querySelector(`[data-look="${look}"]`);
+    if (btn) btn.focus({ preventScroll: true });
   }
 
   function pickSlot(s) {
@@ -270,10 +353,15 @@ export function createGamesPage({ toast, isReady = () => true, phase = () => 'mo
     if (!b || !section().contains(b)) return;
     if (b.dataset.stop) onStop(b.dataset.stop);
     else if (b.dataset.slot) pickSlot(b.dataset.slot);
+    else if (b.dataset.look) pickLook(b.dataset.look);
+    else if (b.dataset.rank || b.dataset.badge) toast(b.getAttribute('aria-label') || ''); // a ladder stop or a badge pin says what it is
     else if (b.hasAttribute('data-games-play')) showPlay();
     else if (b.id === 'gamesToggle') view === 'map' ? showPlay() : showMap();
+    else if (b.dataset.gamesGo === 'progress') showProgress();
+    else if (b.dataset.gamesGo === 'milestones') showProgress({ milestones: true });
     else if (b.dataset.gamesGo === 'today') {
       if (view === 'map') showPlay();
+      else if (view === 'progress') showMap();
       else {
         $('#gamesPlayTitle').scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
         $('#gamesPlayTitle').focus({ preventScroll: true });
