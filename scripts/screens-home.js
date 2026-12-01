@@ -102,6 +102,14 @@ function reachesAgentHouse(target) {
     if (path.dirname(cur) === cur) return false;
   }
 }
+// The guard checks, then writes: it is not atomic. A hostile process could swap a folder for a symlink
+// between the check and the write; that race isn't defended against (a note, not a fix).
+// Each file is written as a new one (removed first, then created with 'wx'), so a hard link in a test Desk
+// to a file in agent-house (same inode, so its real path says nothing) is unlinked, never written through.
+function writeNew(file, text) {
+  fs.rmSync(file, { force: true });
+  fs.writeFileSync(file, text, { flag: 'wx' });
+}
 const refuse = (where) => {
   console.error(`screens-home: refusing to write to ${where}: it is in or holds ~/agent-house, Snow's real Desk data (or a link that leads nowhere).`);
   process.exit(2);
@@ -168,17 +176,17 @@ for (const target of [path.join(home, MARKER), breakingPath(home), newsPath(home
   if (reachesAgentHouse(target)) refuse(target);
 }
 fs.mkdirSync(path.dirname(breakingPath(home)), { recursive: true });
-fs.writeFileSync(path.join(home, MARKER), 'Made by scripts/screens-home.js for screenshots. Safe to delete.\n');
+writeNew(path.join(home, MARKER), 'Made by scripts/screens-home.js for screenshots. Safe to delete.\n');
 // A state from an earlier run must not shadow this one: the server would show its last good copy.
 for (const old of [newsPath(home), lastGoodPath(home, 'news')]) fs.rmSync(old, { force: true });
-if (news) fs.writeFileSync(newsPath(home), `${JSON.stringify(news, null, 2)}\n`);
+if (news) writeNew(newsPath(home), `${JSON.stringify(news, null, 2)}\n`);
 
 let breakingAt = '';
 if (withBreaking) {
   const breaking = JSON.parse(fs.readFileSync(SAMPLE_BREAKING_PATH, 'utf8'));
   breaking.at = `${day}T08:30:00${offset}`;
   breakingAt = breaking.at;
-  fs.writeFileSync(breakingPath(home), `${JSON.stringify(breaking, null, 2)}\n`);
+  writeNew(breakingPath(home), `${JSON.stringify(breaking, null, 2)}\n`);
 } else {
   fs.rmSync(breakingPath(home), { force: true });
 }
@@ -208,8 +216,8 @@ if (used) {
   const first = (shown.stories[0] ?? shown.more[0]).id;
   const newsState = { read: { [`${shown.edition}/${news ? '' : 'sample-'}${first}`]: tick() }, dismissed: {}, shelfOpen: false, awarded: {} };
   fs.mkdirSync(path.dirname(statePath(home, 'product-feed')), { recursive: true });
-  fs.writeFileSync(statePath(home, 'product-feed'), `${JSON.stringify(product, null, 2)}\n`);
-  fs.writeFileSync(statePath(home, 'news'), `${JSON.stringify(newsState, null, 2)}\n`);
+  writeNew(statePath(home, 'product-feed'), `${JSON.stringify(product, null, 2)}\n`);
+  writeNew(statePath(home, 'news'), `${JSON.stringify(newsState, null, 2)}\n`);
 }
 
 const nowFlag = `--now=${day}T${state === 'early' ? '05' : '10'}:00:00${offset}`;

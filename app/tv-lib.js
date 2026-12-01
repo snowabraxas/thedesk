@@ -2,10 +2,13 @@
 // Pure: no DOM, no network. Imported by app.js in the browser and by test/tv-lib.test.js in Node.
 //
 // The signals come from news.signals() (tvSignals in news-lib.js): { unread, total, breaking, sample,
-// loaded, stale }, where `unread` counts unread top stories, `breaking` is a breaking story Snow hasn't
-// dismissed (exactly when the News page shows its banner) and `stale` says the page is in its stale state.
+// loaded, stale, ahead, stateMissing }, where `unread` counts unread top stories, `breaking` is a breaking
+// story Snow hasn't dismissed (exactly when the News page shows its banner), `stale` says the page is in its
+// stale state (`ahead`: because the edition is dated days ahead) and `stateMissing` that her News state
+// couldn't load.
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const NBSP = '\u00a0';
 
 /**
  * How the TV shows in the room.
@@ -31,9 +34,12 @@ export function tvLook(signals, name = 'News') {
 /**
  * The TV's name and its row in the room's desk list (N6), so both say the News page's state and a
  * breaking story together:
- * - row: "3 new", "No new edition" (a stale edition, N7), "Not ready yet" (no edition or no News state),
- *   "All read" (every top story read) or '' (an edition with no top stories), then " · breaking story"
- *   while one waits: "No new edition · breaking story", "Not ready yet · breaking story"
+ * - row: "3 new", "No new edition" (a stale edition, N7), "Not ready yet" (no edition, or one dated days
+ *   ahead: the page says today's is still being written), "All read" (every top story read) or '' (an
+ *   edition with no top stories, or Snow's News state couldn't load), then " · breaking story" while one
+ *   waits: "No new edition · breaking story", "Not ready yet · breaking story"
+ * - rowShown: the row as drawn, each part kept whole (no-break spaces inside "No new edition" and
+ *   "breaking story"), so a narrow row only breaks after the dot; `row` (normal spaces) is for its aria-label
  * - tag: the TV's full tag and its name for screen readers: "News", then what the row says except
  *   "All read" (an all-read TV is just "News", as N5 made it): "News · No new edition · breaking story"
  * - short (the tag on a touch screen), on and breaking: tvLook's, unchanged ("News" or "News · 3 new";
@@ -47,13 +53,15 @@ export function newsWords(signals, name = 'News') {
   let status = '';
   if (look.on) status = look.short.slice(name.length + 3);
   else if (!loaded) status = 'Not ready yet';
-  else if (s.stale === true) status = 'No new edition';
+  else if (s.stateMissing === true) status = '';
+  else if (s.stale === true) status = s.ahead === true ? 'Not ready yet' : 'No new edition';
   else if (Number.isSafeInteger(s.total) && s.total > 0) status = 'All read';
-  const breaking = look.breaking ? 'breaking story' : '';
+  const parts = [status, look.breaking ? 'breaking story' : ''].filter(Boolean);
   return {
     ...look,
-    row: [status, breaking].filter(Boolean).join(' · '),
-    tag: [name, status === 'All read' ? '' : status, breaking].filter(Boolean).join(' · '),
+    row: parts.join(' · '),
+    rowShown: parts.map((p) => p.replace(/ /g, NBSP)).join(`${NBSP}· `),
+    tag: [name, status === 'All read' ? '' : status, ...parts.slice(status ? 1 : 0)].filter(Boolean).join(' · '),
   };
 }
 

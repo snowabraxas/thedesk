@@ -201,6 +201,32 @@ describe('a stale edition kept under the can\'t-reach panel is still stale for t
   });
 });
 
+describe('the room and the page agree in the corners (N7)', () => {
+  test("the News state couldn't load but the edition did: the room says \"News\" (no \"Not ready yet\"), and keeps a known breaking story", async () => {
+    const p = open('2026-11-30T10:00:00-05:00', (s) => {
+      s.edition = edition('2026-11-30');
+      s.breaking = { id: 'b1', rank: 1, headline: 'A big vote', at: '2026-11-30T08:30:00-05:00', sources: [] };
+    });
+    const real = globalThis.fetch; // the fake server's (page.restore() puts the real one back)
+    globalThis.fetch = async (url, o) => (String(url) === '/api/news/state' && (!o || !o.method || o.method === 'GET') ? { ok: false, status: 503, headers: { get: () => null }, json: async () => ({}), text: async () => 'down' } : real(url, o));
+    await p.start();
+    const s = p.news.signals();
+    assert.equal(s.stateMissing, true);
+    assert.equal(s.unread, 0, 'no story counted as unread: her reads are unknown');
+    assert.equal(newsWords(s).tag, 'News · breaking story');
+    assert.equal(newsWords(s).row, 'breaking story');
+    assert.equal(state(), 'fresh', 'while the page shows today\'s stories');
+  });
+
+  test('an edition dated two days ahead: the page says today\'s is still being written, the room "Not ready yet"', async () => {
+    const p = open('2026-11-30T10:00:00-05:00', (s) => { s.edition = edition('2026-12-02'); });
+    await p.start();
+    assert.equal(state(), 'stale');
+    assert.match(page.$('#newsStatus').innerHTML, /still being written/);
+    assert.equal(newsWords(p.news.signals()).row, 'Not ready yet');
+  });
+});
+
 describe('the room left open picks up the new edition by itself (N7)', () => {
   test('stale at 5:50, the edition written at 5:55, "3 new" by 6:01 with no tab return', async () => {
     let checked = 0;

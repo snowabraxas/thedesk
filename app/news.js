@@ -24,7 +24,7 @@ import { GET_TIMEOUT, createStateClient, newestAnswer, timeoutSignal } from './l
 import {
   READ_XP, blankNewsState, breakingView, buildNewsView, dateLine, dismissBreaking, greeting, isBreakingToday,
   isBreakingVisible, keepEdition, looksLikeEdition, newsLine, newsSource, nextCheckAt, normalizeNewsState, pageState,
-  readStory, seenRealEdition, singleFlight, tvSignals,
+  readStory, seenRealEdition, singleFlight, tvSignals, tvSignalsWithoutState, editionAhead,
 } from './news-lib.js';
 import { breakingHtml, glanceHtml, shelfItemHtml, statusHtml, topStoriesHtml } from './news-html.js';
 
@@ -398,13 +398,19 @@ export function createNewsPage({ award, toast, isReady, canAward, reloadXpState 
     flush: () => store.flush(),
     render,
     /**
-     * For the TV in the room (N5): { unread, total, breaking, sample, loaded, stale } from the edition,
-     * breaking story and News state; null (a quiet TV) until Snow's News state has loaded, so a page that
-     * opened while the server was down never shows stories she has read or a banner she has dismissed as
-     * new. A breaking story counts only on its own Toronto day (todaysBreaking), like the banner. stale:
-     * the edition is older than yesterday, by its own date, even when the last fetch failed (N7).
+     * For the TV in the room (N5): { unread, total, breaking, sample, loaded, stale, ahead, stateMissing }
+     * from the edition, breaking story and News state. Until Snow's News state has loaded (or when it
+     * couldn't), no story counts as unread, so a page that opened while the server was down never shows
+     * stories she has read as new; whether an edition loaded and a known breaking story still count, as the
+     * page shows them (tvSignalsWithoutState). A breaking story counts only on its own Toronto day
+     * (todaysBreaking), like the banner. stale: the edition is older than yesterday, by its own date, even
+     * when the last fetch failed (N7); ahead: dated more than a day ahead instead.
      */
-    signals: () => (store.canSave ? tvSignals(news, todaysBreaking(), N, { stale: keptEditionState().state === 'stale' }) : null),
+    signals: () => {
+      if (!store.canSave) return tvSignalsWithoutState(news, todaysBreaking());
+      const kept = keptEditionState();
+      return tvSignals(news, todaysBreaking(), N, { stale: kept.state === 'stale', ahead: editionAhead(news, Date.now()) });
+    },
     /** The room has been drawn: keep the midnight and 5:30 to 6:30 checks going while it is on screen. */
     watch: () => scheduleChecks(),
     /** The last reload of the News state was skipped or dropped because of a change here. */

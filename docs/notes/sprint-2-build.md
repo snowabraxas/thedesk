@@ -778,7 +778,7 @@ The tester and the attacker both passed eeb215e with no blockers. These are the 
 
    Without a breaking story, the same words without " · breaking story". The TV's name now also says "No new edition" or "Not ready yet" (it said just "News"). An all-read TV is still just "News", as N5 made it.
    - The mark, the glow and the short tag on phones ("News", "News · 3 new") are unchanged. The row is bold while something is new: unread stories, or a breaking story.
-   - Measured in Chrome: the row never clips at 320, 360, 375, 390 or 430. At 320 and 360 the longest rows wrap at the dot onto two lines (the row grows from 58 to 62px); from 375 they fit on one. The hovered tag with a mouse at 1024, 1280 and 1440 is one line, inside the painting, and nothing is painted over its letters.
+   - Measured in Chrome: the row never clips at 320, 360, 375, 390 or 430. (Corrected in the last round below: at 320 to 360 the longest rows broke inside "breaking story", not at the dot. They now break only after the dot.) The hovered tag with a mouse at 1024, 1280 and 1440 is one line, inside the painting, and nothing is painted over its letters.
    - The audit's states pass now measures the desk list with the two longest rows at 390 in every light, and at 844x390 and 768x1024 in the morning.
 3. **The sample's date line** read "Monday 7 December", the sample file's made-up date a week ahead. While the sample shows, the date line is today's in Toronto: "Monday 30 November · Morning edition · Sample stories" (`dateLine` in `news-lib.js`). A real edition keeps its own date. The sample file is unchanged.
 4. **The room checks by itself.** While the room is on screen, News's midnight and 5:30 to 6:30 checks run there too. The checks run while `#news` or the room shows (`roomShown`), `renderRoom` ends with `news.watch()`, and each check's answer redraws the room (`onChecked`). They are counted from the last answer and stop on another desk or a hidden tab, as on the News page. Fake-clock test: stale at 5:50, the edition written at 5:55, and "3 new" (TV "News · 3 new") by 6:01 with no tab return. On another desk nothing is asked.
@@ -807,3 +807,30 @@ The tester and the attacker both passed eeb215e with no blockers. These are the 
   - `stale-room-morning-{390,1440}.png` and `stale-breaking-room-morning-{390,1440}.png`: the room, with the TV quiet; with the breaking story, the TV's mark shows.
 
 Not changed here: two tabs marking the same story read at the same instant pay XP twice (a known follow-up, not N7's).
+
+### N7 last small round (on c3a8057)
+
+The re-check passed all seven fixes. Six small things followed, each with tests that fail with its fix taken out.
+
+1. **The row breaks only after the dot.** At 320 to 360 it broke inside "breaking story" ("No new edition · breaking" / "story"). `newsWords` now also gives `rowShown`: each part's spaces are no-break spaces, and the dot is joined to the part before it, so the only place to break is after "·". The row draws `rowShown`; its aria-label keeps the normal words. Measured in Chrome:
+
+   | Width | Stale, breaking story | No edition, breaking story | All read, breaking story |
+   | --- | --- | --- | --- |
+   | 320 | "No new edition ·" / "breaking story" | "Not ready yet ·" / "breaking story" | "All read ·" / "breaking story" |
+   | 340 | "No new edition ·" / "breaking story" | "Not ready yet ·" / "breaking story" | one line |
+   | 360 | "No new edition ·" / "breaking story" | one line | one line |
+
+   "3 new · breaking story" fits on one line at every width. Nothing clips.
+2. **"News" keeps its width at 320.** It was squeezed to 30px; it needs 38. `.dl.open .dlname{flex-shrink:0}`, so the state wraps instead. Measured: 38px at 320, 340 and 360.
+3. **No redraw mid-zoom.** The 750ms zoom into a desk counts as leaving the room (`roomShown` also needs `#frame` without `.zoom`). Back in the room, the checks start again once the zoom has gone (`news.watch()` after it is removed).
+4. **Hard links in a test Desk.** A file in a test Desk hard-linked to one in agent-house has the same inode, so its real path says nothing. Every file `screens-home` writes is now removed first and created new (`writeNew`, flag `wx`), so a hard link is unlinked, never written through. The test (pretend HOME) hard-links the marker, `breaking.json`, `news.json` and both `state.json` files (with `--used`): each agent-house file is unchanged and keeps its own inode. A line in the script says the guard is check-then-write, not atomic (a race needs a hostile process; not defended).
+5. **The News state couldn't load, the edition did.** The room said "Not ready yet" while the page showed today's stories. `signals()` now gives `tvSignalsWithoutState`: no story counted as unread (her reads are unknown, so no glow and no count). Whether an edition loaded still counts, and so does a known breaking story, as the page shows them. The TV is "News" (or "News · breaking story", with its mark) and the row is empty (or "breaking story"). With no edition either, it is still "Not ready yet".
+6. **An edition dated two or more days ahead** (a wrong clock): the page says today's is still being written, so the room now says "Not ready yet", not "No new edition" (`editionAhead` in `news-lib.js`, the `ahead` signal). The TV stays quiet.
+
+**Checked.**
+- `npm test`: 1,587 pass.
+- Room view (`--views=room --passes=contrast,states`, each under `timeout 1200`, test Desks on 4450 and 4451, md5-identical before and after): fresh exit 0 in 213 s, used exit 0 in 210 s. Nothing is under 4.5:1 and no control is under a finger. The desk list with the two long News rows at 390 is worst at 5.13 (fresh) and 4.80 (used; its Product Feed row, "All read").
+
+**Screens re-shot:** `stale-desklist-390.png` and `stale-breaking-desklist-390.png`, and a new `stale-breaking-desklist-360.png` ("No new edition ·" / "breaking story"). Test Desks in `.tmp-n7/s2`, port 4452, each md5-identical before and after.
+
+Not N7: Wila's room line before sunrise says "Evening" (it follows the light): a follow-up.

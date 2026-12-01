@@ -13,6 +13,7 @@ import { checkBreakingFile, validateNews } from '../server/news-schema.js';
 import { buildNewsView, editionState, seenRealEdition } from '../app/news-lib.js';
 
 const SCRIPT = path.join(REPO_ROOT, 'scripts', 'screens-home.js');
+const SOURCE = fs.readFileSync(SCRIPT, 'utf8');
 const tmpDirs = [];
 after(() => { for (const d of tmpDirs) fs.rmSync(d, { recursive: true, force: true }); });
 
@@ -241,6 +242,10 @@ describe('scripts/screens-home.js never writes into ~/agent-house, however the p
     refused(path.join(root, 'dangling', 'x'), 'a symlink that leads nowhere (yet) inside agent-house');
   });
 
+  test('the guard says it is check-then-write, not atomic', () => {
+    assert.match(SOURCE, /The guard checks, then writes: it is not atomic\./);
+  });
+
   test('a test Desk of its own whose desks folder became a symlink into agent-house: nothing written or removed', () => {
     const desk = path.join(root, 'desk');
     assert.equal(asFake(desk, '--state=fresh', `--day=${DAY}`).status, 0, 'an ordinary test Desk is fine');
@@ -254,5 +259,34 @@ describe('scripts/screens-home.js never writes into ~/agent-house, however the p
     const r = asFake(path.join(root, 'agent-house-test'), '--state=sample', `--day=${DAY}`);
     assert.equal(r.status, 0, r.stderr);
     assert.deepEqual(snapshot(), before);
+  });
+
+  // (Last: it adds files to the pretend agent-house.)
+  test('hard links in a test Desk to files in agent-house are unlinked, never written through', () => {
+    const desk = path.join(root, 'linked');
+    assert.equal(asFake(desk, '--state=fresh', `--day=${DAY}`, '--used').status, 0);
+    const pairs = [
+      [path.join(desk, '.screens-home'), path.join(agentHouse, 'marker-twin')],
+      [breakingPath(desk), path.join(agentHouse, 'desks', 'news', 'breaking.json')],
+      [newsPath(desk), path.join(agentHouse, 'desks', 'news', 'news.json')],
+      [statePath(desk, 'news'), path.join(agentHouse, 'desks', 'news', 'state.json')],
+      [statePath(desk, 'product-feed'), path.join(agentHouse, 'desks', 'product-feed', 'state.json')],
+    ];
+    const kept = {};
+    for (const [mine, theirs] of pairs) {
+      fs.mkdirSync(path.dirname(theirs), { recursive: true });
+      if (!fs.existsSync(theirs)) fs.writeFileSync(theirs, `Snow's ${path.basename(theirs)}\n`);
+      kept[theirs] = fs.readFileSync(theirs, 'utf8');
+      fs.rmSync(mine);
+      fs.linkSync(theirs, mine);
+      assert.equal(fs.statSync(mine).ino, fs.statSync(theirs).ino, 'the same file, two names');
+    }
+    const r = asFake(desk, '--state=fresh', `--day=${DAY}`, '--used');
+    assert.equal(r.status, 0, r.stderr);
+    for (const [mine, theirs] of pairs) {
+      assert.equal(fs.readFileSync(theirs, 'utf8'), kept[theirs], `${path.relative(agentHouse, theirs)} untouched`);
+      assert.notEqual(fs.statSync(mine).ino, fs.statSync(theirs).ino, `${path.relative(desk, mine)} is a new file`);
+      assert.equal(fs.statSync(theirs).nlink, 1, 'and agent-house keeps its own');
+    }
   });
 });

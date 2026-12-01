@@ -922,7 +922,8 @@ async function run() {
         ].map(n7 => ({
           ...n7, n7room: true, name: `N7 desk list, ${n7.name}`, root: '#deskList',
           setup: ctx => forceNews(ctx, n7),
-          act: async p => { await p.waitForFunction(w => document.querySelector('.dl[data-id="news"] .dlstate')?.textContent === w, n7.row, { timeout: 15000 }); },
+          // (The row is drawn with no-break spaces inside each part: read as plain spaces here.)
+          act: async p => { await p.waitForFunction(w => document.querySelector('.dl[data-id="news"] .dlstate')?.textContent.replace(/\u00a0/g, ' ') === w, n7.row, { timeout: 15000 }); },
         })),
       ],
       feed: [

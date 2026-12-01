@@ -264,7 +264,8 @@ function renderRoom() {
       const total = isFeed ? feed.articles.length : 0;
       const fresh = label.startsWith(`${o.name} · `) ? label.slice(o.name.length + 3) : '';
       const state = o.go ? (isTv ? tv.row : fresh || (total > 0 ? 'All read' : total < 0 || (isFeed && !total) ? 'Not ready yet' : '')) : locked ? `level ${o.lock}` : 'coming soon';
-      row.querySelector('.dlstate').textContent = o.go ? state : locked ? `· level ${o.lock}` : '';
+      // The News row as drawn keeps "No new edition" and "breaking story" whole (tv.rowShown); its name reads normally.
+      row.querySelector('.dlstate').textContent = o.go ? (isTv ? tv.rowShown : state) : locked ? `· level ${o.lock}` : '';
       row.setAttribute('aria-label', state ? `${o.name} · ${state}` : o.name);
       // Bold while there is something new: unread stories or articles, or a breaking story.
       row.classList.toggle('new', !!o.go && (isTv ? tv.on || tv.breaking : !!fresh));
@@ -305,7 +306,8 @@ function route() {
   // Back in the room: what was read or dismissed shows at once, then a fresh catch-up round fetches the
   // edition and breaking story again (a new morning edition, a new breaking story) and the TV redraws.
   // A failed fetch keeps what was there; the room redraws either way.
-  else { requestAnimationFrame(() => requestAnimationFrame(() => $('#frame').classList.remove('zoom'))); renderRoom(); if (ready) catchUp({ force: true }); }
+  // (The checks start again once the zoom has gone: the room counts as on screen only then.)
+  else { requestAnimationFrame(() => requestAnimationFrame(() => { $('#frame').classList.remove('zoom'); news.watch(); })); renderRoom(); if (ready) catchUp({ force: true }); }
 }
 
 /* ================= the feed ================= */
@@ -675,7 +677,8 @@ setInterval(() => { if (!preview) renderRoom(); }, 60e3);
 // While the room is on screen, News's timed checks (midnight, 5:30 to 6:30) run there too and redraw it.
 const news = createNewsPage({
   award, toast, isReady: () => ready, canAward: () => store.canSave, reloadXpState: reloadState,
-  roomShown: () => !$('#room').hidden, onChecked: () => { if (!$('#room').hidden) renderRoom(); },
+  // Zooming into a desk (750 ms) counts as leaving the room: no redraw mid-zoom.
+  roomShown: () => !$('#room').hidden && !$('#frame').classList.contains('zoom'), onChecked: () => { if (!$('#room').hidden) renderRoom(); },
 });
 
 /* ================= the Games desk ================= */

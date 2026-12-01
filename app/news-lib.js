@@ -447,6 +447,16 @@ export function editionState({ news = null, fetchFailed = false, now = Date.now(
   return { state, today: isToday(age), label, status, quiet };
 }
 
+/**
+ * True when a real edition is dated more than a day ahead of today in Toronto (a wrong clock somewhere):
+ * editionState calls it stale, but its page says today's edition is still being written, so the room
+ * says "Not ready yet" for it, not "No new edition".
+ */
+export function editionAhead(news, now = Date.now()) {
+  const n = looksLikeEdition(news) && news.sample !== true ? news : null;
+  return !!n && isCalendarDate(n.edition) && daysBetween(n.edition, torontoDate(now)) < -1;
+}
+
 /** The heading while the page holds a state only the clock has moved on (pageState): no day named. */
 function neutralLabel(count) {
   if (count >= 2) return `Top ${count}`;
@@ -590,9 +600,21 @@ export function dismissBreaking(N, at, now = Date.now()) {
  * tell "not ready yet" from an edition with no stories.
  * stale: the News page is in its stale state (an edition older than yesterday: "No new edition since
  * Tuesday."), so the room doesn't call its unread stories new (N7; the caller knows the page's state).
- * @returns {{ unread: number, total: number, breaking: boolean, sample: boolean, loaded: boolean, stale: boolean }}
+ * ahead: stale because it is dated more than a day ahead (the page says today's is still being written).
+ * stateMissing: false here; true from tvSignalsWithoutState.
+ * @returns {{ unread: number, total: number, breaking: boolean, sample: boolean, loaded: boolean, stale: boolean, ahead: boolean, stateMissing: boolean }}
  */
-export function tvSignals(news, breaking, state, { stale = false } = {}) {
+export function tvSignals(news, breaking, state, { stale = false, ahead = false } = {}) {
   const v = buildNewsView(news, state);
-  return { unread: v.total - v.readCount, total: v.total, breaking: isBreakingVisible(breaking, state), sample: v.sample, loaded: v.edition !== '', stale: stale === true };
+  return { unread: v.total - v.readCount, total: v.total, breaking: isBreakingVisible(breaking, state), sample: v.sample, loaded: v.edition !== '', stale: stale === true, ahead: stale === true && ahead === true, stateMissing: false };
+}
+
+/**
+ * The same, when Snow's News state couldn't load (her reads and dismissals are unknown): no stories are
+ * counted (unread 0, so the TV doesn't glow), but whether an edition loaded and a breaking story that is
+ * known still count, as the News page shows them. stateMissing: true, so the room says nothing about reads.
+ */
+export function tvSignalsWithoutState(news, breaking) {
+  const v = buildNewsView(news, null);
+  return { unread: 0, total: 0, breaking: isBreakingVisible(breaking, null), sample: v.sample, loaded: v.edition !== '', stale: false, ahead: false, stateMissing: true };
 }

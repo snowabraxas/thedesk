@@ -350,7 +350,7 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
   .dl{width:100%;min-height:48px;display:flex;align-items:center;gap:12px;padding:8px 14px;border-radius:var(--radius-md);border:1px solid var(--glass-edge);background:var(--pill-tint);color:var(--beige);text-align:left}
   .dl:hover{background:var(--midnight-green)}
   .dl.open{min-height:58px;padding:10px 16px}
-  .dl.open .dlname{font:600 16px/1.2 var(--font-display)}
+  .dl.open .dlname{font:600 16px/1.2 var(--font-display);flex-shrink:0}
   .dl .dlstate{margin-left:auto;font-size:13px;color:var(--on-glass-muted);text-align:right}
   .dl.open.new .dlstate{color:var(--beige);font-weight:600}
   .dlsoon .dl{width:auto;min-height:44px;gap:5px;padding:0 15px;border-radius:var(--radius-pill)}

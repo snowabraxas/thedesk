@@ -502,18 +502,26 @@ describe('N6: polish at 390 px and contrast', () => {
     assert.match(js, /isTv \? tv\.row :/);
     // The edition's own age decides it (news.js), a failed fetch or not, and the TV doesn't count a stale
     // edition's stories (tv-lib.js).
-    assert.match(read('news.js'), /tvSignals\(news, todaysBreaking\(\), N, \{ stale: keptEditionState\(\)\.state === 'stale' \}\)/);
+    assert.match(read('news.js'), /tvSignals\(news, todaysBreaking\(\), N, \{ stale: kept\.state === 'stale', ahead: editionAhead\(news, Date\.now\(\)\) \}\)/);
+    // Drawn with each part whole (no-break spaces), read by its normal words.
+    assert.match(js, /textContent = o\.go \? \(isTv \? tv\.rowShown : state\) :/);
+    assert.match(js, /row\.setAttribute\('aria-label', state \? `\$\{o\.name\} · \$\{state\}` : o\.name\);/);
     assert.match(read('news.js'), /const keptEditionState = \(\) => pageState\(\{ news, fetchFailed: false, now: new Date\(\), answeredAt, seenReal: seenRealEdition\(N\) \}\);/);
     assert.match(read('tv-lib.js'), /const unread = s\.stale !== true && /);
   });
 
   test('the room keeps News\'s timed checks going while it is on screen, and redraws when one has asked (N7)', () => {
     const js = read('app.js');
-    assert.match(js, /roomShown: \(\) => !\$\('#room'\)\.hidden, onChecked: \(\) => \{ if \(!\$\('#room'\)\.hidden\) renderRoom\(\); \},/);
+    // Zooming into a desk counts as leaving the room: a check due then never redraws it mid-zoom.
+    assert.match(js, /roomShown: \(\) => !\$\('#room'\)\.hidden && !\$\('#frame'\)\.classList\.contains\('zoom'\), onChecked: \(\) => \{ if \(!\$\('#room'\)\.hidden\) renderRoom\(\); \},/);
     assert.match(js, /\$\('#wilaLine'\)\.textContent = wilaLine\(p, unread, feed\.articles\.length > 0\);[\s\S]{0,200}news\.watch\(\);\n\}/, 'renderRoom ends by keeping the checks going');
     const nj = read('news.js');
     assert.match(nj, /const watching = \(\) => !\$\('#news'\)\.hidden \|\| roomShown\(\);/);
     assert.match(nj, /watch: \(\) => scheduleChecks\(\),/);
+  });
+
+  test('the desk list keeps the News name whole at 320: it never shrinks, the state wraps instead', () => {
+    assert.ok(rulesFor(css(), '.dl.open .dlname').some((b) => /flex-shrink:0/.test(b)));
   });
 
   test('the desk list\'s state words wrap rather than clip (the News row can say "No new edition · breaking story")', () => {
@@ -720,7 +728,8 @@ describe('app/app.js', () => {
     const js = read('app.js');
     assert.match(js, /Promise\.all\(\[loadState\(\), loadFeed\(\), news\.load\(\)\]\)\.then\(\(\) => \{ ready = true; renderAll\(\); \}\);/);
     // Back in the room: drawn at once from what is in memory, then a fresh catch-up round.
-    assert.match(js, /else \{ requestAnimationFrame\(\(\) => requestAnimationFrame\(\(\) => \$\('#frame'\)\.classList\.remove\('zoom'\)\)\); renderRoom\(\); if \(ready\) catchUp\(\{ force: true \}\); \}/);
+    // (N7: News's timed checks start again once the zoom has gone.)
+    assert.match(js, /else \{ requestAnimationFrame\(\(\) => requestAnimationFrame\(\(\) => \{ \$\('#frame'\)\.classList\.remove\('zoom'\); news\.watch\(\); \}\)\); renderRoom\(\); if \(ready\) catchUp\(\{ force: true \}\); \}/);
     // The tab coming back goes through the same round (syncTab), and the room redraws once after it,
     // whether the round worked or failed (never an error in the room).
     assert.match(js, /const catchUp = createRefresher\(catchUpRound, drawCaughtUp\);/);
@@ -779,10 +788,12 @@ describe('app/app.js', () => {
     assert.match(js, /feed\.articles\.length \? false : loadFeed\(\)/);
     assert.match(js, /return feedChanged \|\| gotFeed;/);
     assert.match(js, /return feed\.articles\.length > 0;\s*\}/);
-    // ... and until Snow's News state has loaded, the TV gets no signals: a quiet TV, never her
-    // read stories or dismissed banner shown as new.
+    // ... and until Snow's News state has loaded (or when it couldn't), no story counts as unread: never
+    // her read stories shown as new. Since N7 the room still knows whether an edition loaded and a known
+    // breaking story, as the page shows them (tvSignalsWithoutState), so it says "News", not "Not ready yet".
     // (N7: and a breaking story counts only on its own Toronto day, as on the banner.)
-    assert.match(nj, /signals: \(\) => \(store\.canSave \? tvSignals\(news, todaysBreaking\(\), N, \{ stale: keptEditionState\(\)\.state === 'stale' \}\) : null\),/);
+    assert.match(nj, /if \(!store\.canSave\) return tvSignalsWithoutState\(news, todaysBreaking\(\)\);/);
+    assert.match(nj, /const kept = keptEditionState\(\);\s*return tvSignals\(news, todaysBreaking\(\), N, \{ stale: kept\.state === 'stale', ahead: editionAhead\(news, Date\.now\(\)\) \}\);/);
   });
 
   test('every GET gives up after 10 s, so a stuck one cannot keep a catch-up round running', () => {

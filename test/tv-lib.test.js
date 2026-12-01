@@ -141,6 +141,33 @@ describe('newsWords: the TV\'s name and its desk-list row say the page\'s state 
     }
   });
 
+  test('drawn, each part stays whole: no-break spaces inside "No new edition" and "breaking story", so the only break is after the dot', () => {
+    const NB = '\u00a0';
+    for (const s of [sig({ unread: 3, stale: true, breaking: true }), sig({ total: 0, loaded: false, breaking: true }), sig({ breaking: true }), sig({ unread: 12, breaking: true })]) {
+      const w = newsWords(s);
+      assert.equal(w.rowShown.replaceAll(NB, ' '), w.row, 'the same words');
+      assert.equal(w.rowShown.split(' ').length, 2, `one ordinary space, after the dot: ${JSON.stringify(w.rowShown)}`);
+      assert.ok(w.rowShown.includes(`${NB}· `), 'the dot stays at the end of the first line');
+    }
+    assert.equal(newsWords(sig({ unread: 3, stale: true, breaking: true })).rowShown, `No${NB}new${NB}edition${NB}· breaking${NB}story`);
+    assert.equal(newsWords(sig({ unread: 3, stale: true })).rowShown, `No${NB}new${NB}edition`);
+    assert.equal(newsWords(sig({ total: 0 })).rowShown, '');
+  });
+
+  test("Snow's News state couldn't load but the edition did: plain \"News\" and an empty row, a known breaking story kept", () => {
+    const missing = { unread: 0, total: 0, breaking: false, sample: false, loaded: true, stale: false, ahead: false, stateMissing: true };
+    assert.deepEqual([newsWords(missing).tag, newsWords(missing).row, newsWords(missing).on], ['News', '', false]);
+    assert.deepEqual([newsWords({ ...missing, breaking: true }).tag, newsWords({ ...missing, breaking: true }).row], ['News · breaking story', 'breaking story']);
+    assert.equal(newsWords({ ...missing, breaking: true }).breaking, true, 'the mark shows');
+    assert.equal(newsWords({ ...missing, loaded: false }).row, 'Not ready yet', 'with no edition either: not ready');
+  });
+
+  test('an edition dated days ahead (the page says today\'s is still being written) is "Not ready yet", not "No new edition"', () => {
+    assert.equal(newsWords(sig({ unread: 3, stale: true, ahead: true })).row, 'Not ready yet');
+    assert.equal(newsWords(sig({ unread: 3, stale: true, ahead: true, breaking: true })).tag, 'News · Not ready yet · breaking story');
+    assert.equal(newsWords(sig({ unread: 3, stale: true, ahead: true })).on, false, 'a quiet TV');
+  });
+
   test('the glow, the mark and the short tag on a phone are tvLook\'s, unchanged', () => {
     for (const s of [sig({ unread: 2, breaking: true }), sig({ unread: 3, stale: true, breaking: true }), sig({ loaded: false, total: 0, breaking: true }), sig({})]) {
       const look = tvLook(s);

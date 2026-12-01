@@ -12,7 +12,7 @@ import {
   CHECK_TIMES, DATE_TIME_PARTS, KIND_LABEL, MAX_MORE, READ_XP, REGION_LABEL, blankNewsState, breakingTime, breakingView, buildNewsView,
   dateLine, daysBetween, dismissBreaking, editionLine, editionState, greeting, isBreakingToday, isBreakingVisible, isCalendarDate, isDateTime, isStoryKey,
   keepEdition, kindLabel, looksLikeEdition, mergeNewsState, newsLine, newsSource, nextCheckAt, normalizeNewsState, pageState, readingMinutes, readStory, regionOf,
-  seenRealEdition, singleFlight, sourcesOf, storyKey, text, toggleRead, torontoDate, tvSignals,
+  seenRealEdition, singleFlight, sourcesOf, storyKey, text, toggleRead, torontoDate, tvSignals, tvSignalsWithoutState, editionAhead,
 } from '../app/news-lib.js';
 import {
   breakingHtml, deskNoteHtml, glanceHtml, noStoriesHtml, shelfItemHtml, sourceLinksHtml, statusHtml, storyCardHtml, topStoriesHtml,
@@ -500,14 +500,34 @@ describe('readStory (checks the server before paying)', () => {
 
 describe('tvSignals (the hook for the TV in the room, N5)', () => {
   test('unread top stories and an undismissed breaking story', () => {
-    assert.deepEqual(tvSignals(SAMPLE, BREAKING, blankNewsState()), { unread: 3, total: 3, breaking: true, sample: false, loaded: true, stale: false });
+    assert.deepEqual(tvSignals(SAMPLE, BREAKING, blankNewsState()), { unread: 3, total: 3, breaking: true, sample: false, loaded: true, stale: false, ahead: false, stateMissing: false });
     const N = { read: { '2026-12-07/sample-s1': 1, '2026-12-07/sample-m1': 1 }, dismissed: { [BREAKING.at]: 1 } };
-    assert.deepEqual(tvSignals({ ...SAMPLE, sample: true }, BREAKING, N), { unread: 2, total: 3, breaking: false, sample: true, loaded: true, stale: false });
+    assert.deepEqual(tvSignals({ ...SAMPLE, sample: true }, BREAKING, N), { unread: 2, total: 3, breaking: false, sample: true, loaded: true, stale: false, ahead: false, stateMissing: false });
     assert.equal(tvSignals(SAMPLE, null, N).unread, 3, 'sample reads leave the real edition unread');
   });
 
   test('no edition and no breaking story', () => {
-    assert.deepEqual(tvSignals(null, null, undefined), { unread: 0, total: 0, breaking: false, sample: false, loaded: false, stale: false });
+    assert.deepEqual(tvSignals(null, null, undefined), { unread: 0, total: 0, breaking: false, sample: false, loaded: false, stale: false, ahead: false, stateMissing: false });
+  });
+
+  test('ahead counts only with stale (an edition dated days ahead, which the page calls stale)', () => {
+    assert.equal(tvSignals(SAMPLE, null, blankNewsState(), { stale: true, ahead: true }).ahead, true);
+    assert.equal(tvSignals(SAMPLE, null, blankNewsState(), { stale: false, ahead: true }).ahead, false);
+  });
+
+  test('without Snow\'s News state: nothing counted as unread, but the edition and a known breaking story count', () => {
+    assert.deepEqual(tvSignalsWithoutState(SAMPLE, BREAKING), { unread: 0, total: 0, breaking: true, sample: false, loaded: true, stale: false, ahead: false, stateMissing: true });
+    assert.deepEqual(tvSignalsWithoutState(null, null), { unread: 0, total: 0, breaking: false, sample: false, loaded: false, stale: false, ahead: false, stateMissing: true });
+  });
+
+  test('editionAhead: a real edition dated more than a day ahead in Toronto (a day ahead is still today)', () => {
+    const now = new Date('2026-11-30T10:00:00-05:00');
+    assert.equal(editionAhead({ ...SAMPLE, edition: '2026-12-02' }, now), true);
+    assert.equal(editionAhead({ ...SAMPLE, edition: '2026-12-01' }, now), false);
+    assert.equal(editionAhead({ ...SAMPLE, edition: '2026-11-27' }, now), false);
+    assert.equal(editionAhead({ ...SAMPLE, edition: '2026-12-09', sample: true }, now), false, 'the sample never');
+    assert.equal(editionAhead(null, now), false);
+    assert.equal(editionAhead({ ...SAMPLE, edition: 'soon' }, now), false);
   });
 
   test('stale: passed through from the page\'s state (N7), the counts unchanged; only a real true counts', () => {
