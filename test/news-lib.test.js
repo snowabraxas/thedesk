@@ -480,14 +480,20 @@ describe('readStory (checks the server before paying)', () => {
 
 describe('tvSignals (the hook for the TV in the room, N5)', () => {
   test('unread top stories and an undismissed breaking story', () => {
-    assert.deepEqual(tvSignals(SAMPLE, BREAKING, blankNewsState()), { unread: 3, total: 3, breaking: true, sample: false });
+    assert.deepEqual(tvSignals(SAMPLE, BREAKING, blankNewsState()), { unread: 3, total: 3, breaking: true, sample: false, loaded: true });
     const N = { read: { '2026-12-07/sample-s1': 1, '2026-12-07/sample-m1': 1 }, dismissed: { [BREAKING.at]: 1 } };
-    assert.deepEqual(tvSignals({ ...SAMPLE, sample: true }, BREAKING, N), { unread: 2, total: 3, breaking: false, sample: true });
+    assert.deepEqual(tvSignals({ ...SAMPLE, sample: true }, BREAKING, N), { unread: 2, total: 3, breaking: false, sample: true, loaded: true });
     assert.equal(tvSignals(SAMPLE, null, N).unread, 3, 'sample reads leave the real edition unread');
   });
 
   test('no edition and no breaking story', () => {
-    assert.deepEqual(tvSignals(null, null, undefined), { unread: 0, total: 0, breaking: false, sample: false });
+    assert.deepEqual(tvSignals(null, null, undefined), { unread: 0, total: 0, breaking: false, sample: false, loaded: false });
+  });
+
+  test('an edition with no stories is loaded (the desk list says nothing, not "not ready yet")', () => {
+    const s = tvSignals({ ...SAMPLE, stories: [], more: [], note: 'A quiet day.' }, null, blankNewsState());
+    assert.equal(s.total, 0);
+    assert.equal(s.loaded, true);
   });
 });
 
