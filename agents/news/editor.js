@@ -18,7 +18,9 @@
 // number as written in the title, and the shared words carry enough of each title's weight, where
 // a word's weight is how rare it is among today's candidates (IDF): half the smaller title's, and a
 // third of the larger's unless the smaller title is wholly inside the larger and they share a number
-// ("GPT-6"). The thresholds are the named constants below.
+// ("GPT-6"). Or, looser, when they share 3 or more words: a third of the smaller's weight and a
+// quarter of the larger's, with a shared word that says what happened, not only who (or 4+ shared
+// words). The thresholds are the named constants below, tuned on real headlines of 1 Dec 2026.
 import crypto from 'node:crypto';
 import { cleanText, cutText } from '../product-feed/feed-parser.js';
 
@@ -32,6 +34,17 @@ export const MIN_SHARED_TOKENS = 2;
 export const MIN_SHARE_OF_SMALLER = 0.5;
 /** The shared words' weight over the weight of the larger title: a short title can't swallow a long one. */
 export const MIN_SHARE_OF_LARGER = 0.35;
+/**
+ * A looser tier for headlines that share more words (real coverage of one event is often worded
+ * very differently): at least 3 shared words, a third of the smaller title's weight and a quarter of
+ * the larger's, and either a shared word that isn't a name (what happened, not only who) or 4+ shared words.
+ */
+export const LOOSE_MIN_SHARED_TOKENS = 3;
+export const LOOSE_MIN_SHARE_OF_SMALLER = 0.33;
+export const LOOSE_MIN_SHARE_OF_LARGER = 0.25;
+export const LOOSE_ALL_NAMES_MIN_SHARED = 4;
+/** Shopping posts (Black Friday deals, discount roundups) are never stories; they stay in the archive. */
+export const SHOPPING = /\b(?:Black Friday|Cyber Monday|Prime Day|Boxing Day)\b|\bbest\b[^.]*\bdeals\b|\bdeals? (?:on|for)\b[^.]*\b(?:headsets?|laptops?|phones?|TVs?|GPUs?|bundles?)\b|\b\d{1,2}% off\b|\$\d+ off\b|\bcoupons?\b|\bpromo codes?\b/i;
 
 export const TIER_ORDER = Object.freeze({ A: 0, B: 1, C: 2, D: 3 });
 /** Points per outlet. A company's own post is the claim being reported, not a boost, so A is no higher than B. */
@@ -56,10 +69,11 @@ const plainLength = (text) => [...cleanText(text)].length;
  * Whether an item's link may be shown on the page:
  *   'yes'   role story or corroborate, and free (or mostly-free with an excerpt of 500+ characters)
  *   'page'  the same, but mostly-free with a short excerpt: shown only if the page check passes
- *   'no'    anything else (metered, paywalled, unknown, or an archive-only role)
+ *   'no'    anything else (metered, paywalled, unknown, an archive-only role, or a shopping post)
  */
 export function showability(item) {
   if (!item || !SHOWABLE_ROLES.includes(item.role)) return 'no';
+  if (SHOPPING.test(String(item.title))) return 'no';
   if (item.free === 'free') return 'yes';
   if (item.free === 'mostly-free') return plainLength(item.excerpt) >= MOSTLY_FREE_EXCERPT_CHARS ? 'yes' : 'page';
   return 'no';
@@ -251,8 +265,10 @@ export function matchTitles(a, b, idf) {
   // the other title runs.
   const contained = shared.length === Math.min(a.tokens.size, b.tokens.size);
   const numbered = shared.some((t) => /\d/.test(t) && !YEAR.test(t));
-  const ok = score >= MIN_SHARE_OF_SMALLER && (sharedWeight / larger >= MIN_SHARE_OF_LARGER || (contained && numbered));
-  return { ok, score, shared };
+  const strict = score >= MIN_SHARE_OF_SMALLER && (sharedWeight / larger >= MIN_SHARE_OF_LARGER || (contained && numbered));
+  const what = shared.some((t) => !a.names.has(t) && !b.names.has(t));
+  const loose = shared.length >= LOOSE_MIN_SHARED_TOKENS && score >= LOOSE_MIN_SHARE_OF_SMALLER && sharedWeight / larger >= LOOSE_MIN_SHARE_OF_LARGER && (what || shared.length >= LOOSE_ALL_NAMES_MIN_SHARED);
+  return { ok: strict || loose, score, shared };
 }
 
 // ---- Groups -----------------------------------------------------------------------------

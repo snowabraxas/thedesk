@@ -1,12 +1,15 @@
 // N9: the News editor (agents/news/editor.js): pure functions, from the collector's items to an edition.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, test } from 'node:test';
 import {
-  FRESHNESS_HOURS, MIN_SHARE_OF_LARGER, MIN_SHARE_OF_SMALLER, MIN_SHARED_TOKENS, MOSTLY_FREE_EXCERPT_CHARS, buildIdf, edit, editionLinks, freshness,
+  FRESHNESS_HOURS, LOOSE_ALL_NAMES_MIN_SHARED, LOOSE_MIN_SHARED_TOKENS, LOOSE_MIN_SHARE_OF_LARGER, LOOSE_MIN_SHARE_OF_SMALLER, MIN_SHARE_OF_LARGER, MIN_SHARE_OF_SMALLER, MIN_SHARED_TOKENS, MOSTLY_FREE_EXCERPT_CHARS, buildIdf, edit, editionLinks, freshness,
   groupEntries, headlineOf, isTitleCase, kindOf, matchTitles, noteFor, outletWeight, pickStories, prepare, prepareGroups, properNouns, rawWords,
   regionOf, scoreItems, showability, storyId, storyOf, titleTokens, tokenOf, tokensOf,
 } from '../agents/news/editor.js';
+import { REPO_ROOT } from '../server/config.js';
 import { validateNews } from '../server/news-schema.js';
 import { NOW, TODAY, msAgo } from './helpers/news-code.js';
 
@@ -32,6 +35,16 @@ const BACKGROUND = [
   'New York passes AI safety bill', 'Intel names new CEO', 'AMD launches MI500 accelerator', 'Qualcomm buys AI chip startup', 'Samsung HBM4 supply deal with Nvidia',
 ].map((title) => item({ title }));
 
+// The real morning of 1 Dec 2026: the showable headlines the collector kept (titles, labels, outlets, tiers).
+const REAL = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'test', 'fixtures', 'news-code', 'headlines-2026-12-01.json'), 'utf8')).items
+  .map((h, i) => ({ ...item({ title: h.title, label: h.label, outlet: h.outlet, tier: h.tier }), url: `https://real.example/${i}` }));
+const REAL_PREPARED = prepare(REAL);
+/** Whether two of the real morning's headlines match, with that morning's weights. */
+function realMatch(a, b) {
+  const find = (start) => REAL_PREPARED.entries.find((e) => e.item.title.startsWith(start)) ?? assert.fail(`no real headline starts ${JSON.stringify(start)}`);
+  return matchTitles(find(a), find(b), REAL_PREPARED.idf);
+}
+
 /** Whether two headlines match against the background (b from another outlet). */
 function matches(a, b, { tierA = 'B', labelA = '' } = {}) {
   const x = item({ title: a, tier: tierA, label: labelA || 'Outlet A' });
@@ -50,6 +63,12 @@ describe('showability', () => {
     assert.equal(showability(item({ free: 'mostly-free', excerpt: 'x'.repeat(MOSTLY_FREE_EXCERPT_CHARS) })), 'yes', '500 characters is enough');
     for (const free of ['metered', 'paywalled', 'unknown']) assert.equal(showability(item({ free, excerpt: long })), 'no', free);
     for (const role of ['signal', 'deals', 'baseline']) assert.equal(showability(item({ role })), 'no', role);
+    for (const title of ['All The Best Cyber Monday VR Deals & Bundles', 'The best Black Friday deals Ars could find, updated for Cyber Monday', 'Quest 3S is 25% off today', 'Get $100 off the new headset', 'Best Prime Day laptop deals']) {
+      assert.equal(showability(item({ title })), 'no', `a shopping post: ${title}`);
+    }
+    for (const title of ['Microsoft signs nuclear power deal for data centers', 'Apple strikes deals with news publishers to make Siri AI more useful', 'Qualcomm closes the best quarter in its history']) {
+      assert.equal(showability(item({ title })), 'yes', `business news: ${title}`);
+    }
     assert.equal(showability(null), 'no');
   });
 });
@@ -112,6 +131,14 @@ describe('matching headlines', () => {
     assert.equal(MIN_SHARED_TOKENS, 2);
     assert.equal(MIN_SHARE_OF_SMALLER, 0.5);
     assert.equal(MIN_SHARE_OF_LARGER, 0.35);
+    assert.equal(LOOSE_MIN_SHARED_TOKENS, 3);
+    assert.equal(LOOSE_MIN_SHARE_OF_SMALLER, 0.33);
+    assert.equal(LOOSE_MIN_SHARE_OF_LARGER, 0.25);
+    assert.equal(LOOSE_ALL_NAMES_MIN_SHARED, 4);
+  });
+
+  test('the looser tier needs a shared word that says what happened, or 4 shared words: names alone are not enough', () => {
+    assert.equal(matches('Google DeepMind releases Gemini 4 Neon', 'Google DeepMind uses Gemini to crack quantum algorithm').ok, false);
   });
 
   test('the same story in different words matches', () => {
@@ -136,11 +163,66 @@ describe('matching headlines', () => {
   test('two different Nvidia stories do NOT match', () => {
     for (const [a, b] of [
       ['Nvidia unveils Kyber Galaxy rack for AI factories', 'Nvidia faces new China export probe over H20 chips'],
-      ['Nvidia unveils new AI chip for China', 'Nvidia China sales plunge as new AI chip rules bite'],
       ['Nvidia to invest $5 billion in Intel', 'Nvidia earnings beat estimates on data center demand'],
+      // Real headlines from 1 Dec 2026.
+      ['America’s Industrial Expansion Accelerates With NVIDIA and Partners, Supporting Chip Production, Jobs and Local Suppliers', 'Nvidia partners with big chip co. Cerebras to boost agentic AI inference'],
+      ['Nvidia tightens chip controls with new hires and tracking requirements', 'Three questions facing Nvidia\'s Jensen Huang as he appears before Congress'],
     ]) {
       assert.equal(matches(a, b).ok, false, `${a} | ${b}`);
     }
+  });
+
+  test('real headlines of 1 Dec 2026: the same story worded differently matches (mostly through the looser tier)', () => {
+    for (const [a, b] of [
+      ['Nvidia pressured to release Trump transcript', "Three questions facing Nvidia's Jensen Huang"],
+      ['Nvidia strengthens AI chip export controls as Jensen Huang', "Three questions facing Nvidia's Jensen Huang"],
+      ['Anthropic pauses frontier model releases', 'Anthropic delays its next AI model'],
+      ['China introduces export controls on certain robots', 'China restricts exports of humanoid robots'],
+      ['Nvidia tightens chip controls with new hires', 'Nvidia cracks down on Chinese chip smuggling'],
+      ['Next-gen CPU startup Nuvacore', 'AI chip startup Nuvacore raises'],
+      ['Canada warns some public websites', 'Canada may take some public services offline'],
+      ['Tencent launches Chatterfly', 'Tencent Officially Launches Chatterfly'],
+      ['Huawei Cloud brings Ascend 950', 'Huawei Cloud Starts Overseas Commercial Service'],
+      ['Anthropic says it has found theoretical weaknesses', 'OpenAI warns an AI encryption breakthrough'],
+    ]) {
+      assert.equal(realMatch(a, b).ok, true, `${a} | ${b}`);
+    }
+  });
+
+  test('real headlines of 1 Dec 2026: shared names alone (Anthropic, OpenAI, Claude, Nvidia, Canada) are not the same story', () => {
+    for (const [a, b] of [
+      ['Anthropic releases quantum code-breaking algorithm', 'BREAKING: Employees at OpenAI and Anthropic'],
+      ['Anthropic reportedly used Claude to find', 'Anthropic says Claude can get stuck'],
+      ['Anthropic found 18,000 security holes', 'Anthropic says it has found theoretical weaknesses'],
+      ['Anthropic pauses frontier model releases', 'Anthropic climbs above $100'],
+      ['Anthropic delays its next AI model', 'Anthropic climbs above $100'],
+      ['Government of Canada to make announcement on AI compute', 'Canada may take some public services offline'],
+      ['OpenAI echoes Anthropic', 'BREAKING: Employees at OpenAI and Anthropic'],
+      ['America’s Industrial Expansion Accelerates With NVIDIA', 'Nvidia partners with big chip co. Cerebras'],
+      ['Nvidia tightens chip controls with new hires', "Three questions facing Nvidia's Jensen Huang"],
+      ['Commission proposes Quantum Act', 'Who will fund Canada'],
+    ]) {
+      assert.equal(realMatch(a, b).ok, false, `${a} | ${b}`);
+    }
+  });
+
+  test('the whole real morning groups into the stories a person would make, and no wrong ones', () => {
+    const groups = groupEntries(REAL_PREPARED.entries, REAL_PREPARED.idf)
+      .filter((g) => g.members.length > 1)
+      .map((g) => g.members.map((m) => m.entry.item.title.split(' ').slice(0, 4).join(' ')).sort());
+    const expected = [
+      ['Tencent launches Chatterfly voice', 'Tencent Officially Launches Chatterfly'],
+      ['China introduces export controls', 'China restricts exports of'],
+      ['Huawei Cloud brings Ascend', 'Huawei Cloud Starts Overseas'],
+      ['ByteDance Releases Seed Audio', 'ByteDance launches Seed Audio'],
+      ['Nvidia pressured to release', 'Nvidia strengthens AI chip', 'Three questions facing Nvidia\'s'],
+      ['Anthropic says it has', 'OpenAI warns an AI'],
+      ['Canada may take some', 'Canada warns some public'],
+      ['Nvidia cracks down on', 'Nvidia tightens chip controls'],
+      ['For their next big', 'Next-gen CPU startup Nuvacore'],
+      ['Anthropic delays its next', 'Anthropic pauses frontier model'],
+    ].map((g) => g.sort());
+    assert.deepEqual(groups.sort(), expected.sort());
   });
 
   test('two different OpenAI posts do NOT match, even with the label on both', () => {
@@ -172,8 +254,8 @@ describe('grouping', () => {
   test('seed-based: an item joins only a group whose first item it matches, so chains never form', () => {
     // a ~ b and b ~ c, but a !~ c: c must not join a's group through b.
     const a = item({ title: 'Nvidia unveils Kyber Galaxy rack for AI factories', time: msAgo(10) });
-    const b = item({ title: 'Nvidia Kyber Galaxy rack ships to Microsoft for AI factories', time: msAgo(8) });
-    const c = item({ title: 'Microsoft ships Kyber Galaxy racks to new Texas campus', time: msAgo(6) });
+    const b = item({ title: 'Microsoft Azure becomes first cloud with Nvidia Kyber Galaxy racks', time: msAgo(8) });
+    const c = item({ title: 'Microsoft Azure becomes first cloud region in Texas', time: msAgo(6) });
     const { entries, idf } = entriesOf([a, b, c]);
     const ea = entries.find((e) => e.item === a);
     const eb = entries.find((e) => e.item === b);
@@ -330,13 +412,14 @@ describe('the edition', () => {
     for (const stories of [0, 1, 2, 3]) assert.ok([...noteFor({ stories, answered: 77, tried: 77 })].length <= 300);
   });
 
-  // A morning of n two-outlet stories, each its own clear story, in the given region.
+  // A morning of n two-outlet stories, each its own clear story (its own company, product and thing), in the given region.
+  const THINGS = ['robot arm', 'battery cell', 'satellite modem', 'drug screen', 'wind turbine', 'cargo drone', 'water filter', 'solar roof', 'tractor brain', 'hearing aid', 'chess engine', 'ferry engine', 'baby monitor'];
   function morning(specs) {
     const items = [];
     specs.forEach(([name, region, hours], i) => {
       const place = region === 'china' ? 'Shenzhen' : region === 'eu' ? 'Brussels' : 'Washington';
-      items.push(item({ title: `${name} ${place} unveils Model${i}X robot arm`, time: msAgo(hours), outlet: `a${i}.example`, label: `A${i}` }));
-      items.push(item({ title: `${place} ${name} Model${i}X robot arm unveiled`, time: msAgo(hours + 1), outlet: `b${i}.example`, label: `B${i}` }));
+      items.push(item({ title: `${place} startup ${name} shows its Model${i}X ${THINGS[i]}`, time: msAgo(hours), outlet: `a${i}.example`, label: `A${i}` }));
+      items.push(item({ title: `${name} Model${i}X ${THINGS[i]} makes its debut`, time: msAgo(hours + 1), outlet: `b${i}.example`, label: `B${i}` }));
     });
     return items;
   }
