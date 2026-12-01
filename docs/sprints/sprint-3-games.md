@@ -24,7 +24,7 @@ Update a row the moment its state changes (Not started, In progress, In review, 
 | G-3 Games server routes and the puzzle bank | Developer, tester | Done | Tester passed all 10 checks; today route, spare bank and progress live 28 Nov |
 | G-4 The three game windows | Designer, developer | Done | Snow approved 30 Nov (mini grid A, white); tester passed; merged and live |
 | G-5 The world page and the quest path | Designer, developer | Done | Snow approved 30 Nov; tester showed every stop state; merged and live |
-| G-6 Progress, rank and play modes | Designer, developer | In progress | Snow chose both (30 Nov): A and B with a switch she can flip on her Desk; branch g6-progress; play modes already in G-4 |
+| G-6 Progress, rank and play modes | Designer, developer | In review | Both looks built, designed and tester-passed on g6-progress; screenshots with Snow |
 | G-7 The chessboard in the room | Designer, developer | Not started | After N6 and N7 merge |
 | G-8 The Games agent | Snow and lead dev | Not started | After S5 |
 
