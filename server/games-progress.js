@@ -80,6 +80,11 @@ export const BADGES = {
   ...Object.fromEntries(RANKS.slice(1).map((r) => [`rank-${r.number}`, { name: r.name, description: `Reached rank ${r.number}, ${r.name}.` }])),
 };
 
+/** The ladder as GET /api/games/progress sends it: [{ number, name, xp }], a fresh copy each time. */
+export const ladder = () => RANKS.map(({ number, name, xp }) => ({ number, name, xp }));
+/** The badge catalogue as GET /api/games/progress sends it: [{ id, name, description }], in BADGES' order (the eight achievements, then the rank-ups). */
+export const badgeCatalog = () => Object.entries(BADGES).map(([id, { name, description }]) => ({ id, name, description }));
+
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** Keys that would reach Object.prototype: never a round's key, in a save or in the file. */

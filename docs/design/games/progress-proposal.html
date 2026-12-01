@@ -1,0 +1,516 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Games desk · Progress and milestones: proposal A and B</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* ---------- Lotus tokens (docs/design/lotus/tokens.json) + the Games dials ---------- */
+:root{
+  --midnight-green:#105666;--dark-green:#0A3323;--moss-green:#839958;--rosy-brown:#D3968C;
+  --beige:#FCFBF3;--ink-muted:#4B5E52;--rosy-light:#F3CDC6;--on-glass-muted:#F1F2E6;
+  --moss-ink:#4A5C2C;--rosy-ink:#874338;--chip:#EFECD6;
+  --sky:#9FD0DA; /* the Games accent, from its world */
+  --glass-tint:rgba(16,86,102,.48);--frost-tint:rgba(253,252,245,.92);
+  --glass-edge:rgba(255,255,255,.22);--frost-edge:rgba(255,255,255,.6);--pill-tint:rgba(255,255,255,.14);
+  --moss-tint:rgba(131,153,88,.22);--rosy-tint:rgba(211,150,140,.26);
+  --shadow-glass:inset 0 1px 0 rgba(255,255,255,.18),0 16px 40px rgba(6,30,24,.28);
+  --shadow-frost:inset 0 1px 0 rgba(255,255,255,.7),0 14px 34px rgba(6,30,24,.22);
+  --blur-glass:26px;--blur-frost:30px;--blur-room:3px;
+  --radius-sm:12px;--radius-md:18px;--radius-lg:28px;--radius-pill:999px;
+  --display:Fredoka,"Avenir Next Rounded",system-ui,sans-serif;--sans:Inter,system-ui,sans-serif;
+  --edge:clamp(16px,2.4vw,36px);
+}
+*{box-sizing:border-box}
+html{color-scheme:dark}
+body{margin:0;min-height:100vh;background:#0A3323;color:var(--beige);font:400 15px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:inherit}
+button{font:inherit;color:inherit}
+h1,h2,h3,p,ul,ol{margin:0}
+ul,ol{padding:0;list-style:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+:focus-visible{outline:3px solid var(--beige);outline-offset:3px}
+.frost :focus-visible{outline-color:var(--midnight-green)}
+
+/* ---------- the world: the plate fills the viewport like the approved map, anchored top-left ---------- */
+.layer{position:fixed;left:0;top:0;width:max(100vw,calc(100vh * 1672 / 941));height:max(100vh,calc(100vw * 941 / 1672))}
+.world{z-index:0;overflow:hidden;pointer-events:none}
+.plate{position:absolute;inset:0;background-size:100% 100%;background-repeat:no-repeat}
+[data-light="day"] .plate{background-image:url(../../../app/assets/games/games-day.png)}
+[data-light="golden"] .plate{background-image:url(../../../app/assets/games/games-golden.png)}
+[data-light="night"] .plate{background-image:url(../../../app/assets/games/games-night.png)}
+.veil{position:absolute;inset:0}
+/* A keeps the world sharp (the cliffs are the ladder); a light veil, heavier over the bright sky at the top right */
+[data-dir="a"] .veil{background:linear-gradient(90deg,rgba(10,51,35,0) 52%,rgba(10,51,35,.38) 100%),linear-gradient(180deg,rgba(10,51,35,.46) 0%,rgba(16,86,102,.3) 13%,rgba(16,86,102,.2) 24%,rgba(16,86,102,.2) 100%)}
+/* B is a reading page: the plate softened by blur-room and the Lotus room veil */
+[data-dir="b"] .plate{filter:blur(var(--blur-room));transform:scale(1.01)}
+[data-dir="b"] .veil{background:linear-gradient(180deg,rgba(10,51,35,.2) 0%,rgba(10,51,35,0) 20%),rgba(16,86,102,.54)}
+
+/* ---------- the two glass strengths ---------- */
+.glass{background:var(--glass-tint);-webkit-backdrop-filter:blur(var(--blur-glass)) saturate(1.4);backdrop-filter:blur(var(--blur-glass)) saturate(1.4);border:1px solid var(--glass-edge);box-shadow:var(--shadow-glass);color:var(--beige)}
+.frost{background:var(--frost-tint);-webkit-backdrop-filter:blur(var(--blur-frost)) saturate(1.3);backdrop-filter:blur(var(--blur-frost)) saturate(1.3);border:1px solid var(--frost-edge);box-shadow:var(--shadow-frost);color:var(--dark-green);color-scheme:light}
+.pill{background:var(--pill-tint);border:1px solid var(--glass-edge);border-radius:var(--radius-pill)}
+.h2{font:600 17px/1.2 var(--display);color:var(--rosy-light)}
+.muted{color:var(--on-glass-muted)}
+.cap{font-size:13px;line-height:1.4}
+
+/* ---------- page skeleton: rail, capsule, columns (the Chosen board's bones) ---------- */
+.page{position:relative;z-index:2;display:flex;align-items:flex-start;gap:22px;padding:26px var(--edge) 28px;min-height:100vh;pointer-events:none}
+.page > *{pointer-events:auto}
+.rail{position:sticky;top:26px;flex:0 0 72px;border-radius:var(--radius-pill);padding:12px 10px;display:flex;flex-direction:column;align-items:center;gap:8px}
+.rail a,.rail span{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;text-decoration:none}
+.rail a:hover{background:var(--pill-tint)}
+.rail .home{background:var(--pill-tint)}
+.rail [aria-current]{background:var(--sky)}
+.rail [aria-current] svg{stroke:var(--dark-green)}
+.rail svg{width:22px;height:22px;fill:none;stroke:var(--beige);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.rail .soon{border:1px dashed rgba(252,251,243,.55)}
+.rail .soon svg{stroke:#dfe3c8}
+.main{flex:1 1 600px;min-width:0;display:flex;flex-direction:column;gap:20px;pointer-events:none}
+.main > *{pointer-events:auto}
+
+.capsule{border-radius:var(--radius-pill);padding:10px 12px 10px 14px;display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.orb{flex:0 0 auto;width:40px;height:40px;border-radius:50%;background:radial-gradient(circle at 38% 35%,#fffbe9,#f3d2cb 45%,var(--rosy-brown) 100%);box-shadow:0 0 18px 6px rgba(211,150,140,.6)}
+.capsule .who{flex:0 0 auto;min-width:0}
+.capsule h1{font:600 20px/1.2 var(--display);white-space:nowrap}
+.capsule .who p{font-size:13px;color:var(--on-glass-muted);white-space:nowrap}
+.capsule .wila{flex:1 1 240px;min-width:0;padding:9px 16px;font-size:14px;line-height:1.4}
+.capsule .wila strong{font:600 14px var(--display);color:var(--beige)}
+.capsule .stat{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;font-size:14px;white-space:nowrap}
+.capsule .stat.rank{padding-left:6px;gap:10px}
+.capsule .stat svg{width:16px;height:16px;fill:none;stroke:var(--rosy-light);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.capsule .play{min-height:44px;padding:0 18px;border:0;border-radius:var(--radius-pill);background:var(--beige);color:var(--midnight-green);font:600 15px var(--display);text-decoration:none;display:inline-flex;align-items:center;box-shadow:0 0 0 3px rgba(159,208,218,.45);white-space:nowrap}
+.rankno{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--sky);color:var(--dark-green);font:700 15px/1 var(--display)}
+.bar{height:7px;border-radius:4px;background:rgba(255,255,255,.2);overflow:hidden}
+.bar > span{display:block;height:100%;background:var(--sky);border-radius:4px}
+.capsule .bar{width:56px}
+
+/* ---------- direction switch (A/B) ---------- */
+.dir{display:none}
+[data-dir="a"] .dir-a,[data-dir="b"] .dir-b{display:flex}
+
+/* ================= A · THE CLIMB ================= */
+.dir-a{flex:1;gap:22px;align-items:flex-start;min-height:calc(100vh - 26px - 64px - 20px - 28px)}
+.climb-space{flex:1 1 560px;min-width:0;align-self:stretch;position:relative;pointer-events:none}
+.ladder{z-index:1;pointer-events:none}
+.ladder svg.path{position:absolute;inset:0;width:100%;height:100%}
+.ladder .stop{position:absolute;left:calc(var(--x) / 1672 * 100%);top:calc(var(--y) / 941 * 100%);transform:translate(-50%,-50%);border:0;background:none;padding:0;display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;color:var(--beige);pointer-events:auto}
+.ladder .stop .dot{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;font:700 18px/1 var(--display)}
+.ladder .stop .dot svg{width:22px;height:22px;fill:none;stroke:var(--dark-green);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.ladder .stop.done .dot{background:var(--moss-green);border:3px solid var(--beige)}
+.ladder .stop.ahead .dot{background:rgba(16,86,102,.62);color:var(--beige);border:2px dashed rgba(252,251,243,.85)}
+.ladder .stop.now .dot{width:58px;height:58px;background:var(--beige);color:var(--midnight-green);border:3px solid var(--sky);box-shadow:0 0 0 6px rgba(159,208,218,.45),0 0 26px 8px rgba(159,208,218,.6)}
+.ladder .stop.summit .dot{width:58px;height:58px;border-color:var(--rosy-brown)}
+.ladder .stop .tag{font:600 13px/1 var(--display);padding:7px 11px;border-radius:var(--radius-pill);white-space:nowrap;box-shadow:none;background:rgba(16,86,102,.62)}
+.ladder .stop .tag small{font:500 12px/1 var(--sans);color:var(--on-glass-muted)}
+.ladder .stop.now .tag{display:flex;flex-direction:column;gap:5px;align-items:center;padding:9px 14px;background:rgba(16,86,102,.7);border-color:rgba(159,208,218,.7)}
+.ladder .stop.now .tag b{font:600 14px/1 var(--display)}
+.ladder .stop.now .tag small{font-size:12px}
+.ladder .stop:hover .dot,.ladder .stop:focus-visible .dot{transform:scale(1.06)}
+.ladder .stop .dot{transition:transform .2s ease}
+.ladder .you{position:absolute;left:calc(var(--x) / 1672 * 100%);top:calc(var(--y) / 941 * 100%);transform:translate(-50%,calc(-100% - 48px));font:600 12px/1 var(--display);letter-spacing:.08em;text-transform:uppercase;color:var(--dark-green);background:var(--sky);padding:6px 10px;border-radius:var(--radius-pill);pointer-events:none}
+.ladder .you::after{content:"";position:absolute;left:50%;bottom:-6px;width:12px;height:12px;background:var(--sky);transform:translateX(-50%) rotate(45deg);border-radius:2px}
+/* badge pins on the map */
+.ladder .pin{position:absolute;left:calc(var(--x) / 1672 * 100%);top:calc(var(--y) / 941 * 100%);transform:translate(-50%,-50%);width:44px;height:44px;border:0;background:none;padding:0;display:grid;place-items:center;cursor:pointer;color:var(--beige);pointer-events:auto}
+.ladder .pin i{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:rgba(16,86,102,.72);border:2px solid var(--rosy-light);box-shadow:0 6px 14px rgba(6,30,24,.35)}
+.ladder .pin svg{width:16px;height:16px;fill:none;stroke:var(--rosy-light);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ladder .pin .tip{position:absolute;left:50%;top:100%;transform:translate(-50%,2px);font:500 12px/1.3 var(--sans);padding:6px 10px;border-radius:var(--radius-md);white-space:nowrap;background:rgba(16,86,102,.86);border:1px solid var(--glass-edge);opacity:0;pointer-events:none;transition:opacity .15s}
+.ladder .pin:hover .tip,.ladder .pin:focus-visible .tip{opacity:1}
+.ladder .pin .tip b{font:600 12px var(--display);color:var(--rosy-light)}
+.ladder .landmark{position:absolute;left:calc(var(--x) / 1672 * 100%);top:calc(var(--y) / 941 * 100%);transform:translate(-50%,-50%);font:600 12px/1 var(--display);letter-spacing:.1em;text-transform:uppercase;color:var(--beige);padding:6px 10px;border-radius:var(--radius-pill);background:rgba(10,51,35,.55);border:1px solid var(--glass-edge)}
+
+.aside{flex:0 0 340px;display:flex;flex-direction:column;gap:16px;position:relative;z-index:2}
+/* the aside sits over the brightest sky: a hair more tint so the rosy headings clear 4.5:1 in day light */
+.aside .panel{background:rgba(16,86,102,.64)}
+.panel{border-radius:var(--radius-lg);padding:16px 20px;display:flex;flex-direction:column;gap:10px}
+.panel .head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tile{border-radius:var(--radius-md);padding:8px 12px 9px;display:flex;flex-direction:column;gap:5px;background:rgba(16,86,102,.4);border-color:rgba(255,255,255,.18)}
+.tile .top{display:flex;align-items:baseline;justify-content:space-between;gap:6px}
+.tile .name{font:600 14px/1.2 var(--display)}
+.tile .lv{font:600 15px/1 var(--display)}
+.tile .bar{height:6px}
+.tile.best .bar > span{background:var(--rosy-light)}
+.tile .cap{font-size:12px;color:var(--beige)}
+.tile.best{border-color:rgba(243,205,198,.55)}
+.badges{display:flex;flex-direction:column;gap:3px}
+.badge{display:flex;align-items:center;gap:10px;min-height:31px;font-size:14px}
+.badge i{flex:0 0 28px;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--moss-green);border:2px solid var(--beige)}
+.badge i svg{width:15px;height:15px;fill:none;stroke:var(--dark-green);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.badge .name{flex:1;font:500 14px var(--sans)}
+.badge time,.badge .to{font-size:13px;color:var(--on-glass-muted);white-space:nowrap}
+.badge.next i{background:rgba(16,86,102,.5);border:2px dashed rgba(252,251,243,.7)}
+.badge.next i svg{stroke:var(--beige)}
+.subhead{font:600 12px/1 var(--display);letter-spacing:.1em;text-transform:uppercase;color:var(--beige);margin-top:2px}
+.rounds{border-radius:var(--radius-lg);padding:10px 18px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.rounds .h2{flex:0 0 auto}
+.rounds ol{display:flex;gap:6px;flex-wrap:wrap;flex:1}
+.rounds li{padding:6px 11px;font-size:12.5px;white-space:nowrap;display:inline-flex;align-items:center;gap:7px;background:rgba(16,86,102,.4);border-color:rgba(255,255,255,.18)}
+.rounds li b{font:600 13px var(--display)}
+.rounds li .ok{width:8px;height:8px;border-radius:50%;background:var(--moss-green);border:1px solid var(--beige)}
+.rounds li .meh{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.2);border:1px dashed var(--beige)}
+.rounds a{font-size:13px;color:var(--beige)}
+.dir-a .rounds{position:absolute;left:0;bottom:0;right:0}
+
+/* ================= B · THE CONTESTANT CARD ================= */
+.dir-b{flex:1;gap:22px;align-items:flex-start;flex-wrap:wrap}
+.b-left{flex:1 1 560px;max-width:640px;display:flex;flex-direction:column;gap:16px}
+.card{border-radius:var(--radius-lg);overflow:hidden;display:flex;flex-direction:column}
+.strap{position:relative;background:var(--sky);color:var(--dark-green);padding:12px 22px 10px;display:flex;align-items:center;justify-content:space-between;gap:12px;font:600 12px/1 var(--display);letter-spacing:.14em;text-transform:uppercase}
+.strap .slot{position:absolute;left:50%;top:9px;transform:translateX(-50%);width:64px;height:10px;border-radius:6px;background:rgba(10,51,35,.55);box-shadow:inset 0 2px 3px rgba(0,0,0,.35)}
+.strap .ribbon{position:absolute;left:50%;top:-30px;transform:translateX(-50%);width:28px;height:36px;background:var(--midnight-green);border-radius:0 0 6px 6px;opacity:.9}
+.card .body{padding:22px 24px 20px;display:grid;grid-template-columns:auto 1fr;gap:18px 22px;align-items:center}
+.ring{position:relative;width:168px;height:168px}
+.ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.ring .track{fill:none;stroke:rgba(159,208,218,.55);stroke-width:12}
+.ring .fill{fill:none;stroke:var(--midnight-green);stroke-width:12;stroke-linecap:round;stroke-dasharray:68 100}
+.ring .mid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0}
+.ring .mid b{font:700 46px/1 var(--display);color:var(--midnight-green)}
+.ring .mid small{font:600 11px/1 var(--display);letter-spacing:.14em;text-transform:uppercase;color:var(--ink-muted)}
+.ident{display:flex;flex-direction:column;gap:6px;min-width:0}
+.ident .name{font:600 30px/1.1 var(--display);color:var(--dark-green)}
+.ident .rank{font:600 20px/1.2 var(--display);color:var(--midnight-green)}
+.ident .xp{font-size:14px;color:var(--ink-muted)}
+.ident .xpbar{height:8px;border-radius:4px;background:rgba(16,86,102,.14);overflow:hidden;margin-top:2px}
+.ident .xpbar span{display:block;height:100%;width:68%;background:var(--midnight-green);border-radius:4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chips span{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 11px;border-radius:var(--radius-pill);background:var(--chip);color:var(--dark-green);font-size:13px;font-weight:500}
+.chips svg{width:14px;height:14px;fill:none;stroke:var(--midnight-green);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.card .lower{grid-column:1 / -1;display:grid;grid-template-columns:316px 1fr;gap:16px;align-items:start;padding-top:14px;border-top:1px dashed rgba(16,86,102,.25)}
+.card h3{font:600 12px/1 var(--display);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-muted);margin-bottom:8px}
+.radar svg{width:316px;height:244px;display:block}
+.radar .grid{fill:none;stroke:rgba(10,51,35,.14);stroke-width:1}
+.radar .axis{stroke:rgba(10,51,35,.14);stroke-width:1}
+.radar .area{fill:rgba(16,86,102,.2);stroke:var(--midnight-green);stroke-width:2;stroke-linejoin:round}
+.radar .pt{fill:var(--sky);stroke:var(--midnight-green);stroke-width:2}
+.radar text{font:500 12px var(--sans);fill:var(--dark-green)}
+.radar text.lv{font:600 11px var(--display);fill:var(--midnight-green)}
+.bests li{display:flex;align-items:center;gap:10px;min-height:31px;font-size:14px;border-bottom:1px solid rgba(16,86,102,.1)}
+.bests li:last-child{border-bottom:0}
+.bests .k{flex:1}
+.bests .lvc{font:600 11px/1 var(--display);padding:5px 8px;border-radius:var(--radius-pill);background:var(--chip);color:var(--midnight-green)}
+.bests .lvc.top{background:var(--midnight-green);color:var(--beige)}
+.bests .t{font:600 16px/1 var(--display);color:var(--dark-green);min-width:46px;text-align:right}
+.bests .d{font-size:12px;color:var(--ink-muted);min-width:50px}
+
+.timeline{flex:1 1 360px;border-radius:var(--radius-lg);padding:18px 22px 20px;display:flex;flex-direction:column;gap:10px;position:relative}
+.timeline ol{position:relative;display:flex;flex-direction:column;gap:2px;margin-top:4px}
+.timeline ol::before{content:"";position:absolute;left:100px;top:6px;bottom:6px;border-left:2px dashed rgba(252,251,243,.45)}
+.timeline li{display:grid;grid-template-columns:86px 28px 1fr;align-items:center;gap:0 8px;min-height:34px}
+.timeline time{font:600 13px var(--display);color:var(--on-glass-muted);text-align:right;padding-right:6px}
+.timeline .node{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--moss-green);border:2px solid var(--beige);position:relative;z-index:1}
+.timeline .node svg{width:15px;height:15px;fill:none;stroke:var(--dark-green);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.timeline .node.rank{background:var(--sky);color:var(--dark-green);font:700 12px/1 var(--display)}
+.timeline .node.next{background:rgba(16,86,102,.5);border:2px dashed rgba(252,251,243,.7)}
+.timeline .node.next svg{stroke:var(--beige)}
+.timeline .what{font-size:14px}
+.timeline .what small{font-size:13px;color:var(--on-glass-muted)}
+.timeline li.next .what{color:var(--beige)}
+.timeline .soonhead{font:600 12px/1 var(--display);letter-spacing:.1em;text-transform:uppercase;color:var(--beige);grid-column:1 / -1;min-height:0;margin:2px 0 4px}
+
+/* ---------- proposal switch (not part of the product) ---------- */
+.switch[hidden]{display:none}
+.switch{position:fixed;right:var(--edge);bottom:20px;z-index:6;border-radius:var(--radius-pill);padding:6px;display:flex;gap:4px;align-items:center}
+.switch .sep{width:1px;height:28px;background:var(--glass-edge);margin:0 4px}
+.switch button{min-width:44px;min-height:44px;padding:0 14px;border:0;border-radius:var(--radius-pill);background:transparent;color:var(--beige);font:600 14px var(--display);cursor:pointer}
+.switch button[aria-pressed="true"]{background:var(--beige);color:var(--midnight-green)}
+.switch .lbl{font:600 11px/1 var(--display);letter-spacing:.12em;text-transform:uppercase;color:var(--rosy-light);padding:0 6px 0 10px}
+
+/* ---------- motion: one small entrance each, off with reduced motion ---------- */
+@media (prefers-reduced-motion:no-preference){
+  .ladder .stop.now .dot{animation:land .8s cubic-bezier(.2,.9,.3,1.2) both}
+  .ring .fill{animation:draw .9s ease-out both}
+}
+@keyframes land{from{transform:translateY(-18px) scale(.9);opacity:0}to{transform:none;opacity:1}}
+@keyframes draw{from{stroke-dasharray:0 100}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* ---------- phone: rail at the bottom, columns stack, the ladder becomes a list ---------- */
+@media (max-width:760px){
+  .page{flex-direction:column;gap:16px;padding:14px 12px 110px}
+  .rail{position:fixed;left:50%;bottom:14px;top:auto;transform:translateX(-50%);flex-direction:row;padding:8px;z-index:6}
+  .capsule h1{white-space:normal}
+  .capsule .who p{white-space:normal}
+  .dir-a{flex-direction:column}
+  .climb-space{align-self:auto;width:100%;pointer-events:auto}
+  .ladder{position:relative;width:auto;height:auto;border-radius:var(--radius-lg);padding:16px 18px;display:flex;flex-direction:column-reverse;gap:8px;background:rgba(16,86,102,.62);-webkit-backdrop-filter:blur(var(--blur-glass)) saturate(1.4);backdrop-filter:blur(var(--blur-glass)) saturate(1.4);border:1px solid var(--glass-edge);box-shadow:var(--shadow-glass)}
+  .strap .slot{display:none}
+  .ladder svg.path,.ladder .pin,.ladder .landmark,.ladder .you{display:none}
+  .ladder::before{content:"";position:absolute;left:41px;top:24px;bottom:24px;border-left:3px dotted rgba(252,251,243,.7)}
+  .ladder .stop{position:relative;left:auto;top:auto;transform:none;flex-direction:row;gap:12px;min-height:44px;width:100%;text-align:left}
+  .ladder .stop .tag{background:none;padding:0;box-shadow:none;border:0;white-space:normal}
+  .ladder .stop.now .tag{background:none;align-items:flex-start;padding:0}
+  .aside{flex:0 0 auto;width:100%}
+  .dir-a .rounds{position:static;max-width:none}
+  .card .body{grid-template-columns:1fr;justify-items:center;text-align:center}
+  .ident{align-items:center}
+  .chips{justify-content:center}
+  .card .lower{grid-template-columns:1fr;justify-items:center}
+  .bests{width:100%;text-align:left}
+  .timeline ol::before{left:78px}
+  .timeline li{grid-template-columns:64px 28px 1fr}
+  .switch{bottom:auto;top:12px;right:12px}
+}
+</style>
+</head>
+<body data-dir="a" data-light="day">
+
+<div class="layer world" aria-hidden="true"><div class="plate"></div><div class="veil"></div></div>
+
+<div class="page">
+
+<nav class="rail glass" aria-label="Desks">
+  <a href="#room" class="home" aria-label="Back to the room"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-5h4v5"/></svg></a>
+  <a href="#today" aria-label="Today’s game"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 20h6M10 20l-1-5h6l-1 5M8 15c-1-2 0-4 2-5-1-1-1-3 0-4h4c1 1 1 3 0 4 2 1 3 3 2 5"/></svg></a>
+  <a href="#progress" aria-current="page" aria-label="Your progress: rank, skill levels, best times"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg></a>
+  <a href="#milestones" aria-current="location" aria-label="Milestones"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="5"/><path d="M9 13l-2 8 5-3 5 3-2-8"/></svg></a>
+  <span class="soon" role="img" aria-label="Opponents, coming in Phase 2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M3 19c1-3 3-4 5-4s4 1 5 4M11 19c1-3 3-4 5-4s4 1 5 4"/></svg></span>
+</nav>
+
+<div class="main">
+
+<header class="capsule glass">
+  <span class="orb" aria-hidden="true"></span>
+  <div class="who">
+    <h1>Your climb so far, Snow</h1>
+    <p>Wednesday 2 December · Day 80 · Sample</p>
+  </div>
+  <p class="wila pill"><strong>Wila</strong> · Six days running. Four clean solves to Strategist, or one Tower.</p>
+  <span class="stat rank pill"><span class="rankno" aria-hidden="true">7</span><span>Puzzle Apprentice</span><span class="bar" role="img" aria-label="340 of 500 XP into rank 7"><span style="width:68%"></span></span></span>
+  <span class="stat pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 4 5 5 5 10a5 5 0 01-10 0c0-3 2-4 2-6 1 1 2 2 3 2 0-2-1-4 0-6z"/></svg><span>6 days</span></span>
+  <a class="play" href="#today">Play today’s game</a>
+</header>
+
+<!-- ================= A · THE CLIMB ================= -->
+<section class="dir dir-a" id="dir-a" aria-label="Direction A: the climb">
+
+  <div class="climb-space">
+    <nav class="layer ladder" aria-label="The rank ladder: ten ranks up the cliffs">
+      <svg class="path" viewBox="0 0 1672 941" preserveAspectRatio="none" aria-hidden="true">
+        <!-- climbed: ranks 1 to 7 -->
+        <polyline points="130,768 400,748 690,715 900,640 790,505 520,455 300,385" fill="none" stroke="#FCFBF3" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/>
+        <!-- the current stretch, 7 to 8: 68% walked -->
+        <line x1="300" y1="385" x2="610" y2="355" stroke="#FCFBF3" stroke-width="4" stroke-dasharray="2 14" stroke-linecap="round" opacity=".9"/>
+        <line x1="300" y1="385" x2="610" y2="355" pathLength="100" stroke="#9FD0DA" stroke-width="6" stroke-dasharray="68 100" stroke-linecap="round"/>
+        <!-- ahead: 8 to the summit -->
+        <polyline points="610,355 430,258 355,168" fill="none" stroke="#FCFBF3" stroke-width="4" stroke-dasharray="2 14" stroke-linecap="round" opacity=".9"/>
+      </svg>
+
+      <button type="button" class="stop done" style="--x:130;--y:768" aria-label="Rank 1, Newcomer, reached 14 September"><span class="dot"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></span><span class="tag">1 · Newcomer <small>14 Sep</small></span></button>
+      <button type="button" class="stop done" style="--x:400;--y:748" aria-label="Rank 2, Puzzle Rookie, reached 18 September"><span class="dot"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></span><span class="tag">2 · Puzzle Rookie <small>18 Sep</small></span></button>
+      <button type="button" class="stop done" style="--x:690;--y:715" aria-label="Rank 3, Pattern Spotter, reached 28 September"><span class="dot"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></span><span class="tag">3 · Pattern Spotter <small>28 Sep</small></span></button>
+      <button type="button" class="stop done" style="--x:900;--y:640" aria-label="Rank 4, Grid Walker, reached 9 October"><span class="dot"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></span><span class="tag">4 · Grid Walker <small>9 Oct</small></span></button>
+      <button type="button" class="stop done" style="--x:790;--y:505" aria-label="Rank 5, Cliff Climber, reached 23 October"><span class="dot"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></span><span class="tag">5 · Cliff Climber <small>23 Oct</small></span></button>
+      <button type="button" class="stop done" style="--x:520;--y:455" aria-label="Rank 6, Bridge Crosser, reached 6 November"><span class="dot"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></span><span class="tag">6 · Bridge Crosser <small>6 Nov</small></span></button>
+      <span class="you" style="--x:300;--y:385" aria-hidden="true">You are here</span>
+      <button type="button" class="stop now" style="--x:300;--y:385" aria-current="step" aria-label="Rank 7, Puzzle Apprentice, your rank since 19 November. 340 of 500 XP; 160 to Strategist"><span class="dot">7</span><span class="tag"><b>Puzzle Apprentice</b><small>340 of 500 XP · 160 to Strategist</small></span></button>
+      <button type="button" class="stop ahead" style="--x:610;--y:355" aria-label="Rank 8, Strategist, at 1900 XP"><span class="dot">8</span><span class="tag">8 · Strategist</span></button>
+      <button type="button" class="stop ahead" style="--x:430;--y:258" aria-label="Rank 9, Mastermind, at 2600 XP"><span class="dot">9</span><span class="tag">9 · Mastermind</span></button>
+      <button type="button" class="stop ahead summit" style="--x:355;--y:168" aria-label="Rank 10, Devil’s Plan contestant, the summit, at 3500 XP"><span class="dot">★</span><span class="tag">10 · Devil’s Plan contestant <small>summit</small></span></button>
+
+      <!-- badges pinned where they were earned -->
+      <button type="button" class="pin" style="--x:225;--y:690" aria-label="Badge: First solve, earned 14 September"><i><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M9 12l2 2 4-4"/></svg></i><span class="tip"><b>First solve</b> · 14 Sep</span></button>
+      <button type="button" class="pin" style="--x:545;--y:690" aria-label="Badge: First clean solve, earned 17 September"><i><svg viewBox="0 0 24 24"><path d="M12 3l2.2 5.2L20 9l-4.3 3.7L17 19l-5-3-5 3 1.3-6.3L4 9l5.8-.8z"/></svg></i><span class="tip"><b>First clean solve</b> · 17 Sep</span></button>
+      <button type="button" class="pin" style="--x:790;--y:775" aria-label="Badge: Seven-day streak, earned 20 September"><i><svg viewBox="0 0 24 24"><path d="M12 3c1 4 5 5 5 10a5 5 0 01-10 0c0-3 2-4 2-6 1 1 2 2 3 2 0-2-1-4 0-6z"/></svg></i><span class="tip"><b>Seven-day streak</b> · 20 Sep</span></button>
+      <button type="button" class="pin" style="--x:600;--y:415" aria-label="Badge: Ten clean solves, earned 20 November"><i><svg viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg></i><span class="tip"><b>Ten clean solves</b> · 20 Nov</span></button>
+      <button type="button" class="pin" style="--x:470;--y:158" aria-label="Badge: The Tower, cleared 9 October"><i><svg viewBox="0 0 24 24"><path d="M8 21V9l4-5 4 5v12"/><path d="M8 13h8M10 21v-4h4v4"/></svg></i><span class="tip"><b>The Tower</b> · 9 Oct</span></button>
+    </nav>
+
+    <section class="rounds glass" aria-label="Recent rounds">
+      <h2 class="h2">Recent rounds</h2>
+      <ol>
+        <li class="pill"><span class="ok" aria-hidden="true"></span><b>Tue</b> Numbers · clean · 4:05 · +40</li>
+        <li class="pill"><span class="meh" aria-hidden="true"></span><b>Mon</b> Words · 2 hints · 6:10 · +20</li>
+        <li class="pill"><span class="ok" aria-hidden="true"></span><b>Sun</b> Long game · clean · 21:30 · +120</li>
+      </ol>
+      <a href="#history">All rounds</a>
+    </section>
+  </div>
+
+  <aside class="aside" aria-label="Skill levels and milestones">
+    <section class="panel glass" id="progress">
+      <div class="head"><h2 class="h2">Skill levels</h2><span class="cap muted">Lv and best time per kind</span></div>
+      <ul class="tiles">
+        <li class="tile pill"><div class="top"><span class="name">Logic</span><span class="lv">Lv 7</span></div><div class="bar" role="img" aria-label="70% into level 7"><span style="width:70%"></span></div><span class="cap muted">Best 3:33</span></li>
+        <li class="tile pill best"><div class="top"><span class="name">Deduction</span><span class="lv">Lv 8</span></div><div class="bar" role="img" aria-label="80% into level 8"><span style="width:80%"></span></div><span class="cap muted">Best 3:02 · strongest</span></li>
+        <li class="tile pill"><div class="top"><span class="name">Words</span><span class="lv">Lv 6</span></div><div class="bar" role="img" aria-label="60% into level 6"><span style="width:60%"></span></div><span class="cap muted">Best 5:12</span></li>
+        <li class="tile pill"><div class="top"><span class="name">Numbers</span><span class="lv">Lv 5</span></div><div class="bar" role="img" aria-label="50% into level 5"><span style="width:50%"></span></div><span class="cap muted">Best 4:05</span></li>
+        <li class="tile pill"><div class="top"><span class="name">Spatial</span><span class="lv">Lv 5</span></div><div class="bar" role="img" aria-label="50% into level 5"><span style="width:50%"></span></div><span class="cap muted">Best 7:41</span></li>
+        <li class="tile pill"><div class="top"><span class="name">Patterns</span><span class="lv">Lv 4</span></div><div class="bar" role="img" aria-label="40% into level 4"><span style="width:40%"></span></div><span class="cap muted">Best 2:48</span></li>
+        <li class="tile pill"><div class="top"><span class="name">Memory</span><span class="lv">Lv 3</span></div><div class="bar" role="img" aria-label="30% into level 3"><span style="width:30%"></span></div><span class="cap muted">Best 6:20</span></li>
+      </ul>
+    </section>
+
+    <section class="panel glass" id="milestones">
+      <div class="head"><h2 class="h2">Milestones</h2><span class="cap muted">5 of 8 badges · 12 clean solves</span></div>
+      <ul class="badges">
+        <li class="badge"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg></i><span class="name">Ten clean solves</span><time datetime="2026-11-20">20 Nov</time></li>
+        <li class="badge"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21V9l4-5 4 5v12"/><path d="M8 13h8M10 21v-4h4v4"/></svg></i><span class="name">The Tower, cleared</span><time datetime="2026-10-09">9 Oct</time></li>
+        <li class="badge"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 4 5 5 5 10a5 5 0 01-10 0c0-3 2-4 2-6 1 1 2 2 3 2 0-2-1-4 0-6z"/></svg></i><span class="name">Seven-day streak</span><time datetime="2026-09-20">20 Sep</time></li>
+        <li class="badge"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.2 5.2L20 9l-4.3 3.7L17 19l-5-3-5 3 1.3-6.3L4 9l5.8-.8z"/></svg></i><span class="name">First clean solve</span><time datetime="2026-09-17">17 Sep</time></li>
+        <li class="badge"><i><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M9 12l2 2 4-4"/></svg></i><span class="name">First solve</span><time datetime="2026-09-14">14 Sep</time></li>
+      </ul>
+      <p class="subhead">Still to earn</p>
+      <ul class="badges">
+        <li class="badge next"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg></i><span class="name">Fifty clean solves</span><span class="to">38 to go</span></li>
+        <li class="badge next"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 4 5 5 5 10a5 5 0 01-10 0c0-3 2-4 2-6 1 1 2 2 3 2 0-2-1-4 0-6z"/></svg></i><span class="name">Thirty-day streak</span><span class="to">24 days to go</span></li>
+        <li class="badge next"><i><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="12" r="5"/><circle cx="15" cy="12" r="5"/></svg></i><span class="name">Weekend double</span><span class="to">both games, one day</span></li>
+      </ul>
+    </section>
+  </aside>
+</section>
+
+<!-- ================= B · THE CONTESTANT CARD ================= -->
+<section class="dir dir-b" id="dir-b" aria-label="Direction B: the contestant card">
+
+  <div class="b-left">
+    <article class="card frost" id="progress-b" aria-label="Contestant card">
+      <div class="strap"><span class="slot" aria-hidden="true"></span><span>The Desk · Games</span><span>Contestant card</span></div>
+      <div class="body">
+        <div class="ring" role="img" aria-label="Rank 7, 340 of 500 XP into the rank">
+          <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="track" cx="60" cy="60" r="52"/><circle class="fill" cx="60" cy="60" r="52" pathLength="100"/></svg>
+          <div class="mid" aria-hidden="true"><b>7</b><small>Rank</small></div>
+        </div>
+        <div class="ident">
+          <p class="name">Snow</p>
+          <p class="rank">Puzzle Apprentice</p>
+          <p class="xp">340 of 500 XP · 160 to Strategist · summit: Devil’s Plan contestant</p>
+          <div class="xpbar" aria-hidden="true"><span></span></div>
+          <div class="chips">
+            <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 4 5 5 5 10a5 5 0 01-10 0c0-3 2-4 2-6 1 1 2 2 3 2 0-2-1-4 0-6z"/></svg>6-day streak</span>
+            <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.2 5.2L20 9l-4.3 3.7L17 19l-5-3-5 3 1.3-6.3L4 9l5.8-.8z"/></svg>12 clean solves</span>
+            <span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="5"/><path d="M9 13l-2 8 5-3 5 3-2-8"/></svg>5 badges</span>
+            <span>Contestant since 14 Sep</span>
+          </div>
+        </div>
+        <div class="lower">
+          <div class="radar">
+            <h3>Skill levels</h3>
+            <svg viewBox="0 0 316 244" role="img" aria-label="Skill levels: logic 7, numbers 5, words 6, patterns 4, memory 3, spatial 5, deduction 8, out of 10">
+              <g id="radar-grid"></g>
+            </svg>
+          </div>
+          <div>
+            <h3>Best times</h3>
+            <ul class="bests">
+              <li><span class="k">Deduction</span><span class="lvc top">Lv 8</span><span class="t">3:02</span><span class="d">24 Nov</span></li>
+              <li><span class="k">Logic</span><span class="lvc">Lv 7</span><span class="t">3:33</span><span class="d">18 Nov</span></li>
+              <li><span class="k">Words</span><span class="lvc">Lv 6</span><span class="t">5:12</span><span class="d">10 Nov</span></li>
+              <li><span class="k">Numbers</span><span class="lvc">Lv 5</span><span class="t">4:05</span><span class="d">1 Dec</span></li>
+              <li><span class="k">Spatial</span><span class="lvc">Lv 5</span><span class="t">7:41</span><span class="d">28 Nov</span></li>
+              <li><span class="k">Patterns</span><span class="lvc">Lv 4</span><span class="t">2:48</span><span class="d">3 Nov</span></li>
+              <li><span class="k">Memory</span><span class="lvc">Lv 3</span><span class="t">6:20</span><span class="d">22 Oct</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <section class="rounds glass" aria-label="Recent rounds">
+      <h2 class="h2">Recent rounds</h2>
+      <ol>
+        <li class="pill"><span class="ok" aria-hidden="true"></span><b>Tue</b> Numbers · clean · 4:05 · +40</li>
+        <li class="pill"><span class="meh" aria-hidden="true"></span><b>Mon</b> Words · 2 hints · 6:10 · +20</li>
+        <li class="pill"><span class="ok" aria-hidden="true"></span><b>Sun</b> Long game · clean · 21:30 · +120</li>
+      </ol>
+      <a href="#history">All rounds</a>
+    </section>
+  </div>
+
+  <section class="timeline glass" id="milestones-b" aria-label="Milestones">
+    <div class="head"><h2 class="h2">Milestones</h2></div>
+    <ol>
+      <li class="soonhead">Next up</li>
+      <li class="next"><time>160 XP</time><span class="node next" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg></span><span class="what">Strategist, rank 8 <small>· four clean solves, or one Tower</small></span></li>
+      <li class="next"><time>38 more</time><span class="node next" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/></svg></span><span class="what">Fifty clean solves</span></li>
+      <li class="next"><time>24 days</time><span class="node next" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c1 4 5 5 5 10a5 5 0 01-10 0c0-3 2-4 2-6 1 1 2 2 3 2 0-2-1-4 0-6z"/></svg></span><span class="what">Thirty-day streak</span></li>
+      <li class="next"><time>any Sat</time><span class="node next" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="12" r="5"/><circle cx="15" cy="12" r="5"/></svg></span><span class="what">Weekend double <small>· both weekend games in one day</small></span></li>
+      <li class="soonhead">Earned</li>
+      <li><time datetime="2026-11-20">20 Nov</time><span class="node" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span><span class="what">Ten clean solves</span></li>
+      <li><time datetime="2026-11-19">19 Nov</time><span class="node rank" aria-hidden="true">7</span><span class="what">Puzzle Apprentice <small>· rank 7, 1400 XP</small></span></li>
+      <li><time datetime="2026-11-06">6 Nov</time><span class="node rank" aria-hidden="true">6</span><span class="what">Bridge Crosser <small>· rank 6</small></span></li>
+      <li><time datetime="2026-10-23">23 Oct</time><span class="node rank" aria-hidden="true">5</span><span class="what">Cliff Climber <small>· rank 5</small></span></li>
+      <li><time datetime="2026-10-09">9 Oct</time><span class="node" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 21V9l4-5 4 5v12"/><path d="M8 13h8M10 21v-4h4v4"/></svg></span><span class="what">The Tower, cleared <small>· three grids, 24:10</small></span></li>
+      <li><time datetime="2026-10-09">9 Oct</time><span class="node rank" aria-hidden="true">4</span><span class="what">Grid Walker <small>· rank 4</small></span></li>
+      <li><time datetime="2026-09-28">28 Sep</time><span class="node rank" aria-hidden="true">3</span><span class="what">Pattern Spotter <small>· rank 3</small></span></li>
+      <li><time datetime="2026-09-20">20 Sep</time><span class="node" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c1 4 5 5 5 10a5 5 0 01-10 0c0-3 2-4 2-6 1 1 2 2 3 2 0-2-1-4 0-6z"/></svg></span><span class="what">Seven-day streak</span></li>
+      <li><time datetime="2026-09-18">18 Sep</time><span class="node rank" aria-hidden="true">2</span><span class="what">Puzzle Rookie <small>· rank 2</small></span></li>
+      <li><time datetime="2026-09-17">17 Sep</time><span class="node" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l2.2 5.2L20 9l-4.3 3.7L17 19l-5-3-5 3 1.3-6.3L4 9l5.8-.8z"/></svg></span><span class="what">First clean solve</span></li>
+      <li><time datetime="2026-09-14">14 Sep</time><span class="node" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M9 12l2 2 4-4"/></svg></span><span class="what">First solve <small>· Newcomer, day one</small></span></li>
+    </ol>
+  </section>
+</section>
+
+</div><!-- /main -->
+</div><!-- /page -->
+
+<div class="switch glass" role="group" aria-label="Proposal controls (not part of the product)">
+  <span class="lbl" aria-hidden="true">Direction</span>
+  <button type="button" data-dir="a" aria-pressed="true">A · Climb</button>
+  <button type="button" data-dir="b" aria-pressed="false">B · Card</button>
+  <span class="sep" aria-hidden="true"></span>
+  <span class="lbl" aria-hidden="true">Light</span>
+  <button type="button" data-light="day" aria-pressed="true">Day</button>
+  <button type="button" data-light="golden" aria-pressed="false">Golden</button>
+  <button type="button" data-light="night" aria-pressed="false">Night</button>
+</div>
+
+<script>
+(function () {
+  // The proposal switch: ?dir=a|b&light=day|golden|night, and the buttons.
+  var DIRS = ['a', 'b'], LIGHTS = ['day', 'golden', 'night'];
+  var q = new URLSearchParams(location.search);
+  function set(kind, value, list) {
+    if (list.indexOf(value) < 0) return;
+    document.body.setAttribute('data-' + kind, value);
+    document.querySelectorAll('.switch [data-' + kind + ']').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-' + kind) === value));
+    });
+    q.set(kind, value);
+    history.replaceState(null, '', '?' + q.toString());
+  }
+  if (q.get('ui') === '0') document.querySelector('.switch').hidden = true;
+  set('dir', q.get('dir') || 'a', DIRS);
+  set('light', q.get('light') || 'day', LIGHTS);
+  document.querySelector('.switch').addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (!b) return;
+    if (b.hasAttribute('data-dir')) set('dir', b.getAttribute('data-dir'), DIRS);
+    if (b.hasAttribute('data-light')) set('light', b.getAttribute('data-light'), LIGHTS);
+  });
+
+  // B's skill radar: seven axes, levels 1 to 10. Drawn here so the numbers live in one place.
+  var skills = [['Logic', 7], ['Numbers', 5], ['Words', 6], ['Patterns', 4], ['Memory', 3], ['Spatial', 5], ['Deduction', 8]];
+  var g = document.getElementById('radar-grid');
+  var cx = 158, cy = 126, R = 78, n = skills.length;
+  function pt(i, r) { var a = -Math.PI / 2 + i * 2 * Math.PI / n; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; }
+  function el(name, attrs, text) {
+    var e = document.createElementNS('http://www.w3.org/2000/svg', name);
+    Object.keys(attrs).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  [2, 4, 6, 8, 10].forEach(function (lv) {
+    var pts = []; for (var i = 0; i < n; i++) pts.push(pt(i, R * lv / 10).join(','));
+    g.appendChild(el('polygon', { 'class': 'grid', points: pts.join(' ') }));
+  });
+  for (var i = 0; i < n; i++) { var p = pt(i, R); g.appendChild(el('line', { 'class': 'axis', x1: cx, y1: cy, x2: p[0], y2: p[1] })); }
+  var area = skills.map(function (s, i) { return pt(i, R * s[1] / 10).join(','); }).join(' ');
+  g.appendChild(el('polygon', { 'class': 'area', points: area }));
+  skills.forEach(function (s, i) {
+    var p = pt(i, R * s[1] / 10);
+    g.appendChild(el('circle', { 'class': 'pt', cx: p[0], cy: p[1], r: 4.5 }));
+    var lp = pt(i, R + 20), a = -Math.PI / 2 + i * 2 * Math.PI / n, cos = Math.cos(a);
+    var anchor = Math.abs(cos) < 0.2 ? 'middle' : cos > 0 ? 'start' : 'end';
+    var t = el('text', { x: lp[0], y: lp[1] - 2, 'text-anchor': anchor }, s[0]);
+    g.appendChild(t);
+    g.appendChild(el('text', { 'class': 'lv', x: lp[0], y: lp[1] + 12, 'text-anchor': anchor }, 'Lv ' + s[1]));
+  });
+})();
+</script>
+</body>
+</html>

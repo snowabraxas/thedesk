@@ -2,12 +2,14 @@
 //   GET /api/games/today       { date, weekday, today, long, sources }: today's game (games-today.js). today.json when it is valid and
 //                              dated today, else a spare from bank/ (or the repo's samples) marked spare: true; today-long.json the same
 //                              way on Saturday and Sunday, else long is null. X-Desk-Games-Source names the today slot's source.
-//   GET /api/games/progress    { desk, history, summary }: Snow's rounds, with rank, XP, levels, streak, bests and badges computed fresh for today (games-progress.js)
+//   GET /api/games/progress    { desk, history, summary, ladder, badge_catalog }: Snow's rounds, with rank, XP, levels, streak, bests and badges
+//                              computed fresh for today (games-progress.js), plus the rank ladder ([{ number, name, xp }]) and the badge
+//                              catalogue ([{ id, name, description }]), so the page names ranks and badges from one place; neither is in the file
 //   PUT /api/games/progress    { history: { "<date>/<slot>/<round>": {...} } }, merged by key into progress.json; answers { ok: true, summary }
 // index.js hands in its http helpers (sendJson, readBody, isJsonType, BodyTooLargeError), so this file
 // never imports index.js. Any other /api/games/* path answers 404 in JSON.
 import { torontoDate } from './news.js';
-import { MAX_PROGRESS_BYTES, checkProgressPut, createProgressStore, summarize } from './games-progress.js';
+import { MAX_PROGRESS_BYTES, badgeCatalog, checkProgressPut, createProgressStore, ladder, summarize } from './games-progress.js';
 import { createTodayLoader } from './games-today.js';
 import { CorruptStateError, StateTooLargeError } from './state-store.js';
 
@@ -43,7 +45,7 @@ export function createGamesRoutes(deskHome, { log = console, now = Date.now, fsp
     } catch (err) {
       return unreadable(res, http, err);
     }
-    return http.sendJson(res, 200, { ...saved, summary: summarize(saved.history, { today: today(), now }) });
+    return http.sendJson(res, 200, { ...saved, summary: summarize(saved.history, { today: today(), now }), ladder: ladder(), badge_catalog: badgeCatalog() });
   }
 
   async function putProgress(req, res, http) {

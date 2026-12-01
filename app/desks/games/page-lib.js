@@ -87,15 +87,38 @@ export const longDate = (date) => longFormat.format(new Date(utcOf(torontoDate(d
 
 /* ================= the progress ================= */
 
-export const blankProgress = () => ({ desk: 'games', history: {}, summary: null });
+export const blankProgress = () => ({ desk: 'games', history: {}, summary: null, ladder: [], badge_catalog: [] });
 
-/** What GET /api/games/progress answered, made safe to read: history an object of lines, summary an object or null. */
+/** The server's rank ladder, kept only as [{ number, name, xp }] rows that are whole (the names are text for the markup layer to escape). */
+export function normalizeLadder(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((r) => isObj(r) && isInt(r.number, 1, 99) && typeof r.name === 'string' && isInt(r.xp, 0, 1e9)).map((r) => ({ number: r.number, name: r.name, xp: r.xp }));
+}
+
+/** The server's badge catalogue, kept only as [{ id, name, description }] rows that are whole. */
+export function normalizeCatalog(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((b) => isObj(b) && typeof b.id === 'string' && /^[a-z0-9-]{1,40}$/.test(b.id) && typeof b.name === 'string' && typeof b.description === 'string')
+    .map((b) => ({ id: b.id, name: b.name, description: b.description }));
+}
+
+/**
+ * What GET /api/games/progress answered, made safe to read: history an object of lines, summary an
+ * object or null, and the rank ladder and badge catalogue as checked lists (empty until loaded).
+ */
 export function normalizeProgress(raw) {
   const history = {};
   if (isObj(raw) && isObj(raw.history)) {
     for (const [key, line] of Object.entries(raw.history)) if (isObj(line) && roundKey(line) === key) history[key] = line;
   }
-  return { desk: 'games', history, summary: isObj(raw) && isObj(raw.summary) ? raw.summary : null };
+  return {
+    desk: 'games',
+    history,
+    summary: isObj(raw) && isObj(raw.summary) ? raw.summary : null,
+    ladder: normalizeLadder(isObj(raw) ? raw.ladder : null),
+    badge_catalog: normalizeCatalog(isObj(raw) ? raw.badge_catalog : null),
+  };
 }
 
 /** "<date>/<slot>/<round>" for a history line, or '' when the line can't be keyed. */

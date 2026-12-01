@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, beforeEach, describe, test } from 'node:test';
 import { makeDay } from '../server/games-engine.js';
-import { MAX_PROGRESS_BYTES, addDays, progressPath, summarize } from '../server/games-progress.js';
+import { BADGES, MAX_PROGRESS_BYTES, RANKS, addDays, badgeCatalog, ladder, progressPath, summarize } from '../server/games-progress.js';
 import { SAMPLE_GAMES_DIR, bankDir, pickSpare, todayLongPath, todayPath } from '../server/games-today.js';
 import { createGamesRoutes } from '../server/games.js';
 import { createServer } from '../server/index.js';
@@ -100,7 +100,7 @@ describe('GET and PUT /api/games/progress', () => {
     assert.equal(res.status, 200);
     assert.match(res.headers['content-type'], /^application\/json/);
     assert.equal(res.headers['cache-control'], 'no-store');
-    assert.deepEqual(res.json, { desk: 'games', history: {}, summary: summarize({}, { today: WED, now }) });
+    assert.deepEqual(res.json, { desk: 'games', history: {}, summary: summarize({}, { today: WED, now }), ladder: ladder(), badge_catalog: badgeCatalog() });
     assert.equal(res.json.summary.rank.name, 'Newcomer');
     assert.deepEqual(res.json.summary.next, { difficulty: 5, long_difficulty: 6, avoid_kind: null, first_play: null });
     assert.equal(res.json.summary.computed_at, '2026-12-02T20:00:00.000Z');
@@ -116,8 +116,28 @@ describe('GET and PUT /api/games/progress', () => {
     assert.equal(res.json.summary.xp, 60);
     assert.deepEqual(res.json.summary.streak, { days: 2, last: TUE });
     const got = await get(port);
-    assert.deepEqual(got.json, { desk: 'games', history: h, summary: res.json.summary }, "the PUT's summary is the GET's");
-    assert.deepEqual(onDisk(deskHome), { desk: 'games', history: h, summary: res.json.summary });
+    assert.deepEqual(got.json, { desk: 'games', history: h, summary: res.json.summary, ladder: ladder(), badge_catalog: badgeCatalog() }, "the PUT's summary is the GET's");
+    assert.deepEqual(onDisk(deskHome), { desk: 'games', history: h, summary: res.json.summary }, 'the ladder and the catalogue are computed, never in the file');
+  });
+
+  test('GET carries the rank ladder and the badge catalogue (names in one place), computed, never written to the file', async () => {
+    const res = await get(port);
+    assert.deepEqual(res.json.ladder, RANKS.map(({ number, name, xp }) => ({ number, name, xp })));
+    assert.equal(res.json.ladder.length, 10);
+    assert.deepEqual(res.json.ladder[0], { number: 1, name: 'Newcomer', xp: 0 });
+    assert.deepEqual(res.json.ladder[9], { number: 10, name: "Devil's Plan contestant", xp: 3500 });
+    assert.deepEqual(res.json.badge_catalog, Object.entries(BADGES).map(([id, { name, description }]) => ({ id, name, description })));
+    assert.deepEqual(res.json.badge_catalog.slice(0, 8).map((b) => b.id), ['first-solve', 'first-clean', 'tower', 'clean-10', 'clean-50', 'streak-7', 'streak-30', 'weekend-both']);
+    assert.deepEqual(res.json.badge_catalog.slice(8).map((b) => b.id), ['rank-2', 'rank-3', 'rank-4', 'rank-5', 'rank-6', 'rank-7', 'rank-8', 'rank-9', 'rank-10']);
+    assert.ok(res.json.badge_catalog.every((b) => typeof b.name === 'string' && b.name && typeof b.description === 'string' && b.description));
+    // A PUT's reply is the summary only; the file never holds either list.
+    const saved = await put(port, { history: history(line(MON)) });
+    assert.deepEqual(Object.keys(saved.json), ['ok', 'summary']);
+    assert.deepEqual(Object.keys(onDisk(deskHome)), ['desk', 'history', 'summary']);
+    // Fresh copies: a caller can't change the server's ladder through the answer.
+    const a = ladder();
+    a[0].name = 'changed';
+    assert.equal(ladder()[0].name, 'Newcomer');
     assert.equal(progressPath(deskHome), path.join(deskHome, 'desks', 'games', 'progress.json'));
   });
 
@@ -217,7 +237,7 @@ describe('GET and PUT /api/games/progress', () => {
     ({ server, port } = await start({ deskHome }));
     const got = await get(port);
     assert.equal(got.status, 200);
-    assert.deepEqual(got.json, { desk: 'games', history: h, summary: saved.json.summary });
+    assert.deepEqual(got.json, { desk: 'games', history: h, summary: saved.json.summary, ladder: ladder(), badge_catalog: badgeCatalog() });
   });
 
   test('the summary is written into the file on every save, for the agent: next.difficulty, long_difficulty and avoid_kind', async () => {

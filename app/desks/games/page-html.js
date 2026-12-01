@@ -54,8 +54,8 @@ export function rankPillHtml(rank) {
 /** The capsule's streak pill. */
 export const streakPillHtml = (text) => `${ICON.flame}<span class="sr">Streak: </span>${esc(text)}`;
 
-/** The capsule's Play / See the map button label. */
-export const toggleLabel = (view) => (view === 'play' ? 'See the map' : 'Play');
+/** The capsule's Play / See the map / Back to today button label. */
+export const toggleLabel = (view) => (view === 'play' ? 'See the map' : view === 'progress' ? 'Back to today' : 'Play');
 
 /** The progress panel beside the game: contestant rank, the seven skill bars and the week's dots. */
 export function asideHtml(view) {
