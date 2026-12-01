@@ -5,7 +5,7 @@ import { describe, test } from 'node:test';
 import { BADGES, RANKS, badgeCatalog, ladder as serverLadder, summarize } from '../server/games-progress.js';
 import { blankProgress, normalizeProgress } from '../app/desks/games/page-lib.js';
 import {
-  ACHIEVEMENTS, FALLBACK_CATALOG, FALLBACK_LADDER, LOOKS, LOOK_KEY, PIN_XY, RANK_XY, achievementsOf, clock, countingRounds, dayMonth, daysBetween, howFar, isLook, ladderOf, lookOf,
+  ACHIEVEMENTS, FALLBACK_CATALOG, FALLBACK_LADDER, LOAD_FAILED_LINE, LOOKS, LOOK_KEY, PIN_XY, RANK_XY, achievementsOf, clock, countingRounds, dayMonth, daysBetween, howFar, isLook, ladderOf, lookOf,
   progressView, radarGeometry, resultText, roundWhat, shortDate, waysTo,
 } from '../app/desks/games/progress-lib.js';
 
@@ -368,6 +368,16 @@ describe('progress-lib: edges', () => {
     assert.equal(v.clean_solves, 0);
     assert.deepEqual(v.badges.earned, [], 'a badge without a real date is not earned');
     assert.deepEqual(v.recent, []);
+  });
+
+  test('the progress couldn’t be read: the view says so in one line, in both looks; nothing when it could', () => {
+    assert.equal(view().notice, '');
+    assert.equal(progressView({ today: WED }).notice, '', 'an empty history is not a failure');
+    const v = progressView({ today: WED, failed: true });
+    assert.equal(v.notice, LOAD_FAILED_LINE);
+    assert.equal(LOAD_FAILED_LINE, 'Your progress couldn’t be loaded just now, so this shows a blank climb. Try again in a bit.');
+    assert.equal(v.rank.number, 1, 'the rest of the view is the blank start the line speaks of');
+    assert.equal(progressView({ summary: SUMMARY, history: HISTORY, today: WED, failed: 'yes' }).notice, '', 'only a true flag');
   });
 
   test('a best time with no matching round (the summary came from another tab’s rounds) has no date', () => {

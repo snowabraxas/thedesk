@@ -12,6 +12,9 @@
 import { DAY_SHORT, KINDS, KIND_LABEL, MAX_LEVEL, isCalendarDate, isSolvedLine, kindLabel, longDate, roundKey, streakText, torontoDate, weekdayOf } from './page-lib.js';
 import { xpOf } from './round-lib.js';
 
+/** What the page says, in both looks, while the progress couldn't be read (the server down or answering 500): the climb it shows is blank, not hers. */
+export const LOAD_FAILED_LINE = 'Your progress couldn’t be loaded just now, so this shows a blank climb. Try again in a bit.';
+
 /** The two looks Snow can flip between: a, the climb; b, the contestant card. Remembered under LOOK_KEY. */
 export const LOOKS = ['a', 'b'];
 export const LOOK_KEY = 'games.progress.look';
@@ -248,8 +251,9 @@ export function radarGeometry(levels) {
  * - timeline { next: [{ kind: rank | badge, id, when, what, detail }], earned: [{ kind, id, number?, date, dateText, what, detail }] newest first }
  * - recent: the last seven counting rounds, newest first { key, date, day, what, result, time, xp, ok, text }
  * - radar: radarGeometry of the seven levels
+ * - notice: LOAD_FAILED_LINE when `failed` (the progress couldn't be read, so everything above is the blank start), else ''
  */
-export function progressView({ summary = null, history = {}, ladder = [], catalog = [], today = Date.now() } = {}) {
+export function progressView({ summary = null, history = {}, ladder = [], catalog = [], today = Date.now(), failed = false } = {}) {
   const s = isObj(summary) ? summary : {};
   const day = torontoDate(today);
   const rounds = countingRounds(history);
@@ -432,5 +436,6 @@ export function progressView({ summary = null, history = {}, ladder = [], catalo
     timeline: { next: nextUp, earned: earnedLine },
     recent,
     radar: radarGeometry(skills.map((k) => k.level)),
+    notice: failed === true ? LOAD_FAILED_LINE : '',
   };
 }

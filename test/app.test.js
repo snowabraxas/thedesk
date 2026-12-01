@@ -726,6 +726,11 @@ describe('the progress and milestones page in the house (G-6)', () => {
     assert.match(pj, /else if \(a\.dataset\.look\) again = `\[data-look="\$\{CSS\.escape\(a\.dataset\.look\)\}"\]`;/);
     // Entering always shows the map; the capsule's button reads "Back to today" on the progress page.
     assert.match(pj, /async function open\(\) \{\s*view = 'map';/);
+    // A progress that couldn't be read is said on the page itself (the toast fades): the flag follows the first load, clears on any later read that works, and reaches the view.
+    assert.match(pj, /let progressFailed = false;/);
+    assert.match(pj, /const r = await store\.load\(\);\s*P = r\.state;\s*progressFailed = !r\.ok;/);
+    assert.match(pj, /const r = await store\.catchUp\(applyProgress\);\s*if \(r\.ok\) progressFailed = false;/);
+    assert.match(pj, /progressView\(\{ summary: P\.summary, history: history\(\), ladder: P\.ladder, catalog: P\.badge_catalog, today: [^}]*, failed: progressFailed \}\)/);
     assert.match(read('desks/games/page-html.js'), /view === 'progress' \? 'Back to today' : 'Play'/);
   });
 

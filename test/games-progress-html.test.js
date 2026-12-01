@@ -3,8 +3,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { badgeCatalog, ladder as serverLadder, summarize } from '../server/games-progress.js';
-import { progressView } from '../app/desks/games/progress-lib.js';
-import { ICON, bestsHtml, cardHtml, climbHtml, ladderHtml, ladderPathSvg, lookSwitchHtml, milestonesHtml, num, progressHtml, radarSvg, roundsHtml, skillTilesHtml, timelineHtml } from '../app/desks/games/progress-html.js';
+import { LOAD_FAILED_LINE, progressView } from '../app/desks/games/progress-lib.js';
+import { ICON, bestsHtml, cardHtml, climbHtml, ladderHtml, ladderPathSvg, lookSwitchHtml, milestonesHtml, noticeHtml, num, progressHtml, radarSvg, roundsHtml, skillTilesHtml, timelineHtml } from '../app/desks/games/progress-html.js';
 import { toggleLabel } from '../app/desks/games/page-html.js';
 
 const EVIL = `<img src=x onerror=alert(1)>"'&<script>alert(2)</script>`;
@@ -55,6 +55,22 @@ describe('progress-html: the switch and the shared pieces', () => {
     assert.match(html, /<b>Fri<\/b> The Tower · clean · 24:10 · \+120<\/li>/);
     assert.ok(html.includes(`<b>Mon</b> ${ESCAPED} · clean · 3:33 · +40</li>`), 'the kind from the file is escaped');
     assert.match(roundsHtml(EMPTY), /<p class="gp-empty">No rounds yet\. Today’s game is the first\.<\/p><\/section>$/);
+  });
+
+  test('the progress couldn’t be read: both looks carry the house’s frost note, announced as a status, in their own column; nothing otherwise', () => {
+    const failed = progressView({ today: WED, failed: true });
+    const note = `<div class="gnogame frost gp-notice" role="status"><p>${LOAD_FAILED_LINE}</p></div>`;
+    assert.equal(noticeHtml(failed), note);
+    // A: at the top of the aside, never over the ladder; B: above the card.
+    assert.ok(progressHtml(failed, 'a').includes(`<aside class="gp-aside" aria-label="Skill levels and milestones">\n${note}<section class="gp-panel glass" aria-labelledby="gpSkillsTitle">`));
+    assert.ok(progressHtml(failed, 'b').includes(`<div class="gp-bleft">\n${note}<article class="gp-card frost" aria-labelledby="gpCardTitle">`));
+    assert.equal(count(progressHtml(failed, 'a'), /gp-notice/g), 1);
+    assert.equal(count(progressHtml(failed, 'b'), /gp-notice/g), 1);
+    assert.equal(noticeHtml(EMPTY), '');
+    assert.equal(count(progressHtml(EMPTY, 'a'), /gp-notice/g) + count(progressHtml(EMPTY, 'b'), /gp-notice/g) + count(progressHtml(VIEW, 'a'), /gp-notice/g), 0, 'no note when the progress loaded');
+    const hostile = noticeHtml({ ...failed, notice: EVIL });
+    clean(hostile);
+    assert.ok(hostile.includes(`<p>${ESCAPED}</p>`));
   });
 
   test('num and the path: only numbers reach SVG attributes and custom properties', () => {

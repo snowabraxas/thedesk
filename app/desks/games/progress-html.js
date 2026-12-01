@@ -49,6 +49,13 @@ export function lookSwitchHtml(look) {
   return `<div class="gp-look glass" role="group" aria-label="How to show your progress">${LOOKS.map((l) => `<button type="button" data-look="${l}" aria-pressed="${l === on}">${esc(LOOK_LABEL[l])}</button>`).join('')}</div>`;
 }
 
+/**
+ * The line both looks carry while the progress couldn't be read (view.notice): the house's frost note
+ * card, announced as a status, at the top of A's aside and of B's card column (never over the ladder);
+ * nothing when all is well.
+ */
+export const noticeHtml = (view) => (view.notice ? `<div class="gnogame frost gp-notice" role="status"><p>${esc(view.notice)}</p></div>` : '');
+
 /** The recent rounds strip, shared by both looks: the last seven counting rounds, newest first. */
 export function roundsHtml(view) {
   const items = view.recent
@@ -121,7 +128,7 @@ export function climbHtml(view) {
 ${roundsHtml(view)}
 </div>
 <aside class="gp-aside" aria-label="Skill levels and milestones">
-${skillTilesHtml(view)}
+${noticeHtml(view)}${skillTilesHtml(view)}
 ${milestonesHtml(view)}
 </aside>
 </div>`;
@@ -183,7 +190,7 @@ export function cardHtml(view) {
   ].join('');
   return `<div class="gp-b">
 <div class="gp-bleft">
-<article class="gp-card frost" aria-labelledby="gpCardTitle">
+${noticeHtml(view)}<article class="gp-card frost" aria-labelledby="gpCardTitle">
 <div class="gp-strap"><span class="gp-slot" aria-hidden="true"></span><span>The Desk · Games</span><span>Contestant card</span></div>
 <div class="gp-body">
 <div class="gp-ring" role="img" aria-label="Rank ${esc(r.number)}${r.next_name ? `, ${esc(r.xp_in)} of ${esc(r.xp_span)} XP into the rank` : ', the top rank'}"><svg viewBox="0 0 120 120" aria-hidden="true" focusable="false"><circle class="gp-track" cx="60" cy="60" r="52"/><circle class="gp-fill${Number(r.pct) > 0 ? '' : ' none'}" cx="60" cy="60" r="52" pathLength="100" style="stroke-dasharray:${pct(r.pct)} 100"/></svg><div class="gp-mid" aria-hidden="true"><b>${esc(r.number)}</b><small>Rank</small></div></div>

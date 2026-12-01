@@ -78,6 +78,7 @@ export function createGamesPage({ toast, isReady = () => true, phase = () => 'mo
   let win = null; // the mounted game window, while the play view is up
   let loaded = false; // the first load has finished (well or not)
   let loading = null; // the first load on its way
+  let progressFailed = false; // the progress couldn't be read and no later read has worked: the progress page says so (its climb is blank, not hers)
 
   const store = createStateClient({
     url: PROGRESS_URL,
@@ -101,6 +102,7 @@ export function createGamesPage({ toast, isReady = () => true, phase = () => 'mo
   async function loadProgress() {
     const r = await store.load();
     P = r.state;
+    progressFailed = !r.ok;
     if (!r.ok) toast('I couldn’t open your Games progress, so rounds won’t be saved for now. Try reloading in a bit.', 'Reload', () => location.reload());
   }
   // Two fetches of today can overlap (the tab coming back while the page opens): only the newest
@@ -124,6 +126,7 @@ export function createGamesPage({ toast, isReady = () => true, phase = () => 'mo
   // off are sent once it is on.
   async function freshProgress() {
     const r = await store.catchUp(applyProgress);
+    if (r.ok) progressFailed = false;
     if (r.ok && r.loaded && Object.keys(ownLines).length) store.save();
     return r.ok;
   }
@@ -139,7 +142,7 @@ export function createGamesPage({ toast, isReady = () => true, phase = () => 'mo
   /* ---------- drawing ---------- */
 
   // The progress page's view: the summary and the lists as loaded, this tab's own lines included in the history.
-  const progress = () => progressView({ summary: P.summary, history: history(), ladder: P.ladder, catalog: P.badge_catalog, today: today?.date ?? torontoDate(now()) });
+  const progress = () => progressView({ summary: P.summary, history: history(), ladder: P.ladder, catalog: P.badge_catalog, today: today?.date ?? torontoDate(now()), failed: progressFailed });
 
   function renderCapsule(st) {
     const day = currentDay();
