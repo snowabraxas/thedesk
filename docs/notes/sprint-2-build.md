@@ -834,3 +834,9 @@ The re-check passed all seven fixes. Six small things followed, each with tests 
 **Screens re-shot:** `stale-desklist-390.png` and `stale-breaking-desklist-390.png`, and a new `stale-breaking-desklist-360.png` ("No new edition ·" / "breaking story"). Test Desks in `.tmp-n7/s2`, port 4452, each md5-identical before and after.
 
 Not N7: Wila's room line before sunrise says "Evening" (it follows the light): a follow-up.
+
+### N7 merged and live (main at f9aa22b, 1 Dec)
+
+Snow approved the seven states on 1 Dec. Merged with `--no-ff` in `../the-desk-g3` (main had moved by one board line only, so the code on main is exactly the branch's). 1587 tests pass on main. `npm run deploy` put f9aa22b live; every served file (`app.js`, `news-lib.js`, `tv-lib.js`, `style.css`) matches main, `/api/news` answers `X-Desk-News-Source: sample` (Snow has no `news/news.json` yet, so the page shows the sample with today's date), `/api/breaking` is null, and nothing in `~/agent-house` changed except the server log.
+
+**Sprint 2 follow-ups, in one place.** The three under N6 (emoji theme names get fewer map labels; map redraw with 50 long themes; two tabs marking read within about 0.5s pay twice), and Wila's room line before sunrise saying "Evening". Process: the main checkout is on `s5-product-feed-agent` (the S5 session's), so merges into main go through a worktree on main; a merge run in the main checkout lands on the S5 branch (N6's did once: 581fc9f, harmless, its content is in main).
