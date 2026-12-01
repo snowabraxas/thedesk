@@ -1,0 +1,14 @@
+{
+  "about": "Where each object is painted in the room (assets/plate-*.webp, 1672 x 941, the same layout in every light), measured by eye from the plates: [left, top, width, height] in % of the painting. Where two objects overlap in the art, the one in front owns it (the workout mat and kettlebell stand in front of the bookcase; the laptop in front of the monitor). scripts/audit.js checks every part of each object's art opens that object, at every size it runs; test/app.test.js checks the room's hotspot boxes cover it and stay off the others'.",
+  "books": [[89.6, 1.6, 10.4, 61.4], [95, 63, 5, 32]],
+  "workout": [[84.5, 63, 10.5, 30]],
+  "sched": [[72.2, 11.9, 14.7, 31.1]],
+  "news": [[72.4, 46, 8.6, 13]],
+  "lang": [[81, 47.8, 8.4, 13.3]],
+  "games": [[69.5, 75, 14.5, 9]],
+  "astro": [[52.6, 30.3, 5.4, 10.2], [53.9, 40.5, 2.7, 4.1]],
+  "opps": [[22, 15.5, 5.6, 14.5]],
+  "typewriter": [[17, 55, 13, 13]],
+  "projects": [[36.5, 40.5, 17.1, 11]],
+  "feed": [[39, 52, 12, 15]]
+}

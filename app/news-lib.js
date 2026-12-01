@@ -331,9 +331,11 @@ export function dismissBreaking(N, at, now = Date.now()) {
 /**
  * What the TV shows in the room: unread top stories in the edition, and whether a breaking story
  * is waiting that Snow hasn't dismissed. sample: the edition is The Desk's sample, not the agent's.
- * @returns {{ unread: number, total: number, breaking: boolean, sample: boolean }}
+ * loaded: there is an edition (one that couldn't be fetched leaves none), so the room's desk list can
+ * tell "not ready yet" from an edition with no stories.
+ * @returns {{ unread: number, total: number, breaking: boolean, sample: boolean, loaded: boolean }}
  */
 export function tvSignals(news, breaking, state) {
   const v = buildNewsView(news, state);
-  return { unread: v.total - v.readCount, total: v.total, breaking: isBreakingVisible(breaking, state), sample: v.sample };
+  return { unread: v.total - v.readCount, total: v.total, breaking: isBreakingVisible(breaking, state), sample: v.sample, loaded: v.edition !== '' };
 }

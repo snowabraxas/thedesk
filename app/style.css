@@ -43,7 +43,7 @@ TYPE: Fredoka for names, headings and numbers; Inter for reading; Caveat for Sno
   /* ---- Tints of Lotus colours for one job each (not in tokens.json) ---- */
   /* Glass where there is no veil behind it (the room's HUD and labels, toasts, the phone bar
      floating over cards): beige text keeps 5:1 even over pure white. */
-  --glass-deep:rgba(16,86,102,.86);
+  --glass-deep:rgba(16,86,102,.88);
   /* Product Feed's moss, light enough to read on glass: the weekly ring, read themes, earned badges. */
   --moss-light:#A9BD7E;
   /* Theme chips on frost. */
@@ -75,13 +75,18 @@ TYPE: Fredoka for names, headings and numbers; Inter for reading; Caveat for Sno
 
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
+/* Keyboard focus scrolled into view keeps its ring on screen (3px outline, 3px out). */
+html{scroll-padding-block:12px}
 body{margin:0;background:var(--dark-green);color:var(--beige);font:15px/1.55 var(--font-sans);overflow-x:clip}
 button,input,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 ::selection{background:var(--rosy-light);color:var(--dark-green)}
-/* One ring for every surface: midnight, beige, midnight. The beige band shows on glass and the dark
-   room, the midnight bands on frost and the bright morning room. */
-:focus-visible{outline:3px solid var(--beige);outline-offset:2px;box-shadow:0 0 0 7px var(--midnight-green)}
+/* Focus: one ring, drawn with outline only (a box-shadow ring paints a bar across a wrapped link), so it
+   follows each control's rounded corners. Beige on glass and on the veiled study; midnight on frost and
+   beige surfaces. The room's HUD draws it inside its own dark glass, and the hotspots and Wila's orb,
+   which sit straight on the painting, add a midnight band outside it (see the room). */
+:focus-visible{outline:3px solid var(--beige);outline-offset:3px}
+.frost :focus-visible{outline-color:var(--midnight-green)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 [hidden]{display:none!important}
 svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -110,6 +115,10 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
    rest, so with reduced motion (no animation) it simply never shows. */
 .backdrop[data-view=news]::after{content:"";position:absolute;inset:0;opacity:0;pointer-events:none;background:radial-gradient(ellipse 90% 78% at 54% 42%,rgba(var(--tv-glow),.3),rgba(var(--tv-glow),.06) 45%,rgba(var(--tv-glow),0) 80%);transform-origin:54% 42%;animation:tvwarm .9s cubic-bezier(.25,.7,.3,1) both}
 @keyframes tvwarm{0%{opacity:0;transform:scale(1,.02)}12%{opacity:1;transform:scale(1,.08)}40%{opacity:1;transform:scale(1,1)}100%{opacity:0;transform:scale(1.04,1.04)}}
+/* The Product Feed's corner (the laptop by the window) is the brightest: a deeper boost there, at every
+   width, so text on its side tiles keeps 4.5:1 in morning and golden light, and at night too (the
+   lamp-lit desk is behind the badge tiles at tablet widths). */
+.backdrop[data-view=feed]{--veil-boost:rgba(16,86,102,.5)}
 .veil{position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,51,35,.28),rgba(10,51,35,0) 55%),var(--room-veil)}
 .backdrop[data-view=feed][data-phase=morning] .veil,.backdrop[data-view=feed][data-phase=golden] .veil,.backdrop[data-view=news][data-phase=morning] .veil,.backdrop[data-view=news][data-phase=golden] .veil{background:linear-gradient(180deg,rgba(10,51,35,.28),rgba(10,51,35,0) 55%),linear-gradient(var(--veil-boost),var(--veil-boost)),var(--room-veil)}
 .view{position:relative;z-index:1}
@@ -125,7 +134,7 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 
 /* ---------- the room ---------- */
 .room{min-height:100vh;display:grid;place-items:center}
-.frame{position:relative;width:min(100vw,177.7vh);aspect-ratio:1672/941;box-shadow:0 20px 60px rgba(6,30,24,.35)}
+.frame{position:relative;width:min(100%,177.7vh);aspect-ratio:1672/941;box-shadow:0 20px 60px rgba(6,30,24,.35)}
 .stage{position:absolute;inset:0;overflow:hidden;transition:transform .9s cubic-bezier(.6,0,.2,1),opacity .7s ease;transform-origin:45% 59%}
 .hud,.dialogue{transition:opacity .4s ease}
 .frame.zoom .stage{transform:scale(3.4);opacity:0}
@@ -137,14 +146,59 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .plate.on{opacity:1}
 
 .hotspots{position:absolute;inset:0}
-.hs{position:absolute;background:none;border:0;padding:0;border-radius:14px}
+/* Small corners on small objects, so the corners of their art still open them. */
+.hs{position:absolute;background:none;border:0;padding:0;border-radius:min(14px,12%)}
+/* An extra box of an object's art (the bookcase's lower part, Astrology's stand): part of its button. */
+.hs .hx{position:absolute}
 .hs .glow{position:absolute;inset:-12%;border-radius:50%;background:radial-gradient(closest-side,rgba(211,150,140,.6),rgba(211,150,140,0));opacity:0;transition:opacity .35s ease;pointer-events:none}
 .hs:hover .glow,.hs:focus-visible .glow{opacity:1}
+/* On the painting a single colour can vanish (the bright window, the dark night wall): a beige ring
+   with a midnight band outside it reads on both. */
+.hs:focus-visible,.wila:focus-visible{outline-offset:2px}
+.hs:focus-visible::after,.wila:focus-visible::after{content:"";position:absolute;inset:-7px;border:2px solid var(--midnight-green);border-radius:21px;pointer-events:none}
+.wila:focus-visible::after{border-radius:50%}
+/* The bookshelf touches the painting's right edge, which clips: its ring is drawn inside its box. */
+.hs[data-id=books]:focus-visible{outline-offset:-5px}
+.hs[data-id=books]:focus-visible::after{inset:0;border-radius:14px}
 .hs.new .glow{opacity:.55;animation:breathe 3.2s ease-in-out infinite}
-.hs .tag{position:absolute;left:50%;bottom:100%;transform:translate(-50%,6px);white-space:nowrap;font:600 clamp(11px,1.05vw,14px)/1 var(--font-display);letter-spacing:.01em;padding:.5em .85em;border-radius:var(--radius-pill);background:var(--glass-deep);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);color:var(--beige);border:1px solid var(--glass-edge);box-shadow:0 6px 16px rgba(6,30,24,.25);opacity:0;transition:opacity .25s,transform .25s;pointer-events:none}
+.hs .tag{position:absolute;left:50%;bottom:100%;transform:translate(-50%,6px);white-space:nowrap;font:600 clamp(11px,1.05vw,14px)/1 var(--font-display);letter-spacing:.01em;padding:.5em .85em;border-radius:var(--radius-pill);background:var(--glass-deep);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);color:var(--beige);border:1px solid var(--glass-edge);box-shadow:0 6px 16px rgba(6,30,24,.25);opacity:0;transition:opacity .25s,transform .25s;pointer-events:none;z-index:2}
 .hs:hover .tag,.hs:focus-visible .tag,.labels .hs .tag{opacity:1;transform:translate(-50%,-4px)}
 .hs.locked .tag{border:1px dashed rgba(243,205,198,.75);color:var(--on-glass-muted)}
-.hs .badge{position:absolute;right:-6px;top:-6px;min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:var(--rosy-brown);color:var(--dark-green);font:600 13px/24px var(--font-display);text-align:center;box-shadow:0 0 0 2px rgba(252,251,243,.85),0 2px 6px rgba(6,30,24,.3);animation:hop 1.6s ease-in-out infinite}
+/* The bookshelf is as tall as the room: its tag sits inside it, near the top. */
+.hs .tag.in{bottom:auto;top:6%}
+/* Where the HUD lies over the top of the painting (from 980 x 552: a laptop, a tablet held sideways), the
+   tags of the objects under it show clear of it, with a mouse, a keyboard or a finger: Opportunities' under
+   its box, the Scheduler's inside the foot of its board, the bookshelf's down the shelf below the chips (44px
+   tall, level with the shelf's top). */
+/* Laid over the painting the HUD is one row, always: the chips keep their size and the brand gives way, its
+   date line ending in an ellipsis if it must (a golden-hour preview on a long date, "Wednesday, September 30
+   · Golden hour (preview)", needed more than a 980px painting has). A second row would hide Opportunities. */
+@media (min-width:980px) and (min-height:552px){
+  .frame .hud{flex-wrap:nowrap}
+  .hud .brand{flex:0 1 auto;min-width:0}
+  .hud .when{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hud .chips{flex:none;flex-wrap:nowrap}
+}
+/* While the painting is under 1100px wide (the window under 1100 x 619) the overlay HUD's spacing tightens a
+   little, so the date rarely needs its ellipsis. */
+@media (min-width:980px) and (max-width:1099px) and (min-height:552px),(min-width:980px) and (min-height:552px) and (max-height:618px){
+  .frame .hud{gap:8px}
+  .hud .brand{padding-inline:16px}
+  .hud .chips{gap:6px}
+  .hud .chip{padding-inline:11px}
+}
+@media (min-width:980px) and (min-height:552px){
+  /* The laptop's ends 40px short of its right edge, so its shadow stays off the count badge on the corner
+     (the digits fell to 4.41 under it at 980 to 1000px). */
+  .hs[data-id=feed] .tag{left:auto;right:40px;transform:translate(0,6px)}
+  .hs[data-id=feed]:hover .tag,.hs[data-id=feed]:focus-visible .tag{transform:translate(0,-4px)}
+  .hs[data-id=opps] .tag{bottom:auto;top:100%}
+  .hs[data-id=sched] .tag{bottom:12px}
+  .hs[data-id=books] .tag{top:64px}
+}
+/* Its ::before covers the 2px white ring too, so every pixel of the badge opens the Feed. */
+.hs .badge::before{content:"";position:absolute;inset:-2px;border-radius:inherit}
+.hs .badge{position:absolute;right:-6px;top:-6px;min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:var(--rosy-brown);color:var(--dark-green);font:600 13px/24px var(--font-display);text-align:center;box-shadow:0 0 0 2px rgba(252,251,243,.85),0 2px 6px rgba(6,30,24,.3);animation:hop 1.6s ease-in-out infinite;z-index:1} /* above the laptop's focus ring, under its tag */
 @keyframes breathe{0%,100%{opacity:.25}50%{opacity:.75}}
 @keyframes hop{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
 /* The TV (News). While today's top stories are unread its screen is on: a soft rosy light with faint
@@ -159,16 +213,20 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .hs.tv.tv-on .screen{opacity:1;animation:tvhum 5.6s ease-in-out infinite}
 @keyframes tvhum{0%,100%{opacity:1}50%{opacity:.74}}
 .hs.tv .bmark{position:absolute;left:74%;top:2px;translate:-50% 0;width:clamp(16px,1.7vw,24px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;background:var(--rosy-brown);color:var(--dark-green);box-shadow:0 0 0 2px rgba(252,251,243,.9),0 2px 6px rgba(6,30,24,.3);pointer-events:none;opacity:0;transform:scale(.6);transition:opacity .35s ease,transform .35s ease}
-.hs.tv.tv-breaking .bmark{opacity:1;transform:none}
+.hs.tv.tv-breaking .bmark{opacity:1;transform:none;pointer-events:auto}
 .hs.tv .bmark svg.ic{width:78%;height:78%;stroke-width:2.2}
 .hs.tv .bmark circle{fill:currentColor}
-.hs.tv .tag .tshort{display:none}
+/* Each tag holds a full and a short label; the short one shows on touch screens (below). */
+.hs .tag .tshort{display:none}
 
 .wila{position:absolute;left:62.2%;top:30.5%;width:3.4%;aspect-ratio:1;border:0;padding:0;border-radius:50%;background:none;animation:float 5s ease-in-out infinite}
 .wila .core{position:absolute;inset:0;border-radius:50%;background:var(--orb);box-shadow:var(--orb-glow),0 0 60px 18px rgba(211,150,140,.28)}
 @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-10%)}}
+/* Wila's orb is smaller than a finger on a laptop under about 1300px wide: an invisible 46px circle around
+   it (the wall around her is free; a phone has its own box, below). */
+.wila::before{content:"";position:absolute;inset:min(0px,calc(50% - 23px));border-radius:50%}
 
-.hud{position:absolute;left:1.6%;right:1.6%;top:2.4%;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;pointer-events:none}
+.hud{position:absolute;z-index:3;left:1.6%;right:1.6%;top:2.4%;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;pointer-events:none}
 .hud>*{pointer-events:auto}
 .brand,.chip{background:var(--glass-deep);-webkit-backdrop-filter:blur(var(--blur-glass)) saturate(1.4);backdrop-filter:blur(var(--blur-glass)) saturate(1.4);border:1px solid var(--glass-edge);box-shadow:var(--shadow-glass)}
 .brand{display:flex;flex-direction:column;gap:2px;padding:10px 22px 11px;border-radius:var(--radius-pill)}
@@ -177,44 +235,137 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .chips{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 .chip{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:6px 16px;border-radius:var(--radius-pill);font-size:13px;color:var(--beige)}
 .chip.btn:hover{background:var(--midnight-green)}
+/* Inside the chip's own dark glass, whatever the painting behind it. */
+.hud :focus-visible{outline-offset:-6px}
 .chip .moon-lit{fill:var(--beige)}
 .chip .moon-dark{fill:var(--dark-green);opacity:.88}
 .lvl .bar{width:70px;height:7px;border-radius:4px;background:rgba(255,255,255,.2);overflow:hidden;display:inline-block}
 .lvl .bar span{display:block;height:100%;width:0;background:var(--rosy-brown);transition:width .6s}
 
-.dialogue{position:absolute;left:1.6%;bottom:3%;width:min(440px,40%);padding:16px 18px 14px;border-radius:var(--radius-lg)}
+/* At least 430px wide, so her longest line (93 characters) takes two lines and the card stays below the typewriter. */
+.dialogue{position:absolute;z-index:3;left:1.6%;bottom:3%;width:min(440px,max(40%,430px));padding:16px 18px 14px;border-radius:var(--radius-lg)}
 .dialogue .who{display:flex;align-items:center;gap:8px;font:600 14px/1 var(--font-display);color:var(--rosy-ink)}
 .dialogue .dot{width:14px;height:14px;border-radius:50%;background:var(--orb);box-shadow:0 0 8px rgba(211,150,140,.8)}
 .dialogue p{margin:8px 0 12px;font-size:16px;line-height:1.45}
 .acts{display:flex;gap:8px;flex-wrap:wrap}
 
 @media (hover:none){
-  .hs .tag{opacity:.95;transform:translate(-50%,-4px);font-size:10px;padding:.4em .6em}
-  /* Every tag shows at once here. The TV's grows leftwards from its right edge, Language's rightwards
-     from its left edge (the two objects share that edge), so the neighbours can never meet whatever
-     the words. The TV shows its short label ("News · 3 new"; the mark shows a breaking story), sits
-     right on its top edge, clear of Wila's orb. The mark sits on the TV's top-left corner, 6px under
-     the tag: on the right, Workout Coach's tag overlaps the TV's edge at phone widths. */
-  .hs.tv .tag{left:auto;right:2px;transform:none}
-  .hs.tv .tag .tfull{display:none}
-  .hs.tv .tag .tshort{display:inline}
-  .hs[data-id=lang] .tag{left:2px;transform:translate(0,-4px)}
-  .hs.tv .bmark{top:6px;left:-8%;width:14px}
+  /* On a touch screen every tag shows at once, at 10px, with its short label (the first words of the
+     full name, which screen readers still hear). Tags are part of their own button and sit above the
+     hotspots, so a tap on a label opens its desk; the HUD and Wila's card (laid over the painting on wider
+     screens) sit above the tags, so they always get their own taps. */
+  .hs .tag{opacity:.95;transform:translate(-50%,-4px);pointer-events:auto}
+  .hs .tag .tfull{display:none}
+  .hs .tag .tshort{display:inline}
 }
+/* Where the tags are placed for a small painting: on a touch screen, and under 980px whatever the pointer (a
+   desktop window zoomed to 400% is a phone-sized painting too). The TV and Language share an edge: the TV's
+   tag grows leftwards from its right edge and Language's rightwards from its left edge, so they never meet;
+   the TV's sits on its top edge, clear of Wila's orb, with its mark on the TV's top-left corner. */
+@media (hover:none),(max-width:979px){
+  .hs .tag{font-size:10px;padding:.4em .6em}
+  .hs.tv .tag{left:auto;right:2px;bottom:calc(100% - 4px);transform:none}
+  .hs[data-id=lang] .tag{left:1px;transform:none}
+  .hs.tv .bmark{top:7px;left:-8%;width:14px}
+}
+/* Wider touch screens and windows from 721px (a tablet, a phone held sideways): the workout's tag sits inside
+   the top of its mat and the laptop's inside its box under the count badge, clear of the record player and
+   the monitor above them; the TV's a little lower on its top edge, clear of the board's foot above it. */
+@media (hover:none) and (min-width:721px),(min-width:721px) and (max-width:979px){
+  .hs[data-id=workout] .tag{top:4px;bottom:auto;transform:translate(-50%,0)}
+  .hs[data-id=feed] .tag{left:50%;right:auto;top:20px;bottom:auto;transform:translate(-50%,0)} /* under the count badge (24px, 6px above the box) */
+  /* Touch tablets from 980px get the laptop-width hover rule above; keep the tag centred where it sits. */
+  .hs[data-id=feed]:hover .tag,.hs[data-id=feed]:focus-visible .tag{transform:translate(-50%,0)}
+  .hs.tv .tag{bottom:calc(100% - 8px)}
+}
+/* A phone-sized painting (the painting above the HUD and Wila's card, so nothing here can lie over them).
+   Each tag has its own place, clear of every other tag and of every other object's art, on screen and inside
+   the painting from 320 to 430px (scripts/audit.js checks, with a finger and with a mouse). The bookshelf's
+   is a spine label down the shelf; the TV's hangs under the TV, over the cabinet. */
 @media (max-width:720px){
+  .hs[data-id=books] .tag{left:auto;right:5px;top:6%;bottom:auto;transform:none;writing-mode:vertical-rl;padding:.6em .4em}
+  .hs[data-id=sched] .tag{transform:translate(-50%,0)}
+  .hs[data-id=workout] .tag{left:auto;right:2px;top:2px;bottom:auto;transform:none}
+  .hs[data-id=astro] .tag{left:auto;right:0;transform:translate(0,-8px)}
+  .hs[data-id=projects] .tag{left:auto;right:100%;bottom:auto;top:50%;transform:translate(-4px,-50%)}
+  .hs[data-id=typewriter] .tag,.hs[data-id=games] .tag,.hs[data-id=feed] .tag{bottom:auto;top:100%;transform:translate(-50%,4px)}
+  .hs.tv .tag{top:calc(100% - 4px);bottom:auto}
+}
+/* On a phone every tag shows at once, and between the board's foot and the record player there are 11px of
+   wall (the bookcase on its right, the mat below): its tag has no room, so its name is in the desk list
+   under Wila. (With a mouse its tag shows on hover only, above it.) */
+@media (hover:none) and (max-width:720px){
+  .hs[data-id=lang] .tag{display:none}
+}
+
+/* Under 1024px (a phone, a tablet, a narrow window) the objects are small: each gets an invisible hit area
+   of at least 48 x 48, whatever the pointer. */
+@media (max-width:1023px){
+  /* An invisible box of at least 48 x 48 around each object, grown only into space no other
+     object paints (the art doesn't change): the TV leftwards, Language rightwards and up, Workout
+     rightwards, the bookshelf leftwards, the laptop downwards, the monitor up, Astrology up and over the
+     window, Wila's orb up toward the wall: 46px wide from the orb rightward, never past the Scheduler's left
+     edge (72% of the painting) or Astrology's right one (58%); on a phone that means a little to the left too. */
+  .hs::before{content:"";position:absolute;left:min(0px,calc(50% - 24px));right:min(0px,calc(50% - 24px));top:min(0px,calc(50% - 24px));bottom:min(0px,calc(50% - 24px))}
+  .hs.tv::before{left:min(0px,calc(100% - 48px));right:0;top:max(-23.1%,min(0px,calc(50% - 24px)));bottom:min(0px,calc(123.1% - 48px),calc(50% - 24px))}
+  .hs[data-id=lang]::before{left:0;right:0;top:max(-36.4%,min(0px,calc(100% - 48px)));bottom:max(-15.2%,min(0px,calc(100% - 48px)))}
+  .hs[data-id=workout]::before{left:-4.76%;right:0}
+  .hs[data-id=books]::before{left:min(0px,calc(100% - 46px));right:0;top:0;bottom:0}
+  .hs[data-id=feed]::before{top:0;bottom:min(0px,calc(100% - 48px))}
+  .hs[data-id=projects]::before{left:0;right:29.4%;top:min(0px,calc(100% - 58px));bottom:0}
+  /* Astrology sits between the monitor's box (left, below) and Wila's (right): its box goes up over the window,
+     where the monitor's doesn't reach, its right edge 24px past the wheel's left but never past Wila's box. */
+  .hs[data-id=astro]::before{left:calc(min(24px,max(100%,354.5% - 46px)) - 48px);right:auto;width:48px;top:-56px;bottom:auto;height:64px}
+  .wila::before{content:"";position:absolute;left:max(-123.5%,min(0px,calc(288.2% - 46px)));right:max(-188.2%,min(0px,calc(100% - 46px)));top:auto;bottom:0;height:48px}
+}
+/* The phone's desk list (hidden on wider screens, where the objects themselves are big enough). */
+.desklist{display:none}
+.frame.zoom .desklist{opacity:0}
+/* Where the painting can't be 980 x 552px or more (a phone either way up, a tablet upright, a narrow or very
+   short window), the HUD laid over it wraps onto a second row and hides objects (Opportunities 61%, the
+   typewriter under Wila's card), so the room stacks: the painting full width, then the HUD and Wila's card
+   under it. From 980 x 552 the overlay fits on one row (it covers only the top of the bookcase), with its
+   longest words (a golden-hour preview, a new Desk's "Start a streak today"), and stays. */
+@media (max-width:979px),(max-height:551px){
   .room{place-items:start center;align-content:start;padding-bottom:24px}
-  .frame{width:100vw;aspect-ratio:auto;box-shadow:none}
+  .frame{width:100%;aspect-ratio:auto;box-shadow:none}
   .stage{position:relative;aspect-ratio:1672/941}
   .hud,.dialogue{position:static;width:auto;margin:10px 12px 0}
-  .brand{flex:1;border-radius:var(--radius-lg)}
+  /* The brand on its own row, the chips sharing the row under it (two by two on a phone). */
+  .brand{flex:1 1 100%;border-radius:var(--radius-lg)}
+  .chips{flex:1 1 100%;justify-content:flex-start}
+  .chip{flex:1 1 auto;justify-content:center}
+  .dialogue{max-width:640px}
+}
+@media (max-width:720px){
+  /* The four chips in a tidy two-by-two grid under the brand. */
+  .chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+  .chip{justify-content:center}
+  /* Deep glass, like the HUD: the room has no extra veil behind it. */
+  .desklist{display:flex;flex-direction:column;gap:10px;margin:12px 12px 0;padding:16px 14px 14px;border-radius:var(--radius-lg);background:var(--glass-deep);transition:opacity .4s ease}
+  .desklist h2{margin:0 0 2px 6px;font:600 17px/1.2 var(--font-display);color:var(--rosy-light)}
+  .dlsub{margin:6px 0 0 6px;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--on-glass-muted)}
+  .desklist ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+  .desklist .dlsoon{display:flex;flex-wrap:wrap;gap:8px}
+  .dl{width:100%;min-height:48px;display:flex;align-items:center;gap:12px;padding:8px 14px;border-radius:var(--radius-md);border:1px solid var(--glass-edge);background:var(--pill-tint);color:var(--beige);text-align:left}
+  .dl:hover{background:var(--midnight-green)}
+  .dl.open{min-height:58px;padding:10px 16px}
+  .dl.open .dlname{font:600 16px/1.2 var(--font-display)}
+  .dl .dlstate{margin-left:auto;font-size:13px;color:var(--on-glass-muted);text-align:right}
+  .dl.open.new .dlstate{color:var(--beige);font-weight:600}
+  .dlsoon .dl{width:auto;min-height:44px;gap:5px;padding:0 15px;border-radius:var(--radius-pill)}
+  .dlsoon .dlname{font-weight:600;font-size:14px}
+  .dlsoon .dl .dlstate{margin-left:0;font-size:13px}
+  .dlsoon .dl .dlstate:empty{display:none}
 }
 
 /* ---------- the toast (one, for the room and the feed) ---------- */
 .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);width:max-content;max-width:min(92vw,480px);min-height:52px;padding:8px 8px 8px 22px;border-radius:var(--radius-lg);background:var(--glass-deep);-webkit-backdrop-filter:blur(var(--blur-glass)) saturate(1.4);backdrop-filter:blur(var(--blur-glass)) saturate(1.4);border:1px solid var(--glass-edge);box-shadow:var(--shadow-glass);color:var(--beige);font-size:15px;line-height:1.4;opacity:0;pointer-events:none;transition:opacity .3s ease,transform .3s ease;z-index:60;display:flex;gap:10px;align-items:center}
 .toast:not(:has(button)){padding-right:22px}
 .toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
-.toast button{flex:none;min-height:44px;padding:0 16px;border-radius:var(--radius-pill);border:1px solid var(--glass-edge);background:var(--pill-tint);color:var(--beige);font-weight:600}
-.toast button:hover{background:var(--midnight-green)}
+/* Solid midnight, not a light tint: over the bright part of the study the tinted Undo was 4.38. */
+.toast button{flex:none;min-height:44px;padding:0 16px;border-radius:var(--radius-pill);border:1px solid var(--glass-edge);background:var(--midnight-green);color:var(--beige);font-weight:600}
+.toast button:hover{background:var(--dark-green)}
 
 /* ---------- the Product Feed ---------- */
 .feed{min-height:100vh;color:var(--beige)}
@@ -251,7 +402,7 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .ring text{font:600 12px var(--font-display);fill:var(--beige)}
 .stat{display:flex;flex-direction:column;line-height:1.2}
 .stat b{font:600 18px var(--font-display)}
-.stat span{font-size:12px;color:var(--on-glass-muted)}
+.stat span{font-size:12px;color:var(--beige)}
 
 /* the three columns */
 .cols{display:grid;grid-template-columns:264px minmax(0,1fr) 336px;gap:20px;align-items:start}
@@ -263,13 +414,14 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .shelves ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
 .shelf{display:flex;align-items:center;gap:0}
 .shelf>button.s{flex:1;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 12px 0 14px;border-radius:var(--radius-pill);border:0;background:transparent;color:var(--beige);font-weight:500;text-align:left}
-.shelf>button.s:hover{background:var(--pill-tint)}
+/* Hovers darken (a white tint took the beige text under 4.5:1 over the bright night lamp). */
+.shelf>button.s:hover{background:var(--midnight-green)}
 .shelf.on>button.s{background:var(--beige);color:var(--dark-green);font-weight:600}
 .shelf .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .shelf .n{flex:none;font-size:13px}
-.shelf .mini{flex:none;width:44px;height:44px;border-radius:50%;border:0;padding:0;background:transparent;color:var(--beige);display:grid;place-items:center}
+.shelf .mini{flex:none;width:46px;height:46px;border-radius:50%;border:0;padding:0;background:transparent;color:var(--beige);display:grid;place-items:center}
 .shelf .mini svg.ic{width:20px;height:20px}
-.shelf .mini:hover{background:var(--pill-tint)}
+.shelf .mini:hover{background:var(--midnight-green)}
 .shelf input{flex:1;min-height:44px;border-radius:var(--radius-pill);border:1.5px solid var(--moss-light);background:rgba(10,51,35,.35);padding:0 14px;color:var(--beige);font-size:16px}
 .shelfsep{margin-top:8px;padding:12px 10px 0;border-top:1px solid rgba(255,255,255,.18);font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--on-glass-muted)}
 .shelfnone{padding:2px 10px;font-size:14px;color:var(--on-glass-muted)}
@@ -283,9 +435,12 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .newfolder label{margin:2px 0 0 10px;font-size:13px;color:var(--on-glass-muted)}
 .row{display:flex;gap:8px;align-items:center}
 .row.end{justify-content:flex-end}
-.newfolder input{flex:1 1 auto;min-height:44px;border-radius:var(--radius-pill);padding:0 14px;background:var(--pill-tint);border:1px solid var(--glass-edge);color:var(--beige);font-size:16px}
-.newfolder input::placeholder{color:var(--on-glass-muted);opacity:.8}
-.addbtn{flex:none;min-height:44px;padding:0 18px;border-radius:var(--radius-pill);border:0;background:var(--moss-light);color:var(--dark-green);font-weight:600}
+/* The field never shrinks below its placeholder: in the 264px shelf column it takes the whole row and
+   Add sits under it, on the right; wider (a phone, stacked) they share one row. */
+.newfolder .row{flex-wrap:wrap}
+.newfolder input{flex:1 1 168px;min-height:44px;border-radius:var(--radius-pill);padding:0 14px;background:rgba(10,51,35,.3);border:1px solid var(--glass-edge);color:var(--beige);font-size:16px}
+.newfolder input::placeholder{color:var(--on-glass-muted);opacity:1}
+.addbtn{flex:none;margin-left:auto;min-height:44px;padding:0 18px;border-radius:var(--radius-pill);border:0;background:var(--moss-light);color:var(--dark-green);font-weight:600}
 .addbtn:hover{background:var(--beige)}
 
 /* the edition */
@@ -305,7 +460,11 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .art:has(details[open]){z-index:4}
 .art .meta{margin:0;font-size:13px;color:var(--ink-muted)}
 .art h3{margin:0;font:600 21px/1.3 var(--font-display);color:var(--dark-green);text-wrap:balance}
-.art h3 a{color:inherit;text-decoration:none;border-radius:4px}
+/* The title link is the whole heading, 10px taller above and below and 8px wider each side than it looks
+   (the negative margins keep the layout), so a one-line title is still a 44px finger target and its focus
+   ring clears the first and last letters. */
+.art h3 a{display:block;padding:10px 8px;margin:-10px -8px;color:inherit;text-decoration:none;border-radius:12px}
+.art h3 a:focus-visible{outline-offset:-2px}
 .art h3 a:hover{text-decoration:underline;text-decoration-color:var(--midnight-green);text-decoration-thickness:2px;text-underline-offset:4px}
 .art p{margin:0}
 .art .sum{color:var(--dark-green);max-width:70ch}
@@ -328,7 +487,7 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .savebox summary::-webkit-details-marker{display:none}
 .savebox[open] summary svg.ic{transform:rotate(180deg)}
 .savebox .menu{position:absolute;z-index:5;top:calc(100% + 6px);left:0;min-width:240px;max-width:min(320px,80vw);padding:8px;border-radius:var(--radius-md);background:var(--beige);border:1px solid var(--frost-edge);box-shadow:var(--shadow-frost),0 2px 0 rgba(10,51,35,.06);color:var(--dark-green)}
-.savebox .menu label{display:flex;gap:10px;align-items:center;min-height:44px;padding:0 10px;border-radius:var(--radius-sm);font-size:15px;overflow-wrap:anywhere}
+.savebox .menu label{display:flex;gap:10px;align-items:center;min-height:46px;padding:0 10px;border-radius:var(--radius-sm);font-size:15px;overflow-wrap:anywhere}
 .savebox .menu label:hover{background:var(--chip)}
 .savebox .menu input{flex:none;width:20px;height:20px;margin:0;accent-color:var(--midnight-green)}
 .savebox .empty{font-size:14px;color:var(--ink-muted);padding:8px 10px}
@@ -343,9 +502,16 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 /* glance tiles: the theme map and badges */
 .side{display:flex;flex-direction:column;gap:16px}
 .card{border-radius:var(--radius-lg);padding:18px 20px;display:flex;flex-direction:column;gap:6px;scroll-margin-top:24px}
+/* A faint shade at the top of the Product Feed's tiles, behind their rosy headings, which sit where the
+   golden window is brightest. */
+#feed .card,#feed .shelves{background-image:linear-gradient(rgba(10,51,35,.16),rgba(10,51,35,0) 64px)}
 .cardhead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 8px}
 .hint{font-size:12px;color:var(--on-glass-muted)}
 .fig{position:relative;height:260px}
+/* In the narrow side column (761 to 1199px wide, a 222px map) the map grows taller, so each label has room
+   above or below its node. */
+#mapCard{container-type:inline-size}
+@container (max-width:280px){.fig{height:330px}}
 .fig svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .map .spoke{stroke:rgba(252,251,243,.3);stroke-width:1.5;stroke-dasharray:3 3}
 .map .spoke.lit{stroke:rgba(252,251,243,.5);stroke-dasharray:none}
@@ -355,10 +521,19 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .map .node-ring{fill:none;stroke:var(--moss-light);stroke-width:1.5;stroke-dasharray:3 3}
 .map .node.touched .node-ring{stroke-dasharray:none}
 .map text{font:500 11px var(--font-sans);fill:var(--beige)}
+/* A midnight halo under every label, so a lit spoke or a moss link running behind a word (the map once
+   most themes are read) never takes it under 4.5:1. */
+.map text{paint-order:stroke;stroke:var(--midnight-green);stroke-width:5px;stroke-linejoin:round}
+/* At night on a wider screen the tile reads a greener teal (about #1C4E4B) than midnight: the halo
+   matches it, so it doesn't show as a lighter fringe. (On a phone the boosted veil keeps the tile near
+   midnight.) */
+@media (min-width:761px){.backdrop[data-phase=night] ~ #feed .map text:not(.you-label){stroke:#1A4E4C}}
 .map .cnt{font-weight:600}
 .map .you{fill:var(--rosy-brown)}
 .map .you-ring{fill:none;stroke:rgba(211,150,140,.5);stroke-width:1.5}
 .map text.you-label{font:600 12px var(--font-display)}
+/* "you" sits inside its own rosy circle, clear of every spoke: dark green on rosy brown, no halo. */
+.map text.you-label{fill:var(--dark-green);stroke:none}
 .badges{list-style:none;margin:6px 0 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .badges li{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:var(--radius-md);background:rgba(255,255,255,.08);border:1px solid var(--glass-edge)}
 .badges li.got{background:rgba(131,153,88,.3)}
@@ -382,7 +557,9 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .tabs{display:flex;gap:6px;padding:0 22px}
 .tabs .tab{display:inline-flex;align-items:center;min-height:36px;padding:0 16px;border-radius:var(--radius-pill);background:var(--midnight-green);color:var(--beige);font-weight:600;font-size:14px}
 .pane{flex:1;overflow:auto;padding:16px 22px 22px;display:flex;flex-direction:column;gap:12px}
-.pane textarea{width:100%;border-radius:var(--radius-md);border:1.5px solid rgba(10,51,35,.2);background:#FFFFFF;padding:12px 14px;color:var(--dark-green);font:500 20px/1.35 var(--font-hand);resize:vertical}
+/* On a short screen (a phone held sideways) the pane scrolls rather than squashing the note box or the notes. */
+.pane>*{flex-shrink:0}
+.pane textarea{width:100%;border-radius:var(--radius-md);border:1.5px solid rgba(10,51,35,.2);background:#FFFFFF;padding:12px 14px;color:var(--dark-green);font:500 20px/1.35 var(--font-hand);resize:vertical;min-height:88px}
 /* The prompt is the app talking, so it's Inter; what Snow types is Caveat. */
 .pane textarea::placeholder{color:var(--ink-muted);font:400 15px/1.5 var(--font-sans)}
 .notes{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
@@ -424,7 +601,8 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .nblabel{flex:none;margin:0;font:600 13px/1 var(--font-display);letter-spacing:.08em;text-transform:uppercase;background:var(--dark-green);color:var(--rosy-light);padding:10px 14px;border-radius:var(--radius-pill)}
 .nbhead{margin:0;flex:1 1 320px;font-weight:500;line-height:1.4}
 .nbreaking a{flex:none;display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:var(--radius-pill);color:var(--dark-green);font-weight:600;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:3px}
-.nbreaking a:hover{background:rgba(10,51,35,.1)}
+/* Hover lightens the rosy glass behind the dark text (a dark tint took it under 4.5:1). */
+.nbreaking a:hover{background:rgba(252,251,243,.4)}
 .nbsrc{flex:none;padding:0 6px;font-size:13px;font-weight:500}
 .nbx{flex:none;width:44px;height:44px;border:0;border-radius:50%;background:rgba(10,51,35,.12);color:var(--dark-green);display:grid;place-items:center;padding:0}
 .nbx:hover{background:rgba(10,51,35,.22)}
@@ -486,7 +664,8 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .nshelf{border-radius:var(--radius-lg);padding:6px 8px}
 .nshelf h2{margin:0;font:inherit}
 #newsMoreBtn{width:100%;min-height:54px;border:0;background:none;color:var(--beige);display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 10px 0 16px;border-radius:var(--radius-lg);font:600 17px/1.2 var(--font-display);text-align:left}
-#newsMoreBtn:hover .nmorelabel{background:rgba(255,255,255,.24)}
+/* Hover darkens the pill (a white tint took its beige text under 4.5:1). */
+#newsMoreBtn:hover .nmorelabel{background:var(--midnight-green)}
 .nmorecount{font:500 14px var(--font-sans);color:var(--on-glass-muted)}
 .nmorelabel{flex:none;font:500 14px/1 var(--font-sans);padding:9px 16px;border-radius:var(--radius-pill)}
 .nmore{list-style:none;margin:0;padding:2px 8px 10px;display:flex;flex-direction:column;gap:8px}
@@ -527,6 +706,27 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .art h3,.art p,.art .meta,.tagchip,.drawer h3,.dsrc,.notes li p,.notecard p,.notecard .on,.mentor,.ftitle p,.listhead h2,.nstory h3,.nstory p,.nitem p,.nitemtitle,.ntag,.nbhead,.nnote,.nsrcs a,.nsrc-plain,.nkinds li,.nrname{overflow-wrap:anywhere}
 
 /* ---------- smaller screens ---------- */
+/* The Product Feed at night: its badge captions fell under 4.5:1 over the lamp-lit desk up to about 1365px
+   wide (3.89 to 4.47 at 768 to 1100), so the deeper veil there; wider, the lamp light stays. */
+/* On big screens (from about 1700px) the lamp sits behind the badge card at night: that card glass, and the
+   others, go deeper instead of the whole study, so the lamp light stays. */
+@media (min-width:1700px){
+  .backdrop[data-view=feed][data-phase=night] ~ #feed .glass{--glass-tint:rgba(16,86,102,.62)}
+  .backdrop[data-view=feed][data-phase=night] ~ #feed .badges li:not(.got){background:rgba(10,51,35,.16)}
+  .backdrop[data-view=feed][data-phase=night] ~ #feed .badges li.got{background:rgba(79,104,52,.42)}
+}
+/* The News desk under 1440px wide: the Product Feed's deeper boost, at night too ("Today's top 3" sat on the
+   lamp-lit wall at night up to 1439px: 4.48 at 1366x768; under 1200 the glance tiles sit under the stories and
+   scroll over the bright TV corner), and its glance tiles a faint shade at the top behind their rosy
+   headings. At 1440 they sit beside the stories and keep 4.5:1 without either, so News there is unchanged. */
+@media (max-width:1439px){
+  .backdrop[data-view=news]{--veil-boost:rgba(16,86,102,.5)}
+  .backdrop[data-view=news][data-phase=night] .veil{background:linear-gradient(180deg,rgba(10,51,35,.28),rgba(10,51,35,0) 55%),linear-gradient(var(--veil-boost),var(--veil-boost)),var(--room-veil)}
+  #news .nside .card{background-image:linear-gradient(rgba(10,51,35,.18),rgba(10,51,35,0) 64px)}
+}
+@media (max-width:1365px){
+  .backdrop[data-view=feed][data-phase=night] .veil{background:linear-gradient(180deg,rgba(10,51,35,.28),rgba(10,51,35,0) 55%),linear-gradient(var(--veil-boost),var(--veil-boost)),var(--room-veil)}
+}
 @media (max-width:1199px){
   .capsule{border-radius:var(--radius-lg)}
   .ncols{grid-template-columns:minmax(0,1fr)}
@@ -554,6 +754,7 @@ svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-wid
   html:has(#feed:not([hidden])),html:has(#news:not([hidden])){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))}
   .fwrap{grid-template-columns:minmax(0,1fr);gap:16px;padding:14px 12px calc(104px + env(safe-area-inset-bottom))}
   .rail{position:fixed;top:auto;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:30;flex-direction:row;justify-content:space-around;padding:6px 8px;background:var(--glass-deep)}
+  .rail .rb{flex:0 1 52px;min-width:44px;height:auto;aspect-ratio:1}
   .capsule{gap:12px;padding:12px}
   .mentor{border-radius:var(--radius-md);padding:10px 14px}
   /* On a phone the ring and XP sit straight on the capsule glass (an inner pill would lighten it under 4.5:1 at golden hour). */

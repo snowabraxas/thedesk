@@ -9,18 +9,24 @@ import {
 import { createNewsPage } from './news.js';
 import { createGamesPage } from './desks/games/page.js';
 import { createRefresher, readSignals, tvLook } from './tv-lib.js';
+import { ellipsePoints, layoutLabels, maxLabels, roomFor } from './map-lib.js';
 
 /* ================= constants ================= */
 const FEED_URL = '/api/feed';
 // Object hotspots, in % of the painted room. `go` opens a desk's page; later desks show their place in the build order.
+// Each object's boxes follow its art (data/room-art.json has the painting's measured extents, and the audit
+// checks every part of each object's art opens that object). No two boxes overlap, so no object takes
+// another's taps. `more`: extra boxes [l, t, w, h] for art that isn't one rectangle: the bookcase below its
+// upper shelves, around the workout mat and kettlebell; the stand under Astrology's wheel.
+// `short`: the name on a phone's tag, where every tag shows at once (always the first words of the full name).
 const OBJECTS = [
-  { id: 'books', name: 'Bookstore', l: 90, t: 2, w: 10, h: 88, desk: 11, tagIn: true },
-  { id: 'workout', name: 'Workout Coach', l: 84.5, t: 63, w: 10.5, h: 30, desk: 4 },
+  { id: 'books', name: 'Bookstore', l: 89.6, t: 1.6, w: 10.4, h: 34.4, desk: 11, tagIn: true, more: [[89.6, 36, 10.4, 27], [95, 63, 5, 32]] },
+  { id: 'workout', name: 'Workout Coach', short: 'Workout', l: 84.5, t: 63, w: 10.5, h: 30, desk: 4 },
   { id: 'sched', name: 'Scheduler', l: 72, t: 12, w: 15, h: 31, desk: 5 },
   { id: 'news', name: 'News', l: 71.5, t: 46, w: 9.5, h: 13, go: 'news' },
-  { id: 'lang', name: 'Language', l: 81, t: 48, w: 8.5, h: 13, desk: 4.5 },
+  { id: 'lang', name: 'Language', l: 81, t: 47.8, w: 8.5, h: 13.2, desk: 4.5 },
   { id: 'games', name: 'Games', l: 69.5, t: 75, w: 14.5, h: 9, go: 'games' },
-  { id: 'astro', name: 'Astrology · Cycle Sync', l: 52.5, t: 30.5, w: 5.5, h: 14, desk: 7 },
+  { id: 'astro', name: 'Astrology · Cycle Sync', short: 'Astrology', l: 52.5, t: 30.3, w: 5.5, h: 10.2, desk: 7, more: [[53.9, 40.5, 2.7, 4.1]] },
   { id: 'opps', name: 'Opportunities', l: 22, t: 15.5, w: 5.6, h: 14.5, lock: 6 },
   { id: 'typewriter', name: 'Typewriter', l: 17, t: 55, w: 13, h: 13, desk: 10 },
   { id: 'projects', name: 'Projects', l: 36.5, t: 40.5, w: 17, h: 11, lock: 9 },
@@ -38,6 +44,10 @@ const ICON = {
   pencil: icon('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'),
   trash: icon('<path d="M4 7h16"/><path d="M9.5 7V4.5h5V7"/><path d="M6.5 7l1 13h9l1-13"/>'),
   star: icon('<path d="M12 3l2.6 5.5 6 .8-4.4 4.2 1.1 6L12 16.6 6.7 19.5l1.1-6L3.4 9.3l6-.8z"/>'),
+  // The open desks in the phone's desk list: the laptop, the TV and the chessboard (Games).
+  laptop: icon('<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>'),
+  tv: icon('<rect x="3" y="7" width="15" height="12" rx="2"/><path d="M8 3.5l3 3.5 3-3.5"/><path d="M21 10v1M21 14v1"/>'),
+  board: icon('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16M12 4v16"/><path d="M8 4v8M4 8h8M16 12v8M12 16h8" opacity=".55"/>'),
   // On air: the TV's breaking mark.
   onAir: icon('<circle cx="12" cy="12" r="1.6"/><path d="M8.6 8.6a4.8 4.8 0 0 0 0 6.8M15.4 8.6a4.8 4.8 0 0 1 0 6.8M5.8 5.8a8.8 8.8 0 0 0 0 12.4M18.2 5.8a8.8 8.8 0 0 1 0 12.4"/>'),
 };
@@ -171,20 +181,38 @@ const phase = () => preview || autoPhase();
 // short one for touch screens, where every tag shows at once (style.css picks). The mark comes after the
 // tag, so the tag's soft shadow falls behind the mark instead of dimming its icon.
 const TV_SCREEN = '<span class="screen" aria-hidden="true"></span>';
-const TV_TAG = '<span class="tfull"></span><span class="tshort"></span>';
+// Every tag has its full label and a short one for touch screens (style.css shows one).
+const TAG_PARTS = '<span class="tfull"></span><span class="tshort"></span>';
 const TV_MARK = `<span class="bmark" aria-hidden="true">${ICON.onAir}</span>`;
+// An extra box of an object's art, inside its button (so a tap there is the button's), in % of the button.
+const pct = (n) => `${Math.round(n * 1e4) / 1e4}%`;
+const extraBox = (o, [l, t, w, h]) =>
+  `<span class="hx" style="left:${pct((100 * (l - o.l)) / o.w)};top:${pct((100 * (t - o.t)) / o.h)};width:${pct((100 * w) / o.w)};height:${pct((100 * h) / o.h)}"></span>`;
 function buildHotspots() {
   $('#hotspots').innerHTML = OBJECTS.map(o =>
     `<button class="hs${o.id === 'news' ? ' tv' : ''}" data-id="${o.id}" style="left:${o.l}%;top:${o.t}%;width:${o.w}%;height:${o.h}%" aria-label="${esc(o.name)}">
-      <span class="glow"></span>${o.id === 'news' ? TV_SCREEN : ''}<span class="tag" ${o.tagIn ? 'style="bottom:auto;top:6%"' : ''}>${o.id === 'news' ? TV_TAG : ''}</span>${o.id === 'news' ? TV_MARK : ''}</button>`).join('');
-  $('#hotspots').addEventListener('click', e => {
-    const b = e.target.closest('.hs'); if (!b) return;
-    const o = OBJECTS.find(x => x.id === b.dataset.id);
-    if (o.go) return openDesk(o.go);
-    if (!ready) return;
-    if (o.lock && level() < o.lock) return toast(`${o.name} unlocks at level ${o.lock}. You're level ${level()}, so keep going.`);
-    toast(`${o.name} is desk ${o.desk} in the build order. It opens once it's built.`);
-  });
+      <span class="glow"></span>${o.id === 'news' ? TV_SCREEN : ''}${(o.more || []).map(m => extraBox(o, m)).join('')}<span class="tag${o.tagIn ? ' in' : ''}">${TAG_PARTS}</span>${o.id === 'news' ? TV_MARK : ''}</button>`).join('');
+  $('#hotspots').addEventListener('click', e => { const b = e.target.closest('.hs'); if (b) pressObject(b.dataset.id); });
+}
+// An object in the room, pressed (its hotspot, or its row in the phone's desk list).
+function pressObject(id) {
+  const o = OBJECTS.find(x => x.id === id); if (!o) return;
+  if (o.go) return openDesk(o.go);
+  if (!ready) return;
+  if (o.lock && level() < o.lock) return toast(`${o.name} unlocks at level ${o.lock}. You're level ${level()}, so keep going.`);
+  toast(`${o.name} is desk ${o.desk} in the build order. It opens once it's built.`);
+}
+// On a phone the objects in the painting are small, so every desk is also a row under Wila (style.css
+// shows the list only there): the open desks first, with their state, then the others in build order.
+// Each row does what its object does; its name says what the object's tag says.
+const DESK_ICON = { feed: ICON.laptop, news: ICON.tv, games: ICON.board };
+const buildOrder = o => (o.go === 'feed' ? 0 : o.go ? 1 : o.lock ? 100 + o.lock : o.desk);
+function buildDeskList() {
+  const sorted = [...OBJECTS].sort((a, b) => buildOrder(a) - buildOrder(b));
+  const row = o => `<li><button type="button" class="dl${o.go ? ' open' : ''}" data-id="${o.id}">${o.go ? DESK_ICON[o.id] || '' : ''}<span class="dlname">${esc(o.name)}</span><span class="dlstate"></span></button></li>`;
+  $('#deskOpen').innerHTML = sorted.filter(o => o.go).map(row).join('');
+  $('#deskSoon').innerHTML = sorted.filter(o => !o.go).map(row).join('');
+  $('#deskList').addEventListener('click', e => { const b = e.target.closest('.dl'); if (b) pressObject(b.dataset.id); });
 }
 // The light, the date and the moon don't depend on Snow's state, so they show straight away.
 // The blurred study behind every page follows the same light.
@@ -194,6 +222,8 @@ function renderScene() {
   $('#backdrop').dataset.phase = p;
   const now = new Date();
   $('#when').textContent = now.toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' }) + ' · ' + PHASE_LABEL[p] + (preview ? ' (preview)' : ' in Toronto');
+  // Laid over the painting the date can end in an ellipsis: the whole of it on hover.
+  $('#when').title = $('#when').textContent;
   const m = moon(now);
   $('#moonChip').innerHTML = `<svg width="16" height="16" viewBox="0 0 100 100" aria-hidden="true"><circle class="moon-lit" cx="50" cy="50" r="40"/><path class="moon-dark" d="${moonPath(m.age)}"/></svg>${esc(m.name)}`;
   $('#phaseName').textContent = preview ? PHASE_LABEL[preview] : 'auto';
@@ -204,7 +234,8 @@ function renderRoom() {
   if (!ready) return;
   const unread = feed.articles.filter(a => !own(S.read, a.id)).length;
   // The TV: its screen glows while today's top stories are unread; a rosy mark while a breaking story waits.
-  const tv = tvLook(readSignals(news.signals));
+  const signals = readSignals(news.signals);
+  const tv = tvLook(signals);
   OBJECTS.forEach(o => {
     const b = document.querySelector(`.hs[data-id="${o.id}"]`); if (!b) return;
     const tag = b.querySelector('.tag');
@@ -217,9 +248,24 @@ function renderRoom() {
     b.classList.toggle('tv-breaking', isTv && tv.breaking);
     // The tag is also the button's name, so what it says (3 new, breaking story) reaches screen readers.
     const label = isFeed ? (unread ? `${o.name} · ${unread} new` : o.name) : isTv ? tv.tag : locked ? `${o.name} · level ${o.lock}` : o.name;
-    if (isTv) { tag.querySelector('.tfull').textContent = tv.tag; tag.querySelector('.tshort').textContent = tv.short; }
-    else tag.textContent = label;
+    // On a phone the Product Feed's tag is just its name: the badge on the laptop shows the count.
+    const short = isTv ? tv.short : locked ? `${o.short || o.name} · level ${o.lock}` : o.short || o.name;
+    tag.querySelector('.tfull').textContent = label;
+    tag.querySelector('.tshort').textContent = short;
     b.setAttribute('aria-label', label);
+    // Its row in the phone's desk list: the same words.
+    const row = document.querySelector(`.dl[data-id="${o.id}"]`);
+    if (row) {
+      // "All read" only when there is an edition and every story in it is read; nothing loaded yet
+      // (Wila says the Product Feed is still being set up; the News edition or state couldn't be fetched)
+      // says so; an edition with no stories says nothing.
+      const total = isFeed ? feed.articles.length : isTv ? (signals && signals.loaded !== false ? signals.total : -1) : 0;
+      const fresh = label.startsWith(`${o.name} · `) ? label.slice(o.name.length + 3) : '';
+      const state = o.go ? (fresh || (total > 0 ? 'All read' : total < 0 || (isFeed && !total) ? 'Not ready yet' : '')) : locked ? `level ${o.lock}` : 'coming soon';
+      row.querySelector('.dlstate').textContent = o.go ? state : locked ? `· level ${o.lock}` : '';
+      row.setAttribute('aria-label', state ? `${o.name} · ${state}` : o.name);
+      row.classList.toggle('new', !!o.go && !!fresh);
+    }
     let badge = b.querySelector('.badge');
     if (isFeed && unread) { if (!badge) { badge = document.createElement('span'); badge.className = 'badge'; b.appendChild(badge); } badge.textContent = unread; }
     else if (badge) badge.remove();
@@ -344,7 +390,8 @@ function drawMap() {
   if (!ready) return;
   const W = mapSvg.clientWidth, H = mapSvg.clientHeight; if (!W || !H) return;
   const T = themeScores(); const cx = W / 2, cy = H / 2, rx = Math.max(40, W / 2 - 54), ry = Math.max(40, H / 2 - 46);
-  const pos = {}; T.forEach((t, i) => { const ang = -Math.PI / 2 + i * 2 * Math.PI / T.length; pos[t.id] = [cx + rx * Math.cos(ang), cy + ry * Math.sin(ang)]; });
+  // The nodes the same distance apart round the ellipse (equal angles bunched them at its narrow ends).
+  const pos = {}; ellipsePoints(T.length, cx, cy, rx, ry).forEach((pt, i) => { pos[T[i].id] = [pt.x, pt.y]; });
   const links = {};
   feed.articles.filter(a => own(S.read, a.id) && Array.isArray(a.themes) && a.themes.length > 1).forEach(a => {
     for (let i = 0; i < a.themes.length; i++) for (let j = i + 1; j < a.themes.length; j++) { const k = [a.themes[i], a.themes[j]].sort().join('|'); links[k] = (links[k] || 0) + 1; }
@@ -353,18 +400,73 @@ function drawMap() {
   let g = '';
   T.forEach(t => { const [x, y] = pos[t.id]; g += `<line class="spoke ${t.score > 0 ? 'lit' : ''}" x1="${f1(cx)}" y1="${f1(cy)}" x2="${f1(x)}" y2="${f1(y)}"/>`; });
   Object.entries(links).forEach(([k, n]) => { const [a, b] = k.split('|'); if (pos[a] && pos[b]) g += `<line class="link" x1="${f1(pos[a][0])}" y1="${f1(pos[a][1])}" x2="${f1(pos[b][0])}" y2="${f1(pos[b][1])}" stroke-width="${1 + n}"/>`; });
-  g += `<circle class="you-ring" cx="${f1(cx)}" cy="${f1(cy)}" r="24"/><circle class="you" cx="${f1(cx)}" cy="${f1(cy)}" r="16"/><text class="you-label" x="${f1(cx)}" y="${f1(cy + 40)}" text-anchor="middle">you</text>`;
+  g += `<circle class="you-ring" cx="${f1(cx)}" cy="${f1(cy)}" r="24"/><circle class="you" cx="${f1(cx)}" cy="${f1(cy)}" r="16"/><text class="you-label" x="${f1(cx)}" y="${f1(cy + 4)}" text-anchor="middle">you</text>`;
+  // Each node at most half the way to its nearest neighbour, less a pixel, so on a crowded map (the feed
+  // allows 50 themes) no two touch. Each has its theme's whole name and count on hover (unlabelled ones too).
+  const room = roomFor(T.map(t => ({ x: pos[t.id][0], y: pos[t.id][1], r: 9 + Math.min(16, t.score * 4) })));
+  const nodes = [];
   T.forEach((t, i) => {
-    const [x, y] = pos[t.id]; const r = 9 + Math.min(16, t.score * 4); const full = t.total ? t.reads / t.total : 0;
-    const name = String(t.name ?? ''); const label = W < 300 ? name.replace(/^The /, '') : name;
-    const ly = y > cy + 1 ? y + r + 14 : y - r - 7;
+    const [x, y] = pos[t.id]; const r = room[i]; const full = t.total ? t.reads / t.total : 0;
+    nodes.push({ x, y, r });
+    const tip = `${String(t.name ?? '')}: ${t.reads} of ${t.total} read`;
     const fill = full > 0 ? `<rect class="node-fill" clip-path="url(#tm${i})" x="${f1(x - r)}" y="${f1(y + r - 2 * r * full)}" width="${f1(2 * r)}" height="${f1(2 * r * full)}"/>` : '';
-    g += `<g class="node ${t.score > 0 ? 'touched' : ''}"><clipPath id="tm${i}"><circle cx="${f1(x)}" cy="${f1(y)}" r="${r}"/></clipPath>
-      <circle class="node-bg" cx="${f1(x)}" cy="${f1(y)}" r="${r}"/>${fill}<circle class="node-ring" cx="${f1(x)}" cy="${f1(y)}" r="${r}"/>
-      <text x="${f1(x)}" y="${f1(ly)}" text-anchor="middle">${esc(label)}${t.reads ? `<tspan class="cnt"> ${t.reads}/${t.total}</tspan>` : ''}</text></g>`;
+    g += `<g class="node ${t.score > 0 ? 'touched' : ''}"><title>${esc(tip)}</title><clipPath id="tm${i}"><circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}"/></clipPath>
+      <circle class="node-bg" cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}"/>${fill}<circle class="node-ring" cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}"/></g>`;
   });
-  mapSvg.innerHTML = g;
+  // The labels come last, so no node is drawn over a label.
+  mapSvg.innerHTML = g + '<g class="labels"></g>';
+  drawLabels(T, nodes, { x: cx, y: cy, r: 24 }, W, H);
   mapSvg.setAttribute('aria-label', T.length ? 'Theme map. ' + T.map(t => `${String(t.name ?? '')}: ${t.reads} of ${t.total} read`).join('. ') + '.' : 'Theme map: no themes yet.');
+}
+// The labels: which themes get one (the most read, when there are more than fit), what each says (its count
+// dropped, or its name shortened, when it must) and where (map-lib.js), from the labels' real font. Then a
+// check of what was drawn, so a label the measure got wrong is left out rather than touching anything.
+// getBBox leaves out the halo, so 3px is kept clear.
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function drawLabels(T, nodes, you, W, H) {
+  const group = mapSvg.querySelector('.labels');
+  // Measured as drawn: a hidden label in the map itself (its font, the count's weight).
+  const probe = document.createElementNS(SVG_NS, 'text');
+  probe.setAttribute('x', '0'); probe.setAttribute('y', '0'); probe.setAttribute('visibility', 'hidden'); probe.textContent = 'Hg';
+  group.appendChild(probe);
+  const bb = probe.getBBox();
+  const sizes = new Map();
+  const widthOf = (name, count) => { probe.textContent = name; if (count) { const c = document.createElementNS(SVG_NS, 'tspan'); c.setAttribute('class', 'cnt'); c.textContent = ` ${count}`; probe.appendChild(c); } return probe.getComputedTextLength(); };
+  const measure = (text) => {
+    if (!sizes.has(text)) { const m = /^ (\d+\/\d+)$/.exec(text); sizes.set(text, m ? widthOf('x', m[1]) - widthOf('x', '') : widthOf(text, '')); }
+    return sizes.get(text);
+  };
+  const order = T.map((t, i) => i).sort((a, b) => T[b].score - T[a].score || T[b].total - T[a].total || a - b);
+  const rank = new Map(order.map((i, k) => [i, k]));
+  const items = T.map((t, i) => {
+    const name = String(t.name ?? '');
+    return { name: W < 300 ? name.replace(/^The /, '') : name, count: t.reads ? `${t.reads}/${t.total}` : '', node: nodes[i], rank: rank.get(i) };
+  });
+  const circles = [...nodes, you];
+  const placed = layoutLabels(items, circles, W, H, { measure, h: bb.height, oy: bb.y });
+  probe.remove();
+  const els = [];
+  placed.forEach((p, i) => {
+    if (!p) return;
+    const t = document.createElementNS(SVG_NS, 'text');
+    t.setAttribute('x', p.x.toFixed(1)); t.setAttribute('y', p.y.toFixed(1)); t.setAttribute('text-anchor', 'middle');
+    t.textContent = p.name;
+    if (p.count) { const c = document.createElementNS(SVG_NS, 'tspan'); c.setAttribute('class', 'cnt'); c.textContent = ` ${p.count}`; t.appendChild(c); }
+    group.appendChild(t); els.push({ t, rank: items[i].rank });
+  });
+  // What was drawn, checked: anything touching (under 2.5px) or outside goes, the least read first.
+  const clear = (a, b) => Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) <= -2.5 || Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) <= -2.5;
+  const offNode = (a) => circles.every(c => Math.hypot(Math.max(a.x, Math.min(c.x, a.x + a.width)) - c.x, Math.max(a.y, Math.min(c.y, a.y + a.height)) - c.y) >= c.r + 2.5);
+  for (let guard = 0; guard < els.length; guard++) {
+    const boxes = els.map(e => e.t.getBBox());
+    const bad = els.filter((e, k) => { const a = boxes[k]; return a.x < 0 || a.y < 0 || a.x + a.width > W || a.y + a.height > H || !offNode(a) || boxes.some((b, m) => m !== k && !clear(a, b)); });
+    if (!bad.length) break;
+    const worst = bad.reduce((a, b) => (b.rank > a.rank ? b : a));
+    worst.t.remove(); els.splice(els.indexOf(worst), 1);
+  }
+  mapSvg.dataset.themes = String(T.length);
+  mapSvg.dataset.labelled = String(els.length);
+  mapSvg.dataset.wanted = String(Math.min(T.length, maxLabels(W)));
 }
 const mapRO = new ResizeObserver(drawMap); mapRO.observe(mapSvg);
 function renderFeed() { renderShelves(); renderList(); renderStats(); renderBadges(); renderRail(); drawMap(); }
@@ -475,6 +577,9 @@ function openDrawer(id) {
   setBehindDrawer(true);
   renderNotes();
   $('#noteText').focus({ preventScroll: true });
+  // Snow's notes are in her handwriting font, which may still be loading the first time: once it is, the note
+  // box keeps its place in view (the layout grows a little when the font arrives).
+  document.fonts?.load(getComputedStyle($('#noteText')).font).then(() => { if (!$('#drawer').hidden) document.activeElement?.scrollIntoView?.({ block: 'nearest' }); }, () => {});
 }
 function closeDrawer() {
   $('#drawer').hidden = true; $('#scrim').hidden = true; setBehindDrawer(false); renderFeed();
@@ -542,7 +647,13 @@ function toast(msg, actLabel, act) {
 /* ================= room controls ================= */
 $('#openFeedBtn').addEventListener('click', openFeed);
 $('#hideDialogue').addEventListener('click', () => { $('#dialogue').hidden = true; });
-$('#wilaOrb').addEventListener('click', () => { $('#dialogue').hidden = !$('#dialogue').hidden; renderRoom(); });
+$('#wilaOrb').addEventListener('click', () => {
+  const d = $('#dialogue');
+  d.hidden = !d.hidden; renderRoom();
+  // In the stacked room (a phone, a short window) her card is under the painting, maybe below the screen's
+  // edge: bring it into view, so tapping her orb visibly does something.
+  if (!d.hidden && getComputedStyle(d).position === 'static') d.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+});
 $('#phaseBtn').addEventListener('click', () => { const order = [null, 'morning', 'golden', 'night']; preview = order[(order.indexOf(preview) + 1) % order.length]; renderRoom(); });
 window.addEventListener('hashchange', route);
 // Leaving the tab (hidden, or the window losing focus): send what is waiting now rather than after
@@ -565,6 +676,7 @@ const games = createGamesPage({ toast, isReady: () => ready, phase });
 
 /* ================= start ================= */
 buildHotspots();
+buildDeskList();
 route();
 // The backdrop changes light with a soft fade, but not on the first paint: opening the page shows the
 // study straight away, so the caret stays the desk's one opening motion.
