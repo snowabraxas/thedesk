@@ -15,10 +15,14 @@
 //   window       how far back an item may be: a number of hours or days, like 36h or 8d
 //   status       keep | fix | watch | proposed | disabled (disabled is never fetched)
 //   region_hint  optional: us | china | eu | global | other, where the source says where a story is
+//   count_only   optional, true: the source adds to a story's score but is never shown as a link and
+//                never counts toward the 2 outlets (a site that rewrites another's reporting, like Pandaily)
 //   note         optional, for people
 //   filters      optional:
 //     exclude_url    substrings: an item whose link contains one is dropped
 //     include_title  a regular expression (case-insensitive): only items whose title matches are kept
+//     exclude_category  a regular expression (case-insensitive): an item with a feed category that
+//                    matches is dropped (sponsored posts)
 //     also           more https feed addresses read as part of this source (a second page of the feed)
 //     truncate_kb    read at most this many KB and keep the complete items (for a huge feed)
 //
@@ -50,8 +54,8 @@ const TRUNCATE_KB = Object.freeze({ min: 16, max: 4096 });
 const WINDOW = /^([1-9]\d{0,4})(h|d)$/;
 const MAX_PROBLEMS = 20;
 
-const ENTRY_KEYS = new Set(['name', 'label', 'bucket', 'outlet', 'url', 'kind', 'tier', 'role', 'free', 'window', 'status', 'region_hint', 'note', 'filters']);
-const FILTER_KEYS = new Set(['exclude_url', 'include_title', 'also', 'truncate_kb']);
+const ENTRY_KEYS = new Set(['name', 'label', 'bucket', 'outlet', 'url', 'kind', 'tier', 'role', 'free', 'window', 'status', 'region_hint', 'count_only', 'note', 'filters']);
+const FILTER_KEYS = new Set(['exclude_url', 'include_title', 'exclude_category', 'also', 'truncate_kb']);
 // Characters that could disguise a log line or the page: controls, format characters, separators.
 const UNSAFE = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u;
 
@@ -83,7 +87,7 @@ const oneOf = (value, field, list) => (list.includes(value) ? null : `${field} m
 
 // The problems with one entry's filters, and the filters in the form the collector uses.
 function checkFilters(raw, problems) {
-  const filters = { excludeUrl: [], includeTitle: null, also: [], truncateKb: null };
+  const filters = { excludeUrl: [], includeTitle: null, excludeCategory: null, also: [], truncateKb: null };
   if (raw === undefined) return filters;
   if (!isObject(raw)) {
     problems.push(`filters must be an object (got ${show(raw)})`);
@@ -98,16 +102,17 @@ function checkFilters(raw, problems) {
       else filters.excludeUrl.push(part);
     });
   }
-  if (raw.include_title !== undefined) {
-    const pattern = raw.include_title;
+  for (const [key, field] of [['include_title', 'includeTitle'], ['exclude_category', 'excludeCategory']]) {
+    if (raw[key] === undefined) continue;
+    const pattern = raw[key];
     if (typeof pattern !== 'string' || pattern.trim() === '' || pattern.length > MAX_PATTERN) {
-      problems.push(`filters.include_title must be a regular expression of at most ${MAX_PATTERN} characters (got ${show(pattern)})`);
-    } else {
-      try {
-        filters.includeTitle = new RegExp(pattern, 'i');
-      } catch (err) {
-        problems.push(`filters.include_title is not a regular expression that works (${plain(err.message, 120)})`);
-      }
+      problems.push(`filters.${key} must be a regular expression of at most ${MAX_PATTERN} characters (got ${show(pattern)})`);
+      continue;
+    }
+    try {
+      filters[field] = new RegExp(pattern, 'i');
+    } catch (err) {
+      problems.push(`filters.${key} is not a regular expression that works (${plain(err.message, 120)})`);
     }
   }
   if (raw.also !== undefined) {
@@ -146,6 +151,7 @@ function checkEntry(raw) {
     const p = oneOf(raw.region_hint, 'region_hint', REGIONS);
     if (p) problems.push(p);
   }
+  if (raw.count_only !== undefined && typeof raw.count_only !== 'boolean') problems.push(`count_only must be true or false (got ${show(raw.count_only)})`);
   if (raw.note !== undefined && (typeof raw.note !== 'string' || raw.note.length > MAX_NOTE)) problems.push(`note must be text of at most ${MAX_NOTE} characters`);
   const filters = checkFilters(raw.filters, problems);
   if (problems.length) return { problems, source: null };
@@ -165,6 +171,7 @@ function checkEntry(raw) {
       windowHours: hours,
       status: raw.status,
       regionHint: raw.region_hint ?? null,
+      countOnly: raw.count_only === true,
       filters,
     },
   };

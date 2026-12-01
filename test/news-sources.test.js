@@ -30,6 +30,41 @@ describe('the real source list', () => {
   });
 });
 
+describe('one owner is one outlet, and rewrites only count', () => {
+  const { sources } = loadNewsSources(DEFAULT_SOURCES_PATH);
+  const outletOf = (name) => sources.find((s) => s.name === name)?.outlet ?? assert.fail(`no source ${name}`);
+  test('the known one-owner groups share one outlet each', () => {
+    for (const [outlet, names] of [
+      ['Google', ['Google DeepMind blog', 'Google Research blog']],
+      ['techcrunch.com', ['TechCrunch AI', 'TechCrunch (all)', 'TechCrunch Venture', 'StrictlyVC']],
+      ['cnbc.com', ['CNBC Technology', 'CNBC Earnings section feed']],
+      ['36Kr', ['36Kr English', 'KrASIA']],
+      ['Anthropic', ['Anthropic news page', 'Anthropic research page', 'Anthropic news (community mirror, fallback only)']],
+      ['DeepSeek', ['DeepSeek news page', 'DeepSeek on Hugging Face (model releases)']],
+      ['arstechnica.com', ['Ars Technica AI', 'Ars Technica (all)']],
+    ]) {
+      for (const name of names) assert.equal(outletOf(name), outlet, name);
+    }
+    assert.equal(outletOf('BBC Technology'), 'bbc.co.uk', 'not "co.uk", which any British site would share');
+    for (const s of sources) assert.notEqual(s.outlet, 'co.uk', s.name);
+  });
+
+  test('Pandaily only counts (it rewrites the Chinese press TechNode reports); nothing else is count-only', () => {
+    assert.deepEqual(sources.filter((s) => s.countOnly).map((s) => s.name), ['Pandaily']);
+  });
+
+  test('sponsored and paid paths are filtered where the review found them', () => {
+    const filters = (name) => sources.find((s) => s.name === name).filters;
+    assert.deepEqual(filters('CNBC Technology').excludeUrl, ['/investingclub/', '/pro/']);
+    assert.deepEqual(filters('CNBC Earnings section feed').excludeUrl, ['/investingclub/']);
+    assert.ok(filters('The New Stack').excludeCategory.test('Sponsor-Post'));
+    assert.ok(filters('The New Stack').excludeCategory.test('sponsored-podcast'));
+    assert.equal(filters('The New Stack').excludeCategory.test('AI Engineering'), false);
+    assert.ok(filters('BetaKit').excludeCategory.test('Sponsored'));
+    assert.ok(filters('MIT Technology Review').excludeCategory.test('Sponsored'));
+  });
+});
+
 describe('parseNewsSources', () => {
   test('a good entry comes back checked, with its window in hours and its filters ready to use', () => {
     const { sources } = parseNewsSources(list(entry({ window: '8d', region_hint: 'eu', note: 'hi', filters: { exclude_url: ['/deals/'], include_title: '\\bchips?\\b', also: ['https://wire.example/feed/?paged=2'], truncate_kb: 512 } })));
@@ -42,7 +77,11 @@ describe('parseNewsSources', () => {
     assert.equal(s.filters.includeTitle.flags, 'i');
     assert.deepEqual(s.filters.also, ['https://wire.example/feed/?paged=2']);
     assert.equal(s.filters.truncateKb, 512);
-    assert.deepEqual(parseNewsSources(list(entry())).sources[0].filters, { excludeUrl: [], includeTitle: null, also: [], truncateKb: null });
+    assert.deepEqual(parseNewsSources(list(entry())).sources[0].filters, { excludeUrl: [], includeTitle: null, excludeCategory: null, also: [], truncateKb: null });
+    assert.equal(parseNewsSources(list(entry())).sources[0].countOnly, false);
+    assert.equal(parseNewsSources(list(entry({ count_only: true }))).sources[0].countOnly, true);
+    const sponsored = parseNewsSources(list(entry({ filters: { exclude_category: '^sponsor' } }))).sources[0].filters.excludeCategory;
+    assert.ok(sponsored.test('SPONSORED') && !sponsored.test('Not sponsored'));
   });
 
   test('windows like 36h or 8d, up to a year', () => {
@@ -92,6 +131,9 @@ describe('parseNewsSources', () => {
     refused(list(entry({ filters: { truncate_kb: 8 } })), /filters\.truncate_kb must be a whole number of KB from 16 to 4096/);
     refused(list(entry({ filters: { truncate_kb: 600.5 } })), /truncate_kb/);
     refused(list(entry({ filters: 'none' })), /filters must be an object/);
+    refused(list(entry({ filters: { exclude_category: '[sponsor' } })), /filters\.exclude_category is not a regular expression that works/);
+    refused(list(entry({ filters: { exclude_category: '' } })), /filters\.exclude_category must be a regular expression/);
+    refused(list(entry({ count_only: 'yes' })), /count_only must be true or false \(got "yes"\)/);
   });
 
   test('refuses unknown keys in an entry (a typo would silently change nothing), and a list that is not one', () => {

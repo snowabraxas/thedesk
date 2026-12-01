@@ -1,5 +1,5 @@
 {
-  "about": "The News collector reads this list (N9, code-first edition). Reviewed 1 Dec 2026: docs/notes/news-sources-review.md. kind page and api are listed for later adapters; the first build reads kind feed only. status disabled = waits on a decision (docs/proposals/news-code-first.md).",
+  "about": "The News collector reads this list (N9, code-first edition). Fields and filters: agents/news/sources.js. One owner is one outlet (Google, TechCrunch with StrictlyVC, CNBC, 36Kr with KrASIA, Anthropic, DeepSeek); count_only sources add to a story's score but are never shown. Reviewed 1 Dec 2026: docs/notes/news-sources-review.md. kind page and api are listed for later adapters; the first build reads kind feed only. status disabled = waits on a decision (docs/proposals/news-code-first.md).",
   "sources": [
     {
       "name": "OpenAI news",
@@ -24,7 +24,7 @@
       "name": "Google DeepMind blog",
       "label": "Google DeepMind",
       "bucket": "ai_ar",
-      "outlet": "deepmind.google",
+      "outlet": "Google",
       "url": "https://deepmind.google/blog/rss.xml",
       "kind": "feed",
       "tier": "A",
@@ -66,7 +66,7 @@
       "name": "Google Research blog",
       "label": "Google Research",
       "bucket": "ai_ar",
-      "outlet": "research.google",
+      "outlet": "Google",
       "url": "https://research.google/blog/rss/",
       "kind": "feed",
       "tier": "A",
@@ -110,7 +110,7 @@
       "name": "DeepSeek news page",
       "label": "DeepSeek news page",
       "bucket": "ai_ar",
-      "outlet": "deepseek.com",
+      "outlet": "DeepSeek",
       "url": "https://api-docs.deepseek.com/sitemap.xml",
       "kind": "page",
       "tier": "A",
@@ -304,7 +304,10 @@
       "role": "corroborate",
       "free": "free",
       "window": "36h",
-      "status": "fix"
+      "status": "fix",
+      "filters": {
+        "exclude_category": "^sponsor"
+      }
     },
     {
       "name": "TechCrunch AI",
@@ -343,7 +346,10 @@
       "role": "corroborate",
       "free": "metered",
       "window": "36h",
-      "status": "fix"
+      "status": "fix",
+      "filters": {
+        "exclude_category": "sponsored"
+      }
     },
     {
       "name": "UploadVR",
@@ -572,7 +578,7 @@
       "name": "BBC Technology",
       "label": "BBC",
       "bucket": "daily",
-      "outlet": "co.uk",
+      "outlet": "bbc.co.uk",
       "url": "https://feeds.bbci.co.uk/news/technology/rss.xml",
       "kind": "feed",
       "tier": "B",
@@ -595,7 +601,8 @@
       "status": "keep",
       "filters": {
         "exclude_url": [
-          "/investingclub/"
+          "/investingclub/",
+          "/pro/"
         ]
       }
     },
@@ -652,7 +659,10 @@
       "window": "36h",
       "status": "proposed",
       "filters": {
-        "include_title": "\\b(AI|artificial intelligence|chips?|Nvidia|data cent(er|re)s?|cloud|semiconductors?|compute)\\b"
+        "include_title": "\\b(AI|artificial intelligence|chips?|Nvidia|data cent(er|re)s?|cloud|semiconductors?|compute)\\b",
+        "exclude_url": [
+          "/investingclub/"
+        ]
       }
     },
     {
@@ -886,14 +896,15 @@
       "name": "StrictlyVC",
       "label": "StrictlyVC",
       "bucket": "vc",
-      "outlet": "beehiiv.com",
+      "outlet": "techcrunch.com",
       "url": "https://rss.beehiiv.com/feeds/BfSxBgXtTy.xml",
       "kind": "feed",
       "tier": "C",
       "role": "deals",
       "free": "free",
       "window": "36h",
-      "status": "fix"
+      "status": "fix",
+      "note": "owned by TechCrunch since 2023, so one outlet with it"
     },
     {
       "name": "The Information",
@@ -986,7 +997,10 @@
       "free": "free",
       "window": "36h",
       "region_hint": "other",
-      "status": "keep"
+      "status": "keep",
+      "filters": {
+        "exclude_category": "Sponsored"
+      }
     },
     {
       "name": "CVCA market reports",
@@ -1073,7 +1087,9 @@
       "free": "free",
       "window": "36h",
       "region_hint": "china",
-      "status": "watch"
+      "status": "watch",
+      "count_only": true,
+      "note": "rewrites the same Chinese press as TechNode: adds to a story's score, never shown, never one of its 2 outlets"
     },
     {
       "name": "SCMP Tech",
