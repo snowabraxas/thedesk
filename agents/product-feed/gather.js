@@ -50,35 +50,63 @@ function fetchFailure(err, aborted, timeoutMs) {
   return new Error(code ? String(code) : plain(err?.message || 'fetch failed', 80));
 }
 
+/** Redirects followed by hand, each hop checked: more than this many is an error. */
+export const MAX_REDIRECTS = 5;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
 /**
- * Fetches a page or feed as text: https only, one timeout for the whole request, redirects
- * followed, at most maxBytes read. Errors are short and safe to log ("403", "timed out after 20 s",
- * "ENOTFOUND", "too big (over 4 MB)").
- * @returns {Promise<{ text: string, url: string }>} url is the final address after redirects
+ * Fetches a page or feed as text: https only, on the first address and on every redirect hop (each
+ * is followed by hand, at most MAX_REDIRECTS, and a hop to anything but a whole https:// link is
+ * refused), one timeout for the whole request, at most maxBytes read. Errors are short and safe to
+ * log ("403", "timed out after 20 s", "ENOTFOUND", "too big (over 4 MB)", "redirect to a non-https
+ * address", "too many redirects").
+ *
+ * truncateAt (bytes), when given, replaces the size limit: reading stops there and what was read
+ * comes back with truncated: true, instead of "too big" (for a feed far bigger than its newest items,
+ * like TechNode's 12 MB one). The text may then end mid-item, or mid-character: cut it with
+ * cutAtLastItem (feed-parser.js) before parsing.
+ * @returns {Promise<{ text: string, url: string, truncated?: true }>} url is the final address after redirects
  */
-export async function fetchText(url, { fetchImpl = fetch, timeoutMs = FETCH_TIMEOUT_MS, maxBytes = MAX_BODY_BYTES } = {}) {
+export async function fetchText(url, { fetchImpl = fetch, timeoutMs = FETCH_TIMEOUT_MS, maxBytes = MAX_BODY_BYTES, truncateAt } = {}) {
   if (!isHttpsLink(url)) throw new Error('not an https:// link');
+  const truncating = Number.isInteger(truncateAt) && truncateAt > 0;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const tooBig = () => new Error(`too big (over ${Math.round(maxBytes / 1024 / 1024)} MB)`);
   try {
     let res;
-    try {
-      res = await fetchImpl(url, { signal: controller.signal, redirect: 'follow', headers: { 'User-Agent': USER_AGENT, Accept: ACCEPT } });
-    } catch (err) {
-      throw fetchFailure(err, controller.signal.aborted, timeoutMs);
+    let current = url;
+    for (let hops = 0; ; hops++) {
+      try {
+        res = await fetchImpl(current, { signal: controller.signal, redirect: 'manual', headers: { 'User-Agent': USER_AGENT, Accept: ACCEPT } });
+      } catch (err) {
+        throw fetchFailure(err, controller.signal.aborted, timeoutMs);
+      }
+      const location = REDIRECT_STATUSES.has(res.status) ? res.headers?.get?.('location') : null;
+      if (!location) break;
+      await res.body?.cancel().catch(() => {});
+      if (hops >= MAX_REDIRECTS) throw new Error('too many redirects');
+      let next;
+      try {
+        next = new URL(location, current).href;
+      } catch {
+        throw new Error('redirect to an address that does not parse');
+      }
+      if (!isHttpsLink(next)) throw new Error('redirect to a non-https address');
+      current = next;
     }
     if (res.status < 200 || res.status > 299) {
       await res.body?.cancel().catch(() => {});
       throw new Error(String(res.status));
     }
     const declared = Number(res.headers?.get?.('content-length'));
-    if (Number.isFinite(declared) && declared > maxBytes) {
+    if (!truncating && Number.isFinite(declared) && declared > maxBytes) {
       await res.body?.cancel().catch(() => {});
       throw tooBig();
     }
     const chunks = [];
     let size = 0;
+    let truncated = false;
     if (res.body) {
       const reader = res.body.getReader();
       for (;;) {
@@ -89,23 +117,63 @@ export async function fetchText(url, { fetchImpl = fetch, timeoutMs = FETCH_TIME
           throw fetchFailure(err, controller.signal.aborted, timeoutMs);
         }
         if (chunk.done) break;
+        if (truncating && size + chunk.value.byteLength > truncateAt) {
+          chunks.push(chunk.value.subarray(0, truncateAt - size));
+          size = truncateAt;
+          truncated = true;
+          await reader.cancel().catch(() => {});
+          break;
+        }
         size += chunk.value.byteLength;
-        if (size > maxBytes) {
+        if (!truncating && size > maxBytes) {
           await reader.cancel().catch(() => {});
           throw tooBig();
         }
         chunks.push(chunk.value);
       }
     }
-    const finalUrl = typeof res.url === 'string' && res.url.startsWith('https://') ? res.url : url;
-    return { text: new TextDecoder('utf-8').decode(Buffer.concat(chunks)), url: finalUrl };
+    const text = new TextDecoder('utf-8').decode(Buffer.concat(chunks));
+    return truncated ? { text, url: current, truncated: true } : { text, url: current };
   } finally {
     clearTimeout(timer);
   }
 }
 
+/**
+ * Like mapLimit, but items on the same host (hostOf(item)) run one after another, never at once,
+ * so a site with several feeds or links is asked politely; different hosts run up to `limit` at a time.
+ * Results keep the items' order.
+ */
+export async function mapLimitByHost(items, limit, hostOf, fn) {
+  const byHost = new Map();
+  items.forEach((item, i) => {
+    let host;
+    try {
+      host = hostOf(item) || '';
+    } catch {
+      host = '';
+    }
+    if (!byHost.has(host)) byHost.set(host, []);
+    byHost.get(host).push(i);
+  });
+  const results = new Array(items.length);
+  await mapLimit([...byHost.values()], limit, async (indexes) => {
+    for (const i of indexes) results[i] = await fn(items[i], i);
+  });
+  return results;
+}
+
+/** The host of a link, lowercased, or '' when it doesn't parse. */
+export function hostOf(url) {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
 /** Runs fn over items with at most `limit` in flight; results keep the items' order. */
-async function mapLimit(items, limit, fn) {
+export async function mapLimit(items, limit, fn) {
   const results = new Array(items.length);
   let next = 0;
   const worker = async () => {

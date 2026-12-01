@@ -1,7 +1,9 @@
-// The News contract: checks the News agent's files against data/schema/news.schema.json
-// (the morning edition: news.json, and its copies in editions/YYYY-MM-DD.json) and
-// data/schema/breaking.schema.json (breaking.json: one story in the same shape, plus `at`),
-// plus the rules a schema can't say:
+// The News contract: checks the News desk's files against data/schema/news.schema.json
+// (the morning edition: news.json, and its copies in editions/YYYY-MM-DD.json, assembled by code in
+// agents/news/run.js) and data/schema/breaking.schema.json (breaking.json, from the News agent: one
+// story in the same shape, plus `at`). A story in the edition may leave out summary, why and skeptic
+// (the News agent adds that analysis later); when present each must have something visible in it.
+// A breaking story always carries all three. Plus the rules a schema can't say:
 //   - fewer than 3 stories needs a note saying why;
 //   - story ids are unique across stories and more, and ranks are unique across the edition;
 //   - dates are real calendar days, and `at` is a real moment;
@@ -13,7 +15,7 @@
 // file is cheap to check. Like Product Feed, only The Desk may mark something as a sample: a valid
 // file comes back with any "sample" key removed (the schema allows extra keys, so it never fails
 // because of one).
-// Used by `npm run validate-news` (the agent runs it) and, from N3, by the server.
+// Used by `npm run validate-news`, by the code that writes the edition (agents/news/editor.js) and by the server.
 import fs from 'node:fs';
 import path from 'node:path';
 import { BREAKING_SCHEMA_PATH, NEWS_SCHEMA_PATH } from './config.js';

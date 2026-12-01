@@ -244,3 +244,38 @@ describe('findArticleLinks', () => {
     assert.ok(link.title.endsWith('…'));
   });
 });
+
+describe('parseFeed extras (for the News collector): categories and the sponsored flag', () => {
+  const RSS_ITEM = `<rss xmlns:metadata="x"><channel><item><title>T</title><link>https://a.example/p</link>
+    <category><![CDATA[Sponsor-Post]]></category><category domain="x">AI &amp; ML</category><category>AI &amp; ML</category>
+    <metadata:sponsored>true</metadata:sponsored></item>
+    <item><title>U</title><link>https://a.example/q</link><metadata:sponsored>false</metadata:sponsored></item></channel></rss>`;
+  const ATOM_ENTRY = '<feed><entry><title>T</title><link href="https://a.example/p"/><category term="ai" label="Artificial intelligence"/><category term="llms"/></entry></feed>';
+
+  test('RSS categories (CDATA and entities decoded, once each) and <metadata:sponsored>', () => {
+    const { items } = parseFeed(RSS_ITEM, { extras: true });
+    assert.deepEqual(items[0].categories, ['Sponsor-Post', 'AI & ML']);
+    assert.equal(items[0].sponsored, true);
+    assert.deepEqual(items[1].categories, []);
+    assert.equal(items[1].sponsored, false);
+  });
+
+  test('Atom categories: term and label', () => {
+    assert.deepEqual(parseFeed(ATOM_ENTRY, { extras: true }).items[0].categories, ['ai', 'Artificial intelligence', 'llms']);
+  });
+
+  test('categories are plain text, at most 80 characters each and 20 an item', () => {
+    const many = Array.from({ length: 30 }, (_, i) => `<category>c${i}<b>x</b>\u0007</category>`).join('');
+    const { items } = parseFeed(`<rss><channel><item><title>T</title><link>https://a.example/p</link>${many}<category>${'k'.repeat(200)}</category></item></channel></rss>`, { extras: true });
+    assert.equal(items[0].categories.length, 20);
+    assert.equal(items[0].categories[0], 'c0x');
+  });
+
+  test('without extras (Product Feed) items are exactly as before: no categories, no sponsored', () => {
+    for (const feed of [RSS_ITEM, ATOM_ENTRY]) {
+      const [item] = parseFeed(feed).items;
+      assert.equal('categories' in item, false);
+      assert.equal('sponsored' in item, false);
+    }
+  });
+});

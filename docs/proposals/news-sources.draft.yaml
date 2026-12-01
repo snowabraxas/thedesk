@@ -13,13 +13,13 @@
 sources:
   # ai_ar
   - { name: "OpenAI news", bucket: ai_ar, outlet: "openai.com", url: "https://openai.com/news/rss.xml", kind: feed, tier: A, role: story, free: free, window: 36h, status: keep }
-  - { name: "Google DeepMind blog", bucket: ai_ar, outlet: "deepmind.google", url: "https://deepmind.google/blog/rss.xml", kind: feed, tier: A, role: story, free: free, window: 8d, status: keep }
+  - { name: "Google DeepMind blog", bucket: ai_ar, outlet: "Google", url: "https://deepmind.google/blog/rss.xml", kind: feed, tier: A, role: story, free: free, window: 8d, status: keep }
   - { name: "Anthropic news page", bucket: ai_ar, outlet: "Anthropic", url: "https://www.anthropic.com/news", kind: page, tier: A, role: story, free: free, window: 36h, status: fix }
   - { name: "Meta Newsroom (AI posts only)", bucket: ai_ar, outlet: "fb.com", url: "https://about.fb.com/news/feed/", kind: feed, tier: A, role: story, free: free, window: 36h, status: fix }
-  - { name: "Google Research blog", bucket: ai_ar, outlet: "research.google", url: "https://research.google/blog/rss/", kind: feed, tier: A, role: story, free: free, window: 8d, status: fix }
+  - { name: "Google Research blog", bucket: ai_ar, outlet: "Google", url: "https://research.google/blog/rss/", kind: feed, tier: A, role: story, free: free, window: 8d, status: fix }
   - { name: "Microsoft Research blog", bucket: ai_ar, outlet: "microsoft.com", url: "https://www.microsoft.com/en-us/research/feed/", kind: feed, tier: A, role: story, free: free, window: 8d, status: keep }
   - { name: "Hugging Face blog", bucket: ai_ar, outlet: "Hugging Face", url: "https://huggingface.co/blog/feed.xml", kind: feed, tier: A, role: story, free: free, window: 36h, status: keep }
-  - { name: "DeepSeek news page", bucket: ai_ar, outlet: "deepseek.com", url: "https://api-docs.deepseek.com/sitemap.xml", kind: page, tier: A, role: story, free: free, window: 30d, status: fix }
+  - { name: "DeepSeek news page", bucket: ai_ar, outlet: "DeepSeek", url: "https://api-docs.deepseek.com/sitemap.xml", kind: page, tier: A, role: story, free: free, window: 30d, status: fix }
   - { name: "NVIDIA Blog", bucket: ai_ar, outlet: "nvidia.com", url: "https://blogs.nvidia.com/feed/", kind: feed, tier: A, role: story, free: free, window: 36h, status: keep }
   - { name: "arXiv cs.AI", bucket: ai_ar, outlet: "arXiv", url: "https://rss.arxiv.org/rss/cs.AI", kind: feed, tier: D, role: signal, free: free, window: 36h, status: fix }
   - { name: "arXiv cs.CV", bucket: ai_ar, outlet: "arXiv", url: "https://rss.arxiv.org/rss/cs.CV", kind: feed, tier: D, role: signal, free: free, window: 36h, status: watch }
@@ -56,7 +56,7 @@ sources:
   - { name: "Bloomberg Technology", bucket: daily, outlet: "bloomberg.com", url: "https://www.bloomberg.com/feeds/technology/news.rss", kind: feed, tier: B, role: signal, free: paywalled, window: 36h, status: fix }
   - { name: "Ars Technica (all)", bucket: daily, outlet: "arstechnica.com", url: "https://arstechnica.com/feed/", kind: feed, tier: B, role: story, free: free, window: 36h, status: keep }
   - { name: "Wired", bucket: daily, outlet: "wired.com", url: "https://www.wired.com/feed/tag/ai/latest/rss", kind: feed, tier: B, role: corroborate, free: metered, window: 36h, status: fix }
-  - { name: "BBC Technology", bucket: daily, outlet: "co.uk", url: "https://feeds.bbci.co.uk/news/technology/rss.xml", kind: feed, tier: B, role: story, free: free, window: 36h, status: keep }
+  - { name: "BBC Technology", bucket: daily, outlet: "bbc.co.uk", url: "https://feeds.bbci.co.uk/news/technology/rss.xml", kind: feed, tier: B, role: story, free: free, window: 36h, status: keep }
   - { name: "CNBC Technology", bucket: daily, outlet: "cnbc.com", url: "https://www.cnbc.com/id/19854910/device/rss/rss.html", kind: feed, tier: B, role: story, free: mostly-free, window: 36h, status: keep }
   - { name: "The Guardian Technology", bucket: daily, outlet: "theguardian.com", url: "https://www.theguardian.com/uk/technology/rss", kind: feed, tier: B, role: story, free: unknown, window: 36h, status: disabled, note: "blocks our honest User-Agent (decision 6)" }
   - { name: "Techmeme", bucket: daily, outlet: "techmeme.com", url: "https://www.techmeme.com/feed.xml", kind: feed, tier: D, role: signal, free: free, window: 36h, status: keep }
@@ -83,7 +83,7 @@ sources:
   # vc
   - { name: "TechCrunch Venture", bucket: vc, outlet: "techcrunch.com", url: "https://techcrunch.com/category/venture/feed/", kind: feed, tier: B, role: story, free: free, window: 36h, status: keep }
   - { name: "Crunchbase News", bucket: vc, outlet: "crunchbase.com", url: "https://news.crunchbase.com/feed/", kind: feed, tier: B, role: story, free: free, window: 36h, status: keep }
-  - { name: "StrictlyVC", bucket: vc, outlet: "beehiiv.com", url: "https://rss.beehiiv.com/feeds/BfSxBgXtTy.xml", kind: feed, tier: C, role: deals, free: free, window: 36h, status: fix }
+  - { name: "StrictlyVC", bucket: vc, outlet: "techcrunch.com", url: "https://rss.beehiiv.com/feeds/BfSxBgXtTy.xml", kind: feed, tier: C, role: deals, free: free, window: 36h, status: fix }
   - { name: "The Information", bucket: vc, outlet: "theinformation.com", url: "https://www.theinformation.com/feed", kind: feed, tier: B, role: signal, free: paywalled, window: 36h, status: keep }
   - { name: "a16z", bucket: vc, outlet: "a16z.news", url: "https://www.a16z.news/feed", kind: feed, tier: A, role: corroborate, free: free, window: 36h, status: fix }
   - { name: "Sequoia", bucket: vc, outlet: "sequoiacap.com", url: "https://sequoiacap.com/feed/", kind: feed, tier: A, role: corroborate, free: free, window: 8d, status: fix }

@@ -201,10 +201,36 @@ describe('validateNews: the rules', () => {
     }
   });
 
-  test('a missing skeptic is refused', () => {
+  test('a story without summary, why or skeptic is fine: code assembles the edition, the agent adds analysis later', () => {
     const news = edition();
-    delete news.more[1].skeptic;
-    assert.deepEqual(validateNews(news).errors, ['more[1]: missing required field "skeptic"']);
+    for (const story of [...news.stories, ...news.more]) {
+      delete story.summary;
+      delete story.why;
+      delete story.skeptic;
+    }
+    assert.deepEqual(validateNews(news), VALID);
+    const some = edition();
+    delete some.more[1].skeptic;
+    delete some.stories[0].summary;
+    assert.deepEqual(validateNews(some), VALID);
+  });
+
+  test('summary, why and skeptic must still be text when present', () => {
+    const news = edition();
+    news.stories[0].summary = 42;
+    news.stories[1].why = null;
+    news.more[0].skeptic = ['a critique'];
+    assert.deepEqual(validateNews(news).errors, ['stories[0].summary: must be text', 'stories[1].why: must be text', 'more[0].skeptic: must be text']);
+  });
+
+  test('the schemas: summary, why and skeptic are optional in the edition, required in a breaking story', () => {
+    const news = JSON.parse(fs.readFileSync(NEWS_SCHEMA_PATH, 'utf8'));
+    const breakingSchema = JSON.parse(fs.readFileSync(BREAKING_SCHEMA_PATH, 'utf8'));
+    for (const field of ['summary', 'why', 'skeptic']) {
+      assert.ok(news.$defs.story.properties[field], field);
+      assert.equal(breakingSchema.required.includes(field), true, field);
+    }
+    assert.deepEqual(news.$defs.story.required, ['id', 'rank', 'headline', 'date', 'region', 'kind', 'sources']);
   });
 
   test('headline, summary, why and source name must not be blank either', () => {
@@ -494,6 +520,21 @@ describe('validateBreaking', () => {
     const story = breaking();
     delete story.at;
     assert.deepEqual(validateBreaking(story).errors, ['breaking: missing required field "at"']);
+  });
+
+  test('a breaking story still needs its summary, why and skeptic (only the edition made them optional)', () => {
+    const story = breaking();
+    delete story.summary;
+    delete story.why;
+    delete story.skeptic;
+    assert.deepEqual(validateBreaking(story).errors, [
+      'breaking: missing required field "summary"',
+      'breaking: missing required field "why"',
+      'breaking: missing required field "skeptic"',
+    ]);
+    const blank = breaking();
+    blank.why = ' ';
+    assert.deepEqual(validateBreaking(blank).errors, ['why: must not be empty or only spaces (got " ")'], 'one line, not two');
   });
 
   test('applies the story rules, pointing at the field', () => {

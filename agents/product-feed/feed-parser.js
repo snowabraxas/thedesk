@@ -242,12 +242,42 @@ function atomItem(block, baseUrl) {
   });
 }
 
+export const MAX_CATEGORIES = 20;
+export const MAX_CATEGORY = 80;
+
+/**
+ * An item's categories and sponsored flag (the News collector asks for them; Product Feed doesn't,
+ * so its items are unchanged): RSS <category> texts, Atom <category term label>, each plain text of
+ * at most 80 characters, at most 20; sponsored is true when the item says <metadata:sponsored>true
+ * (CNBC's feeds do).
+ */
+function extrasOf(block, atom) {
+  const categories = [];
+  const add = (text) => {
+    const c = cleanText(htmlToText(text), MAX_CATEGORY);
+    if (c && !categories.includes(c) && categories.length < MAX_CATEGORIES) categories.push(c);
+  };
+  if (atom) {
+    for (const attrs of allTags(block, 'category').map(parseAttrs)) {
+      if (attrs.term) add(attrs.term);
+      if (attrs.label) add(attrs.label);
+    }
+  } else {
+    const r = re('cats', () => /<category(?:\s[^>]*)?>([\s\S]*?)<\/category\s*>/gi);
+    let m;
+    while ((m = r.exec(block)) && categories.length < MAX_CATEGORIES) add(elementText(m[1]));
+  }
+  const sponsored = /^true$/i.test(cleanText(elementText(inner(block, 'metadata:sponsored'))));
+  return { categories, sponsored };
+}
+
 /**
  * @param {string} text the feed as fetched
- * @param {{ baseUrl?: string }} [options] the feed's own address, for relative links
+ * @param {{ baseUrl?: string, extras?: boolean }} [options] baseUrl: the feed's own address, for
+ *   relative links. extras: also give each item `categories` (strings) and `sponsored` (boolean).
  * @returns {{ title: string, items: object[] }} at most MAX_ITEMS items, in the feed's order
  */
-export function parseFeed(text, { baseUrl = '' } = {}) {
+export function parseFeed(text, { baseUrl = '', extras = false } = {}) {
   let xml = String(text ?? '');
   if (xml.length > MAX_FEED_CHARS) xml = xml.slice(0, MAX_FEED_CHARS);
   if (xml.charCodeAt(0) === 0xfeff) xml = xml.slice(1);
@@ -260,8 +290,28 @@ export function parseFeed(text, { baseUrl = '' } = {}) {
   let m;
   while ((m = itemRe.exec(xml)) && items.length < MAX_ITEMS) {
     if (firstAt === -1) firstAt = m.index;
-    items.push(atom ? atomItem(m[2], baseUrl) : rssItem(m[1] || '', m[2], baseUrl));
+    const item = atom ? atomItem(m[2], baseUrl) : rssItem(m[1] || '', m[2], baseUrl);
+    items.push(extras ? { ...item, ...extrasOf(m[2], atom) } : item);
   }
   const head = firstAt === -1 ? xml : xml.slice(0, firstAt);
   return { title: plainField(head, 'title', MAX_TITLE), items };
+}
+
+const ITEM_END = /<\/(item|entry)\s*>/gi;
+
+/**
+ * A feed cut short (fetchText's truncateAt) made whole again: everything up to the end of its last
+ * complete <item> or <entry>, then the closing tags a feed of that kind needs. '' when not even one
+ * item is complete. A feed that wasn't cut parses the same either way.
+ */
+export function cutAtLastItem(text) {
+  const s = String(text ?? '');
+  let last = null;
+  ITEM_END.lastIndex = 0;
+  for (let m = ITEM_END.exec(s); m; m = ITEM_END.exec(s)) last = m;
+  if (!last) return '';
+  const head = s.slice(0, last.index + last[0].length);
+  if (last[1].toLowerCase() === 'entry') return `${head}</feed>`;
+  if (/<rdf:RDF[\s>]/i.test(head)) return `${head}</rdf:RDF>`; // RDF items sit after the channel, not in it
+  return `${head}</channel></rss>`;
 }
