@@ -551,12 +551,12 @@ describe('an edition assembled by code (headlines and sources, no analysis yet)'
       }
       return e;
     };
-    const p = open('2026-11-27T07:00:00-05:00', (s) => { s.edition = bare(edition('2026-11-27', { n: 2, more: 3, note: 'Only 2 stories had two independent free sources this morning.' })); });
+    const p = open('2026-11-27T07:00:00-05:00', (s) => { s.edition = bare(edition('2026-11-27', { n: 2, more: 3, note: 'Only 2 stories had two independent free sources today.' })); });
     await p.start();
     assert.equal(state(), 'fresh');
     const stories = page.$('#newsStories').innerHTML;
     assert.equal((stories.match(/<article class="nstory/g) || []).length, 2);
-    assert.match(stories, /From the News desk:<\/strong> Only 2 stories had two independent free sources this morning\./);
+    assert.match(stories, /From the News desk:<\/strong> Only 2 stories had two independent free sources today\./);
     page.click({ id: 'newsMoreBtn', dataset: {} });
     page.click({ dataset: { item: 'm0' } });
     const shelf = page.$('#newsMoreList').innerHTML;

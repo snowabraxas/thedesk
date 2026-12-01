@@ -10,8 +10,9 @@
 //   4. edit: group the items into stories, keep those with 2 or more independent free outlets,
 //      score, drop repeats of the last 7 days, pick the top 3 and up to 7 more (editor.js)
 //   5. check every link the edition would show, drop the failures and re-pick (link-check.js)
-//   6. write news.json, editions/YYYY-MM-DD.json and brief.txt, only if the edition passes the
-//      News contract (server/news-schema.js); otherwise write nothing and say why
+//   6. write editions/YYYY-MM-DD.json, then brief.txt, then news.json (the file The Desk shows, last),
+//      only if the edition passes the News contract (server/news-schema.js); otherwise write nothing
+//      and say why. A write that fails names the files already written.
 //   7. log the end with how long it took, and print that one line
 //
 // Options:
@@ -20,7 +21,11 @@
 //                      nothing to the house: the collector's files and the logs go to a temp
 //                      folder that is removed at the end (the house is only read, for repeats)
 //   --no-link-check    skip opening the links (tests; links then aren't checked before showing)
-// Exit codes: 0 written, 1 failed, 2 nothing qualified (the old edition stays), 3 a run is already going.
+// Exit codes: 0 ok (written, or a quiet day: nothing qualified, the last edition stays, and the last
+// line says so), 1 failed, 3 a run is already going. A quiet day is not an error, so the scheduler's
+// history doesn't mark it as one (as in Product Feed).
+// The lock is taken with an exclusive create (flag 'wx'), so two runs starting together can't both
+// hold it. (Product Feed's and Games' runners still check, then write: see docs/notes/news-setup.md.)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -47,7 +52,8 @@ const USAGE = `${USAGE_LINE}
   --desk-home <dir>  the house (default: DESK_HOME, else ~/agent-house)
   --dry-run          print the edition instead of writing it; the house is only read
   --no-link-check    don't open the links before showing them (for tests)
-Exit codes: 0 written, 1 failed, 2 nothing qualified (the old edition stays), 3 already running.`;
+Exit codes: 0 ok (written, or a quiet day: nothing qualified, the last edition stays), 1 failed,
+3 a run is already going.`;
 
 export function parseArgs(argv) {
   const opts = { deskHome: null, dryRun: false, linkCheck: true };
@@ -78,6 +84,16 @@ function pidAlive(pid) {
     return true;
   } catch (err) {
     return err.code === 'EPERM';
+  }
+}
+
+/** An unreadable lock younger than this may still be being written. */
+const FRESH_LOCK_MS = 5000;
+function lockAgeMs(file) {
+  try {
+    return Date.now() - fs.statSync(file).mtimeMs;
+  } catch {
+    return Infinity;
   }
 }
 
@@ -114,45 +130,57 @@ export async function recentLinks(deskHome, today) {
   return links;
 }
 
-/** Wila's one line: "This morning's news leads with: <headline>." */
+/** Wila's one line: Today's news leads with: "<headline>" */
 export function briefLine(edition) {
-  const lead = edition.stories[0];
-  return `This morning's news leads with: ${cutText(lead.headline, 200)}${/[.!?…]$/.test(lead.headline) ? '' : '.'}`;
+  return `Today's news leads with: "${cutText(edition.stories[0].headline, 200)}"`;
 }
 
 /**
- * Writes the edition, its copy and brief.txt, only when it passes the News contract. Never throws.
- * @returns {Promise<{ ok: true } | { ok: false, reason: string }>}
+ * Writes the edition, only when it passes the News contract: first its copy in editions/, then
+ * brief.txt, then news.json, the file The Desk shows, last (each file atomically). Never throws.
+ * @param {{ today: string, write?: typeof writeFileAtomic }} options write: tests make a step fail
+ * @returns {Promise<{ ok: true, written: string[] } | { ok: false, reason: string, written: string[] }>}
+ *   written: the files written, as paths under desks/news/ ("editions/2026-12-01.json", "brief.txt", "news.json")
  */
-export async function writeEdition(deskHome, edition, { today }) {
+export async function writeEdition(deskHome, edition, { today, write = writeFileAtomic }) {
+  const written = [];
   const check = validateNews(edition, { today });
-  if (!check.ok) return { ok: false, reason: `the edition doesn't pass the contract: ${check.errors.slice(0, 3).join('; ')}${check.errors.length > 3 ? ` (and ${check.errors.length - 3} more)` : ''}` };
+  if (!check.ok) return { ok: false, written, reason: `the edition doesn't pass the contract: ${check.errors.slice(0, 3).join('; ')}${check.errors.length > 3 ? ` (and ${check.errors.length - 3} more)` : ''}` };
   const bytes = `${JSON.stringify(edition, null, 2)}\n`;
-  const file = newsPath(deskHome);
-  const copy = path.join(editionsDir(deskHome, 'news'), `${edition.edition}.json`);
-  try {
-    await writeFileAtomic(file, bytes);
-    const written = await checkNewsFile(file, { today });
-    if (!written.ok) return { ok: false, reason: `news.json after writing: ${written.errors[0]}` };
-    await writeFileAtomic(copy, bytes);
-    await writeFileAtomic(path.join(newsDir(deskHome), 'brief.txt'), `${briefLine(edition)}\n`);
-  } catch (err) {
-    return { ok: false, reason: `writing failed: ${plain(err?.message || err, 200)}` };
+  const steps = [
+    [`editions/${edition.edition}.json`, path.join(editionsDir(deskHome, 'news'), `${edition.edition}.json`), bytes],
+    ['brief.txt', path.join(newsDir(deskHome), 'brief.txt'), `${briefLine(edition)}\n`],
+    ['news.json', newsPath(deskHome), bytes],
+  ];
+  const so = () => (written.length ? `; written: ${written.join(', ')}` : '; nothing was written');
+  for (const [name, file, data] of steps) {
+    try {
+      await write(file, data);
+    } catch (err) {
+      return { ok: false, written, reason: `writing ${name} failed (${plain(err?.code || err?.message || err, 120)})${so()}` };
+    }
+    written.push(name);
   }
-  return { ok: true };
+  const back = await checkNewsFile(newsPath(deskHome), { today });
+  if (!back.ok) return { ok: false, written, reason: `news.json doesn't read back as valid (${back.errors[0]})${so()}` };
+  return { ok: true, written };
 }
 
 // The groups behind the edition, for reading over later (work/last-edit.json): every group with 2 or more outlets.
-function workRecord({ date, result, verdicts, collected }) {
-  const pickedIds = new Map(result.picked.map((c, i) => [c.items[0].url, i + 1]));
+// A picked group is found by the group itself, not by its first link: after the link check its lead
+// may be another item than the one that started the group.
+export function workRecord({ date, result, verdicts, collected }) {
+  const pickedBy = new Map(result.picked.map((c, i) => [c.group, { rank: i + 1, lead: c.items[0].url }]));
   const groups = result.groups
     .filter((g) => new Set(g.members.map((m) => m.entry.item.outlet)).size >= 2)
     .map((g) => ({
-      rank: pickedIds.get(g.seed.item.url) ?? null,
+      rank: pickedBy.get(g)?.rank ?? null,
+      lead: pickedBy.get(g)?.lead ?? g.seed.item.url,
       items: g.members.map((m) => ({
         outlet: m.entry.item.outlet,
         label: m.entry.item.label,
         tier: m.entry.item.tier,
+        ...(m.entry.item.countOnly ? { countOnly: true } : {}),
         title: m.entry.item.title,
         url: m.entry.item.url,
         date: m.entry.item.date,
@@ -163,7 +191,7 @@ function workRecord({ date, result, verdicts, collected }) {
   return {
     date,
     collected: { items: collected.items.length, answered: collected.answered, tried: collected.tried },
-    picked: result.picked.map((c, i) => ({ rank: i + 1, id: c.id, score: Math.round(c.score * 1000) / 1000, region: c.region, kind: c.kind, headline: c.items[0].title, outlets: c.items.map((x) => x.label) })),
+    picked: result.picked.map((c, i) => ({ rank: i + 1, id: c.id, score: Math.round(c.score * 1000) / 1000, region: c.region, kind: c.kind, headline: c.items[0].title, lead: c.items[0].url, outlets: c.items.map((x) => x.label) })),
     groups,
   };
 }
@@ -251,16 +279,44 @@ export async function run({
     process.exit(signal === 'SIGINT' ? 130 : 143);
   };
   if (!opts.dryRun) {
-    const lock = fs.existsSync(lockFile) ? readLock(lockFile) : undefined;
-    if (lock !== undefined) {
+    // Created exclusively ('wx'): of two runs starting together, only one gets it. When it's there
+    // already, a live run's lock stands; a stale or unreadable one is removed and the create tried once more.
+    const mine = `${JSON.stringify({ pid: process.pid, startedAt: localTimestamp(startedAt) })}\n`;
+    const take = () => {
+      try {
+        fs.writeFileSync(lockFile, mine, { flag: 'wx' });
+        return true;
+      } catch (err) {
+        if (err.code === 'EEXIST') return false;
+        throw err;
+      }
+    };
+    let busy = null;
+    for (let attempt = 0; attempt < 2 && !holdingLock; attempt++) {
+      if (take()) {
+        holdingLock = true;
+        break;
+      }
+      const lock = readLock(lockFile);
       const age = startedAt.getTime() - Date.parse(lock?.startedAt);
       if (lock && isPidAlive(lock.pid) && Number.isFinite(age) && age < LOCK_MAX_AGE_MS) {
-        return end(3, `a run is already going (pid ${lock.pid}, since ${plain(lock.startedAt)})`);
+        busy = lock;
+        break;
       }
-      log(lock ? `removing a stale lock (pid ${plain(String(lock.pid))}, since ${plain(lock.startedAt) || 'unknown'})` : 'removing an unreadable lock');
+      // An unreadable lock may be one another run is writing this instant: stale only once it's a few seconds old.
+      if (!lock && lockAgeMs(lockFile) < FRESH_LOCK_MS) {
+        busy = { pid: '?', startedAt: 'just now' };
+        break;
+      }
+      if (attempt === 0) {
+        log(lock ? `removing a stale lock (pid ${plain(String(lock.pid))}, since ${plain(lock.startedAt) || 'unknown'})` : 'removing an unreadable lock');
+        fs.rmSync(lockFile, { force: true });
+      }
     }
-    fs.writeFileSync(lockFile, `${JSON.stringify({ pid: process.pid, startedAt: localTimestamp(startedAt) })}\n`);
-    holdingLock = true;
+    if (!holdingLock) {
+      if (busy) return end(3, `a run is already going (pid ${busy.pid}, since ${plain(busy.startedAt)})`);
+      return end(3, 'another run took the lock as this one started');
+    }
     process.once('SIGINT', onSignal);
     process.once('SIGTERM', onSignal);
   }
@@ -321,7 +377,7 @@ export async function run({
     const count = edition.stories.length + edition.more.length;
     if (!edition.stories.length) {
       log('nothing qualified: no story had two independent free sources; The Desk keeps the last edition');
-      return end(2, `finished in ${elapsed()}: nothing qualified, the last edition stays (${collected.items.length} items from ${collected.answered} of ${collected.tried} sources)`);
+      return end(0, `finished ok in ${elapsed()}: a quiet day, nothing qualified (no story had two independent free sources), so the last edition stays (${collected.items.length} items from ${collected.answered} of ${collected.tried} sources)`);
     }
 
     if (opts.dryRun) {
@@ -334,8 +390,8 @@ export async function run({
     }
 
     const written = await writeEdition(house, edition, { today });
-    if (!written.ok) return end(1, `failed in ${elapsed()}: ${written.reason}; nothing was written`);
-    return end(0, `finished ok in ${elapsed()}: ${count} ${count === 1 ? 'story' : 'stories'} (${edition.stories.length} top) from ${collected.answered} of ${collected.tried} sources; news.json, editions/${today}.json and brief.txt written`);
+    if (!written.ok) return end(1, `failed in ${elapsed()}: ${written.reason}`);
+    return end(0, `finished ok in ${elapsed()}: ${count} ${count === 1 ? 'story' : 'stories'} (${edition.stories.length} top) from ${collected.answered} of ${collected.tried} sources; ${written.written.join(', ')} written`);
   }
 }
 

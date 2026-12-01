@@ -66,9 +66,37 @@ describe('showability', () => {
     for (const title of ['All The Best Cyber Monday VR Deals & Bundles', 'The best Black Friday deals Ars could find, updated for Cyber Monday', 'Quest 3S is 25% off today', 'Get $100 off the new headset', 'Best Prime Day laptop deals']) {
       assert.equal(showability(item({ title })), 'no', `a shopping post: ${title}`);
     }
-    for (const title of ['Microsoft signs nuclear power deal for data centers', 'Apple strikes deals with news publishers to make Siri AI more useful', 'Qualcomm closes the best quarter in its history']) {
+    for (const title of ['Our holiday gift guide for AI nerds', 'Five gadgets worth gifting this year', 'Use this promo code for 20% off', 'Black Friday sale: Kindle for less', 'Cyber Monday deal: AirPods Pro for $169']) {
+      assert.equal(showability(item({ title })), 'no', `a shopping post: ${title}`);
+    }
+    for (const title of [
+      'Microsoft signs nuclear power deal for data centers',
+      'Apple strikes deals with news publishers to make Siri AI more useful',
+      'Qualcomm closes the best quarter in its history',
+      // The reviewer's false positives: compute deals, a share price, AI traffic around Black Friday.
+      'CoreWeave signs compute deals for Nvidia GPUs with Meta',
+      'Nscale lands compute deals for 100,000 GPUs',
+      'Nvidia stock trades 12% off record high',
+      'AI chatbots drove record traffic around Black Friday',
+      'Black Friday online sales hit a record as shoppers lean on AI assistants',
+      'Adobe: AI traffic to retail sites jumped 800% over Cyber Monday',
+    ]) {
       assert.equal(showability(item({ title })), 'yes', `business news: ${title}`);
     }
+  });
+
+  test('sponsored posts are never shown: CNBC\'s sponsored flag, or a title starting "Sponsored:"', () => {
+    assert.equal(showability(item({ sponsored: true })), 'no');
+    assert.equal(showability(item({ title: 'Sponsored: How Acme scales inference' })), 'no');
+    assert.equal(showability(item({ title: '  sponsored : a partner post' })), 'no');
+    assert.equal(showability(item({ title: 'Who sponsored the AI safety bill?' })), 'yes');
+  });
+
+  test('a count-only source only counts: "count", whatever its free status, but never when it is a deal post or sponsored', () => {
+    assert.equal(showability(item({ countOnly: true, role: 'corroborate' })), 'count');
+    assert.equal(showability(item({ countOnly: true, free: 'metered' })), 'count');
+    assert.equal(showability(item({ countOnly: true, role: 'signal' })), 'no');
+    assert.equal(showability(item({ countOnly: true, sponsored: true })), 'no');
     assert.equal(showability(null), 'no');
   });
 });
@@ -335,6 +363,11 @@ describe('region and kind', () => {
     assert.equal(regionOf([item({ title: 'Canada and the US agree on AI chip rules' })]), 'us', 'a tie between us and other goes to us');
     assert.equal(regionOf([item({ title: 'A robot maker posts results', excerpt: 'The Shenzhen company said Huawei is a customer.' })]), 'china', 'excerpts count');
     assert.equal(regionOf([item({ title: 'Tell us what you think about this' })]), 'global', 'the word "us" is not the US');
+    assert.equal(regionOf([item({ title: 'U.S. tightens rules on AI chip sales' })]), 'us', '"U.S." is read like the tokens read it');
+    assert.equal(regionOf([item({ title: 'Senators grill chip makers over smuggling' })]), 'us');
+    assert.equal(regionOf([item({ title: 'Moonshot AI ships Kimi K3.1' })]), 'china', 'Moonshot, capitalised, is the lab');
+    assert.equal(regionOf([item({ title: 'A moonshot plan to ascend the AI rankings' })]), 'global', 'moonshot and ascend in lowercase are ordinary words');
+    assert.equal(regionOf([item({ title: 'Huawei Ascend 950 ships overseas' })]), 'china');
   });
 
   test('kind: deal, policy, research, launch, otherwise event', () => {
@@ -354,6 +387,24 @@ describe('region and kind', () => {
     // The lead's vote counts twice.
     assert.equal(kindOf([item({ title: 'Google launches Gemini 4 Flash' }), item({ title: 'Study: Gemini 4 Flash is fast' })]), 'launch');
     assert.equal(kind('Llama 70B runs on a phone'), 'event', 'a model size is not money');
+    // The misfires the reviewers found.
+    assert.equal(kind('EU fined Meta $1.3 billion'), 'policy');
+    assert.equal(kind('Apple fines by regulators keep growing'), 'policy');
+    assert.equal(kind('In fine form: chip stocks rally'), 'event', 'the word alone is not a fine');
+    assert.equal(kind('Startup hit with fine by Italian regulator'), 'policy');
+    assert.equal(kind('Fine-tuning small models beats prompting'), 'event', 'fine-tuning is not policy');
+    assert.equal(kind('This looks fine for now, analysts say'), 'event');
+    assert.equal(kind('Bill Gates says AI will cure malaria'), 'event', 'Bill Gates is not a bill');
+    assert.equal(kind('New York passes AI safety bill'), 'policy');
+    assert.equal(kind('Senator introduces bill to ban AI companions for kids'), 'policy');
+    assert.equal(kind('California Signs SB 53 Bill Into Law'), 'policy');
+    assert.equal(kind('Nvidia beats estimates in a strong round of earnings'), 'event', 'a round is a deal only as a funding or Series round');
+    assert.equal(kind('Startup closes funding round led by a16z'), 'deal');
+    assert.equal(kind('Lab lands a Series C round'), 'deal');
+    assert.equal(kind('Anthropic climbs above $100 for first time since debut as Amodei calls for AI curbs'), 'event', 'a share price "since debut" is not a launch');
+    assert.equal(kind('Open source AI without Jensen'), 'event', 'an opinion piece on open source is not a launch');
+    assert.equal(kind('Meta open-sources Llama 5'), 'launch');
+    assert.equal(kind('Pico debuts its next VR headset'), 'launch');
   });
 });
 
@@ -408,10 +459,10 @@ describe('the edition', () => {
   });
 
   test('the note says how it was made, and plainly when there are fewer than 3 stories; never over 300 characters', () => {
-    const made = 'Picked by code from 70 of 77 sources this morning: headlines and links only for now. Summaries and analysis come once the News agent is set up.';
+    const made = 'Picked by code from 70 of 77 sources today: headlines and links only for now. Summaries and analysis come once the News agent is set up.';
     assert.equal(noteFor({ stories: 3, answered: 70, tried: 77 }), made);
-    assert.equal(noteFor({ stories: 2, answered: 70, tried: 77 }), `Only 2 stories had two independent free sources this morning. ${made}`);
-    assert.equal(noteFor({ stories: 1, answered: 70, tried: 77 }), `Only 1 story had two independent free sources this morning. ${made}`);
+    assert.equal(noteFor({ stories: 2, answered: 70, tried: 77 }), `Only 2 stories had two independent free sources today. ${made}`);
+    assert.equal(noteFor({ stories: 1, answered: 70, tried: 77 }), `Only 1 story had two independent free sources today. ${made}`);
     for (const stories of [0, 1, 2, 3]) assert.ok([...noteFor({ stories, answered: 77, tried: 77 })].length <= 300);
   });
 
@@ -469,7 +520,7 @@ describe('the edition', () => {
     const { edition, eligible } = edit({ items, nowMs: NOW_MS, date: TODAY, answered: 2, tried: 2 });
     assert.equal(eligible, 0);
     assert.equal(edition.stories.length, 0);
-    assert.match(edition.note, /^No story had two independent free sources this morning\./);
+    assert.match(edition.note, /^No story had two independent free sources today\./);
   });
 
   test('repeats: a story sharing any link with the last 7 days\' editions is dropped', () => {
@@ -500,6 +551,25 @@ describe('the edition', () => {
     assert.equal(noLab.headline, wire.title, 'the earliest standing item leads');
     assert.equal(noLab.id, storyId(wire.url));
     assert.equal(edit({ ...opts, linkOk: (i) => i === lab }).edition.stories.length, 0, 'one outlet left: not a story');
+  });
+
+  test('a count-only source adds to the score but is never shown and never one of the 2 outlets', () => {
+    const wire = item({ title: 'Huawei Cloud brings Ascend 950 AI computing service to overseas markets', outlet: 'technode.example', label: 'TechNode', time: msAgo(3) });
+    const rewrite = item({ title: 'Huawei Cloud Starts Overseas Commercial Service for Lingqu Ascend 950', outlet: 'pandaily.example', label: 'Pandaily', tier: 'D', role: 'corroborate', countOnly: true, time: msAgo(2) });
+    const opts = { nowMs: NOW_MS, date: TODAY, answered: 3, tried: 3 };
+    const others = BACKGROUND.filter((i) => !/Huawei/.test(i.title));
+    const alone = edit({ ...opts, items: [...others, wire, rewrite] });
+    const together = alone.groups.find((g) => g.seed.item === wire);
+    assert.deepEqual(together.members.map((m) => m.entry.item.label), ['TechNode', 'Pandaily'], 'the rewrite is in the story\'s group');
+    assert.equal(alone.eligible, 0, 'but TechNode plus a count-only rewrite is one outlet');
+    assert.equal(alone.edition.stories.length, 0);
+    const press = item({ title: 'Huawei Ascend 950 AI computing service goes overseas through Huawei Cloud', outlet: 'cnbc.example', label: 'CNBC', time: msAgo(1) });
+    const { edition, picked } = edit({ ...opts, items: [...others, wire, rewrite, press] });
+    assert.equal(edition.stories.length, 1);
+    assert.deepEqual(edition.stories[0].sources.map((x) => x.name), ['TechNode', 'CNBC'], 'never shown');
+    assert.equal(picked[0].score, (2 + 0.5 + 2) * Math.exp(-1 / 36) * 1.25, 'but it adds its tier weight');
+    // Never checked either, so the link check's "only checked links show" can't drop it from the score.
+    assert.equal(edit({ ...opts, items: [...others, wire, rewrite, press], linkOk: (i) => i !== rewrite }).picked[0].score, picked[0].score);
   });
 
   test('a near repeat (the same story split in two groups) is picked once', () => {

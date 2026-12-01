@@ -87,6 +87,7 @@ export const LINKS = {
   kyberPaper: 'https://paper.example/ai/2026/11/nvidia-kyber-galaxy-explained/',
   moonshotWire: 'https://china-wire.example/2026/12/01/moonshot-raises/',
   moonshotRewrite: 'https://china-rewrites.example/2026/12/01/kimi-moonshot-raises',
+  moonshotTc: 'https://wire.example/2026/12/01/moonshot-kimi-round/',
   olmoPaper: 'https://paper.example/ai/2026/11/ai2-olmo-4/',
   olmoLetter: 'https://letter.example/p/olmo-4',
 };
@@ -95,7 +96,8 @@ export const LINKS = {
  * The fixture feeds, keyed by the addresses in test/fixtures/news-code/sources.json. Five stories
  * with two or more outlets: GPT-6 (the lab, the wire and the paper; the metered mag and the
  * aggregator don't count), Texas's data-center freeze, Nvidia's Kyber Galaxy rack, Moonshot's round
- * (China), and Ai2's Olmo 4 (the newsletter's long excerpt makes it showable). Plus items that
+ * (China: the China wire and the wire; the rewrites site is count_only, so it adds to the score and
+ * is never shown), and Ai2's Olmo 4 (the newsletter's long excerpt makes it showable). Plus items that
  * must go: a customer story, an old post, a plain http link, and singles.
  */
 export function fixtureFeeds() {
@@ -111,6 +113,7 @@ export function fixtureFeeds() {
       { title: 'Texas lifts its data center construction freeze', url: LINKS.texasWire, hours: 14 },
       { title: 'Nvidia unveils Kyber Galaxy rack for AI factories', url: LINKS.kyberWire, hours: 20 },
       { title: 'Petwise raises $3M to put a chatbot in your dog bowl', url: 'https://wire.example/2026/12/01/petwise/', hours: 6 },
+      { title: 'Moonshot AI raises $1.2 billion for its Kimi models', url: LINKS.moonshotTc, hours: 4 },
       { title: 'A plain http link', url: 'http://wire.example/2026/12/01/insecure/', hours: 2 },
     ]),
     'https://wire.example/category/ai/feed/': rss([

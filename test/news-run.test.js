@@ -58,7 +58,7 @@ describe('the morning, end to end', () => {
     writeYesterday(home);
     const first = await morning(home);
     assert.equal(first.code, 0, first.err);
-    assert.match(first.out, /^news: finished ok in 0m 0s: 4 stories \(3 top\) from 9 of 9 sources; news\.json, editions\/2026-12-01\.json and brief\.txt written\n$/);
+    assert.match(first.out, /^news: finished ok in 0m 0s: 4 stories \(3 top\) from 9 of 9 sources; editions\/2026-12-01\.json, brief\.txt, news\.json written\n$/);
 
     // The edition passes the contract, and its copy is byte for byte the same.
     const check = await checkNewsFile(newsPath(home), { today: TODAY });
@@ -68,16 +68,17 @@ describe('the morning, end to end', () => {
     assert.ok(fs.readFileSync(copy).equals(fs.readFileSync(newsPath(home))));
     assert.equal(edition.desk, 'news');
     assert.equal(edition.edition, TODAY);
-    assert.equal(edition.note, 'Picked by code from 9 of 9 sources this morning: headlines and links only for now. Summaries and analysis come once the News agent is set up.');
+    assert.equal(edition.note, 'Picked by code from 9 of 9 sources today: headlines and links only for now. Summaries and analysis come once the News agent is set up.');
 
-    // The stories: GPT-6 first (the lab, the wire, the paper), then Texas, Moonshot (China) and Olmo 4. Kyber is yesterday's.
+    // The stories: GPT-6 first (the lab, the wire, the paper), then Moonshot (China), Texas and Olmo 4. Kyber is yesterday's.
     const all = [...edition.stories, ...edition.more];
     assert.deepEqual(all.map((s) => [s.rank, s.headline, s.region, s.kind]), [
       [1, 'Introducing GPT-6', 'us', 'launch'],
-      [2, 'Texas lifts its data center construction freeze', 'us', 'event'],
-      [3, 'Moonshot AI raises $1.2 billion as Kimi K3.1 tops charts', 'china', 'deal'],
+      [2, 'Moonshot AI raises $1.2 billion as Kimi K3.1 tops charts', 'china', 'deal'],
+      [3, 'Texas lifts its data center construction freeze', 'us', 'event'],
       [4, 'Ai2 releases Olmo 4 open model family', 'global', 'launch'],
     ]);
+    assert.deepEqual(all[1].sources, [{ name: 'TechNode', url: LINKS.moonshotWire }, { name: 'TechCrunch', url: LINKS.moonshotTc }], 'the count-only rewrite is never shown');
     assert.deepEqual(edition.stories[0].sources, [
       { name: 'OpenAI', url: LINKS.gpt6Lab },
       { name: 'TechCrunch', url: LINKS.gpt6Wire },
@@ -88,7 +89,7 @@ describe('the morning, end to end', () => {
       assert.match(s.id, /^n[0-9a-f]{10}$/);
       assert.equal('summary' in s || 'why' in s || 'skeptic' in s, false);
     }
-    assert.equal(fs.readFileSync(path.join(newsDir(home), 'brief.txt'), 'utf8'), "This morning's news leads with: Introducing GPT-6.\n");
+    assert.equal(fs.readFileSync(path.join(newsDir(home), 'brief.txt'), 'utf8'), 'Today\'s news leads with: "Introducing GPT-6"\n');
 
     // The archive and the status file.
     const archived = archiveLines(home);
@@ -102,7 +103,7 @@ describe('the morning, end to end', () => {
     const runs = fs.readFileSync(path.join(home, 'logs', 'agent-runs.log'), 'utf8').trim().split('\n');
     assert.deepEqual(runs.map((l) => l.replace(/ in 0m 0s/, '')), [
       '2026-12-01T06:00:00-05:00 news: started (no link check)',
-      '2026-12-01T06:00:00-05:00 news: finished ok: 4 stories (3 top) from 9 of 9 sources; news.json, editions/2026-12-01.json and brief.txt written',
+      '2026-12-01T06:00:00-05:00 news: finished ok: 4 stories (3 top) from 9 of 9 sources; editions/2026-12-01.json, brief.txt, news.json written',
     ]);
     const detail = fs.readFileSync(path.join(home, 'logs', 'news.log'), 'utf8');
     assert.match(detail, /news: news collect: \d+ items kept from 9 of 9 sources/);
@@ -110,6 +111,8 @@ describe('the morning, end to end', () => {
     const work = json(path.join(newsDir(home), 'work', 'last-edit.json'));
     assert.equal(work.picked.length, 4);
     assert.ok(work.groups.some((g) => g.rank === null && g.items.some((i) => i.url === LINKS.kyberPaper)), 'the repeat is in the work record, unranked');
+    for (const p of work.picked) assert.equal(work.groups.find((g) => g.lead === p.lead)?.rank, p.rank, `${p.headline} is ranked in the groups`);
+    assert.ok(work.groups.find((g) => g.rank === 2).items.some((i) => i.label === 'Pandaily' && i.countOnly === true), 'the count-only item is marked');
 
     // A second run the same morning: the same edition, the same ids, and nothing new in the archive.
     const bytes = fs.readFileSync(newsPath(home));
@@ -138,7 +141,7 @@ describe('the morning, end to end', () => {
   test('with the link check: a failing link is dropped and the stories re-picked; only checked links show', async () => {
     const home = tempHome();
     const routes = fixtureFeeds();
-    const pages = [LINKS.gpt6Lab, LINKS.gpt6Wire, LINKS.texasWire, LINKS.kyberWire, LINKS.kyberPaper, LINKS.moonshotWire, LINKS.moonshotRewrite, LINKS.olmoPaper];
+    const pages = [LINKS.gpt6Lab, LINKS.gpt6Wire, LINKS.texasWire, LINKS.kyberWire, LINKS.kyberPaper, LINKS.moonshotWire, LINKS.moonshotTc, LINKS.moonshotRewrite, LINKS.olmoPaper];
     for (const url of pages) routes[url] = articlePage();
     routes[LINKS.gpt6Paper] = { body: '', status: 301, headers: { location: 'http://paper.example/plain' } }; // an http hop
     routes[LINKS.texasPaper] = { body: 'Forbidden', status: 403 };
@@ -147,25 +150,44 @@ describe('the morning, end to end', () => {
     assert.equal(r.code, 0, r.err);
     const edition = json(newsPath(home));
     const all = [...edition.stories, ...edition.more];
-    assert.deepEqual(all.map((s) => s.headline), ['Introducing GPT-6', 'Nvidia unveils Kyber Galaxy rack for AI factories', 'Moonshot AI raises $1.2 billion as Kimi K3.1 tops charts']);
-    assert.deepEqual(all[0].sources.map((s) => s.url), [LINKS.gpt6Lab, LINKS.gpt6Wire]);
+    // GPT-6 lost the paper (an http hop), so Moonshot (two outlets plus the count-only rewrite) leads it.
+    assert.deepEqual(all.map((s) => s.headline), ['Moonshot AI raises $1.2 billion as Kimi K3.1 tops charts', 'Introducing GPT-6', 'Nvidia unveils Kyber Galaxy rack for AI factories']);
+    assert.deepEqual(all[1].sources.map((s) => s.url), [LINKS.gpt6Lab, LINKS.gpt6Wire]);
     assert.match(edition.note, /^Picked by code/);
     assert.match(r.err, /link check: dropped Ars Technica https:\/\/paper\.example\/ai\/2026\/12\/openai-gpt-6-arrives\/ \(redirect to a non-https address\)/);
     assert.match(r.err, /link check: dropped Ars Technica https:\/\/paper\.example\/ai\/2026\/11\/texas-ends-freeze\/ \(403\)/);
     assert.match(r.err, /link check: dropped Interconnects https:\/\/letter\.example\/p\/olmo-4 \(the page says it is not free/);
     assert.match(r.err, /link check: opened \d+ links, 3 failed/);
     assert.ok(!r.calls.some((c) => c.url.startsWith('http:')), 'the http hop is never fetched');
+    assert.ok(!r.calls.some((c) => c.url === LINKS.moonshotRewrite), 'a count-only link is never shown, so never opened');
   });
 
-  test('nothing qualified: exit 2, the old edition stays untouched', async () => {
+  test('the work record ranks a picked story even when the link that started its group failed (its lead moved on)', async () => {
+    const home = tempHome();
+    const routes = fixtureFeeds();
+    for (const url of Object.values(LINKS)) routes[url] = articlePage({ chars: 3000 });
+    routes[LINKS.gpt6Lab] = { body: 'Gone', status: 410 };
+    const r = await morning(home, { args: [], routes });
+    assert.equal(r.code, 0, r.err);
+    const edition = json(newsPath(home));
+    const story = edition.stories.find((x) => /GPT-6/.test(x.headline));
+    assert.equal(story.headline, 'OpenAI launches GPT-6, its most capable model yet', 'the earliest standing item leads');
+    const work = json(path.join(newsDir(home), 'work', 'last-edit.json'));
+    const gpt6 = work.groups.find((g) => g.items.some((i) => i.url === LINKS.gpt6Lab));
+    assert.equal(gpt6.rank, story.rank, 'not null');
+    assert.equal(gpt6.lead, LINKS.gpt6Wire);
+    assert.equal(gpt6.items[0].url, LINKS.gpt6Lab, 'the group still starts with the lab\'s post');
+  });
+
+  test('a quiet day (nothing qualified): exit 0 with the reason in the last line, and the old edition stays untouched', async () => {
     const home = tempHome();
     const routes = fixtureFeeds();
     for (const key of Object.keys(routes)) if (!key.startsWith('https://wire.example')) delete routes[key];
     fs.mkdirSync(newsDir(home), { recursive: true });
     fs.writeFileSync(newsPath(home), '{"old": true}');
     const r = await morning(home, { routes });
-    assert.equal(r.code, 2);
-    assert.match(r.out, /^news: finished in 0m 0s: nothing qualified, the last edition stays \(\d+ items from 2 of 9 sources\)\n$/);
+    assert.equal(r.code, 0, 'a quiet day is not an error in the scheduler\'s history');
+    assert.match(r.out, /^news: finished ok in 0m 0s: a quiet day, nothing qualified \(no story had two independent free sources\), so the last edition stays \(\d+ items from 2 of 9 sources\)\n$/);
     assert.equal(fs.readFileSync(newsPath(home), 'utf8'), '{"old": true}');
     assert.equal(fs.existsSync(path.join(editionsDir(home, 'news'), `${TODAY}.json`)), false);
     assert.equal(fs.existsSync(path.join(newsDir(home), 'brief.txt')), false);
@@ -175,13 +197,14 @@ describe('the morning, end to end', () => {
     const home = tempHome();
     const routes = fixtureFeeds();
     delete routes['https://china-rewrites.example/feed/'];
+    delete routes['https://china-wire.example/feed/'];
     delete routes['https://letter.example/feed'];
     routes['https://paper.example/ai/feed/'] = rss([]);
     const r = await morning(home, { routes });
     assert.equal(r.code, 0, r.err);
     const edition = json(newsPath(home));
     assert.deepEqual(edition.stories.map((s) => s.headline), ['Introducing GPT-6', 'Nvidia unveils Kyber Galaxy rack for AI factories']);
-    assert.match(edition.note, /^Only 2 stories had two independent free sources this morning\. Picked by code from 7 of 9 sources/);
+    assert.match(edition.note, /^Only 2 stories had two independent free sources today\. Picked by code from 6 of 9 sources/);
   });
 
   test('failures: no source answered, or a bad source list, exit 1 and write nothing', async () => {
@@ -211,6 +234,34 @@ describe('the morning, end to end', () => {
     assert.equal(stale.code, 0, stale.err);
     assert.match(stale.err, /removing a stale lock \(pid 4242/);
     assert.equal(fs.existsSync(lock), false, 'its own lock is gone when it ends');
+  });
+
+  test('the lock is created exclusively: it never writes through something already at the lock\'s path', async () => {
+    const home = tempHome();
+    const lock = path.join(newsDir(home), 'work', 'run.lock');
+    fs.mkdirSync(path.dirname(lock), { recursive: true });
+    const elsewhere = path.join(home, 'elsewhere.txt');
+    fs.symlinkSync(elsewhere, lock); // a dangling link: existsSync says no lock, an ordinary write would follow it
+    const r = await morning(home);
+    assert.equal(r.code, 0, r.err);
+    assert.equal(fs.existsSync(elsewhere), false, 'nothing written where the link points');
+    assert.match(r.err, /removing an unreadable lock/);
+  });
+
+  test('an unreadable lock: a fresh one may be another run writing it (exit 3); an old one is removed', async () => {
+    const home = tempHome();
+    const lock = path.join(newsDir(home), 'work', 'run.lock');
+    fs.mkdirSync(path.dirname(lock), { recursive: true });
+    fs.writeFileSync(lock, '');
+    const fresh = await morning(home, { isPidAlive: () => false });
+    assert.equal(fresh.code, 3);
+    assert.match(fresh.out, /a run is already going/);
+    assert.ok(fs.existsSync(lock));
+    const old = new Date(Date.now() - 60_000);
+    fs.utimesSync(lock, old, old);
+    const later = await morning(home, { isPidAlive: () => false });
+    assert.equal(later.code, 0, later.err);
+    assert.match(later.err, /removing an unreadable lock/);
   });
 
   test('--dry-run prints the edition and its sources and writes nothing to the house', async () => {
@@ -243,6 +294,7 @@ describe('the pieces of the run', () => {
     const out = [];
     assert.equal(await run({ args: ['--help'], stdout: (t) => out.push(t) }), 0);
     assert.match(out.join(''), /^Usage: npm run news:run -- \[--desk-home <dir>\] \[--dry-run\] \[--no-link-check\]/);
+    assert.match(out.join(''), /Exit codes: 0 ok \(written, or a quiet day: nothing qualified, the last edition stays\), 1 failed,\s+3 a run is already going\./);
     const err = [];
     assert.equal(await run({ args: ['--fast'], stderr: (t) => err.push(t) }), 1);
     assert.match(err.join(''), /^news: Unknown option: --fast\n/);
@@ -271,9 +323,37 @@ describe('the pieces of the run', () => {
     assert.equal(fs.existsSync(newsPath(home)), false);
   });
 
+  const GOOD = {
+    desk: 'news', edition: TODAY, note: 'Only 1 story.',
+    stories: [{ id: 'nabcdef0123', rank: 1, headline: 'A headline', date: TODAY, region: 'us', kind: 'event', sources: [{ name: 'A', url: 'https://a.example/1' }, { name: 'B', url: 'https://b.example/1' }] }],
+    more: [],
+  };
+
+  test('writeEdition writes the editions/ copy, then brief.txt, then news.json (the file The Desk shows) last', async () => {
+    const home = tempHome();
+    const order = [];
+    const r = await writeEdition(home, GOOD, { today: TODAY, write: async (file, data) => { order.push(path.relative(newsDir(home), file)); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, data); } });
+    assert.deepEqual(r, { ok: true, written: [`editions/${TODAY}.json`, 'brief.txt', 'news.json'] });
+    assert.deepEqual(order, [path.join('editions', `${TODAY}.json`), 'brief.txt', 'news.json']);
+  });
+
+  test('a failed write names exactly the files already written', async () => {
+    const failOn = (name) => async (file, data) => {
+      if (path.basename(file) === name) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, data);
+    };
+    const home = tempHome();
+    const last = await writeEdition(home, GOOD, { today: TODAY, write: failOn('news.json') });
+    assert.deepEqual(last, { ok: false, written: [`editions/${TODAY}.json`, 'brief.txt'], reason: `writing news.json failed (ENOSPC); written: editions/${TODAY}.json, brief.txt` });
+    assert.equal(fs.existsSync(newsPath(home)), false, 'The Desk keeps showing the last edition');
+    const first = await writeEdition(tempHome(), GOOD, { today: TODAY, write: failOn(`${TODAY}.json`) });
+    assert.equal(first.reason, `writing editions/${TODAY}.json failed (ENOSPC); nothing was written`);
+  });
+
   test('briefLine and formatDuration', () => {
-    assert.equal(briefLine({ stories: [{ headline: 'Introducing GPT-6' }] }), "This morning's news leads with: Introducing GPT-6.");
-    assert.equal(briefLine({ stories: [{ headline: 'Is GPT-6 here?' }] }), "This morning's news leads with: Is GPT-6 here?");
+    assert.equal(briefLine({ stories: [{ headline: 'Introducing GPT-6' }] }), 'Today\'s news leads with: "Introducing GPT-6"');
+    assert.equal(briefLine({ stories: [{ headline: 'Is GPT-6 here?' }] }), 'Today\'s news leads with: "Is GPT-6 here?"');
     assert.equal(formatDuration(72_400), '1m 12s');
   });
 });

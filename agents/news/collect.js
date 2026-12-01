@@ -15,7 +15,7 @@
 //                           most 300 characters). Titles, links, dates and short excerpts only.
 //   work/seen.json          every kept link and the day it was first seen; entries older than 60
 //                           days are pruned (so a link seen again after that is archived again)
-//   sources-status.json     how each source did this morning, merged over the last run's
+//   sources-status.json     how each source did on this run, merged over the last run's
 //
 // Everything from a feed is untrusted text: feed-parser.js strips it to plain text and cuts it to
 // size, links must pass isHttpsLink, and nothing here is ever turned into markup.
@@ -64,11 +64,15 @@ export function cleanLink(url) {
   return isHttpsLink(href) ? href : null;
 }
 
-/** The items a source's filters keep: no link containing an exclude_url piece; a title matching include_title when it has one. */
+/**
+ * The items a source's filters keep: no link containing an exclude_url piece; a title matching
+ * include_title when it has one; no category matching exclude_category.
+ */
 export function applyFilters(items, filters) {
   return items.filter((item) => {
     if (filters.excludeUrl.some((part) => String(item.url).includes(part))) return false;
     if (filters.includeTitle && !filters.includeTitle.test(String(item.title))) return false;
+    if (filters.excludeCategory && Array.isArray(item.categories) && item.categories.some((c) => filters.excludeCategory.test(String(c)))) return false;
     return true;
   });
 }
@@ -133,7 +137,7 @@ async function readOne(url, source, fetchOptions) {
   const truncateAt = source.filters.truncateKb ? source.filters.truncateKb * 1024 : undefined;
   const page = await fetchText(url, { ...fetchOptions, truncateAt });
   const text = page.truncated ? cutAtLastItem(page.text) : page.text;
-  return { items: parseFeed(text, { baseUrl: page.url }).items, truncated: Boolean(page.truncated) };
+  return { items: parseFeed(text, { baseUrl: page.url, extras: true }).items, truncated: Boolean(page.truncated) };
 }
 
 // Fetches a source's feed and its `also` pages, then filters, cleans and windows the items.
@@ -171,6 +175,8 @@ async function readSource(source, ctx) {
       role: source.role,
       free: source.free,
       regionHint: source.regionHint,
+      countOnly: source.countOnly,
+      sponsored: item.sponsored === true,
       title,
       url,
       time: item.time,

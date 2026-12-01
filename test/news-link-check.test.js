@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { prepareGroups } from '../agents/news/editor.js';
-import { LINK_CHECK_AT_A_TIME, LINK_CHECK_CAP, MIN_BODY_CHARS, checkLink, editWithLinkCheck, pageVerdict, paragraphText } from '../agents/news/link-check.js';
+import { LINK_CHECK_AT_A_TIME, LINK_CHECK_CAP, MIN_BODY_CHARS, checkLink, decoderWall, editWithLinkCheck, pageVerdict, paragraphText } from '../agents/news/link-check.js';
 import { NOW, TODAY, articlePage, fakeFetch, msAgo } from './helpers/news-code.js';
 
 describe('pageVerdict', () => {
@@ -30,11 +30,56 @@ describe('pageVerdict', () => {
     assert.deepEqual(pageVerdict(articlePage({ chars: 3000, paidWords: 'This post is for paid subscribers' }), { mostlyFree: true }), { ok: false, reason: 'a paid post' });
   });
 
+  test('the paragraph scan is linear: 1.5 MB of unclosed <p> (a hostile page) takes well under a second', () => {
+    const hostile = '<p>'.repeat(512 * 1024);
+    const started = performance.now();
+    assert.deepEqual(paragraphText(hostile), { text: '', chars: 0 });
+    const closeAtEnd = `${'<p>a'.repeat(380_000)}</p>`;
+    assert.ok(paragraphText(closeAtEnd).chars > 0);
+    assert.ok(performance.now() - started < 1000, `took ${Math.round(performance.now() - started)} ms`);
+  });
+
+  test('the scan skips <pre>, <path> and </param>, and reads <P> in capitals', () => {
+    assert.deepEqual(paragraphText('<pre>code</pre><svg><path d="x"/></svg><P class="lead">Big</P><p>one</param> two</p>'), { text: 'Big one two', chars: 'Big'.length + 'one two'.length });
+  });
+
   test('paragraph text is plain text from the <p> elements', () => {
     const { text, chars } = paragraphText('<p>One <b>two</b></p><div>not this</div><p class="x">three &amp; four</p><p></p>');
     assert.equal(text, 'One two three & four');
     assert.equal(chars, 'One two'.length + 'three & four'.length);
     assert.equal(MIN_BODY_CHARS, 1500);
+  });
+});
+
+describe('The Decoder\'s paywall markers', () => {
+  const body = `<article>${'<p>The model scored well on the new benchmark, the company said. </p>'.repeat(40)}</article>`;
+  const FREE = `${body}<!-- Paywall Label (only for non-subscribers) --><span class="post-paywall-label"></span><div class="pw-offer pw-offer--promo"><div class="pw-offer__title">Support independent AI journalism</div></div>`;
+  const url = 'https://the-decoder.com/nvidia-kyber-galaxy/';
+
+  test('a free article (the promo offer, an empty label slot) passes', () => {
+    assert.equal(decoderWall(FREE), null);
+    assert.deepEqual(pageVerdict(FREE, { mostlyFree: true, url }), { ok: true });
+  });
+
+  test('a pw-offer without the --promo modifier means not free', () => {
+    const paid = FREE.replace('class="pw-offer pw-offer--promo"', 'class="pw-offer"');
+    assert.equal(decoderWall(paid), 'a paid article (a paywall offer)');
+    assert.deepEqual(pageVerdict(paid, { mostlyFree: true, url }), { ok: false, reason: 'a paid article (a paywall offer)' });
+    assert.equal(decoderWall(FREE.replace('class="pw-offer pw-offer--promo"', "class='pw-offer js-offer'")), 'a paid article (a paywall offer)');
+  });
+
+  test('a paywall label with text in it means not free; an empty one or the template comment does not', () => {
+    const labelled = FREE.replace('<span class="post-paywall-label"></span>', '<span class="post-paywall-label"><svg aria-hidden="true"></svg> Premium</span>');
+    assert.equal(decoderWall(labelled), 'a paid article (a paywall label)');
+    assert.equal(decoderWall(FREE.replace('<span class="post-paywall-label"></span>', '<span class="post-paywall-label">  </span>')), null);
+    assert.equal(decoderWall('<!-- Paywall Label (only for non-subscribers) --><p>text</p>'), null);
+    assert.equal(decoderWall('<style>.pw-offer{color:red}</style><p>CSS is not an element</p>'), null);
+  });
+
+  test('only on the-decoder.com: another site\'s classes are its own business', () => {
+    const paid = FREE.replace('class="pw-offer pw-offer--promo"', 'class="pw-offer"');
+    assert.deepEqual(pageVerdict(paid, { url: 'https://other.example/a' }), { ok: true });
+    assert.equal(pageVerdict(paid, { url: 'https://www.the-decoder.com/a' }).ok, false);
   });
 });
 

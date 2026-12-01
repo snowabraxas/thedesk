@@ -30,7 +30,8 @@
     },
     {
       "name": "China rewrites", "label": "Pandaily", "bucket": "china", "outlet": "pandaily.com", "url": "https://china-rewrites.example/feed/",
-      "kind": "feed", "tier": "D", "role": "corroborate", "free": "free", "window": "36h", "status": "watch", "region_hint": "china"
+      "kind": "feed", "tier": "D", "role": "corroborate", "free": "free", "window": "36h", "status": "watch", "region_hint": "china",
+      "count_only": true
     },
     {
       "name": "Aggregator", "label": "Techmeme", "bucket": "daily", "outlet": "techmeme.com", "url": "https://aggregator.example/feed.xml",

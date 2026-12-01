@@ -44,6 +44,17 @@ describe('applyFilters and inWindow', () => {
     { title: 'Instagram adds teen accounts', url: 'https://a.example/news/teens' },
     { title: 'Meta AI glasses get a display', url: 'https://a.example/deals/glasses' },
   ];
+  test('exclude_category drops an item with a matching category, case-insensitive; items without categories stay', () => {
+    const filters = { excludeUrl: [], includeTitle: null, excludeCategory: /^sponsor/i, also: [], truncateKb: null };
+    const kept = applyFilters([
+      { title: 'A', url: 'https://a.example/1', categories: ['AI', 'Sponsor-Post'] },
+      { title: 'B', url: 'https://a.example/2', categories: ['sponsored-podcast'] },
+      { title: 'C', url: 'https://a.example/3', categories: ['AI', 'Not sponsored'] },
+      { title: 'D', url: 'https://a.example/4' },
+    ], filters);
+    assert.deepEqual(kept.map((i) => i.title), ['C', 'D']);
+  });
+
   test('exclude_url pieces drop items; include_title keeps only matching titles, case-insensitive', () => {
     const filters = { excludeUrl: ['/deals/'], includeTitle: /\b(AI|Llama|glasses)\b/i, also: [], truncateKb: null };
     assert.deepEqual(applyFilters(items, filters).map((i) => i.url), ['https://a.example/news/llama']);
@@ -78,7 +89,9 @@ describe('collect', () => {
     assert.ok(urls.includes(LINKS.kyberPaper) && urls.includes(LINKS.olmoPaper), 'the "also" page is read');
     assert.ok(urls.includes(LINKS.olmoLetter), 'an 8 d window keeps a 40 h old post');
     const wire = r.items.find((i) => i.url === LINKS.gpt6Wire);
-    assert.deepEqual(Object.keys(wire).sort(), ['bucket', 'date', 'excerpt', 'free', 'label', 'outlet', 'regionHint', 'role', 'source', 'tier', 'time', 'title', 'url']);
+    assert.deepEqual(Object.keys(wire).sort(), ['bucket', 'countOnly', 'date', 'excerpt', 'free', 'label', 'outlet', 'regionHint', 'role', 'source', 'sponsored', 'tier', 'time', 'title', 'url']);
+    assert.equal(wire.countOnly, false);
+    assert.equal(r.items.find((i) => i.url === LINKS.moonshotRewrite).countOnly, true, 'the rewrites source is count_only in the fixture list');
     assert.equal(wire.label, 'TechCrunch');
     assert.equal(wire.date, TODAY);
     // Every fetch uses the honest User-Agent and hand-followed redirects; the page and the disabled source are never asked for.
@@ -215,6 +228,18 @@ describe('collect', () => {
     assert.equal(mostOnArxiv, 1, 'one request at a time to one site');
     assert.ok(most <= 5, `at most 5 sites at once (saw ${most})`);
     assert.ok(most >= 2, 'but more than one site at once');
+  });
+
+  test('categories come from the feed: a sponsored category is dropped by exclude_category, CNBC\'s sponsored flag is carried', async () => {
+    const home = tempHome();
+    const file = sourcesFile(home, [source({ filters: { exclude_category: '^sponsor' } })]);
+    const feed = `<rss xmlns:metadata="m"><channel>
+      <item><title>Ad post</title><link>https://wire.example/p/ad</link><pubDate>${new Date(msAgo(1)).toUTCString()}</pubDate><category>Sponsored</category></item>
+      <item><title>Real post</title><link>https://wire.example/p/real</link><pubDate>${new Date(msAgo(1)).toUTCString()}</pubDate><category>AI</category></item>
+      <item><title>Paid placement</title><link>https://wire.example/p/flag</link><pubDate>${new Date(msAgo(1)).toUTCString()}</pubDate><metadata:sponsored>true</metadata:sponsored></item>
+    </channel></rss>`;
+    const r = await collect({ deskHome: home, sourcesPath: file, now, fetchImpl: fakeFetch({ 'https://wire.example/feed/': feed }).fetchImpl });
+    assert.deepEqual(r.items.map((i) => [i.title, i.sponsored]), [['Real post', false], ['Paid placement', true]]);
   });
 
   test('control characters in a feed never reach the items or the archive', async () => {

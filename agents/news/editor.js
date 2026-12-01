@@ -43,8 +43,30 @@ export const LOOSE_MIN_SHARED_TOKENS = 3;
 export const LOOSE_MIN_SHARE_OF_SMALLER = 0.33;
 export const LOOSE_MIN_SHARE_OF_LARGER = 0.25;
 export const LOOSE_ALL_NAMES_MIN_SHARED = 4;
-/** Shopping posts (Black Friday deals, discount roundups) are never stories; they stay in the archive. */
-export const SHOPPING = /\b(?:Black Friday|Cyber Monday|Prime Day|Boxing Day)\b|\bbest\b[^.]*\bdeals\b|\bdeals? (?:on|for)\b[^.]*\b(?:headsets?|laptops?|phones?|TVs?|GPUs?|bundles?)\b|\b\d{1,2}% off\b|\$\d+ off\b|\bcoupons?\b|\bpromo codes?\b/i;
+// Things a deal post puts on sale (for "25% off" or "$100 off" next to one).
+const PRODUCTS = '(?:headsets?|laptops?|notebooks?|phones?|smartphones?|tablets?|TVs?|monitors?|GPUs?|graphics cards?|SSDs?|earbuds|headphones|' +
+  'smartwatch(?:es)?|watch(?:es)?|consoles?|speakers?|routers?|cameras?|drones?|VPNs?|subscriptions?|keyboards?|mice|mouse|chargers?|' +
+  'robot vacuums?|glasses|Quest(?: \\d\\w*)?|iPads?|iPhones?|MacBooks?|AirPods(?: Pro)?|Pixel(?: \\d\\w*)?|Kindles?|PS5|Xbox|Steam Deck|Vision Pro)';
+const DISCOUNT = '(?:\\b\\d{1,3}% off\\b|\\$\\d[\\d,.]*\\s?off\\b)';
+/**
+ * Deal posts are never stories (they stay in the archive). Only deal-post shapes: "best … deals";
+ * "25% off" or "$100 off" next to a product; a coupon or promo code; Black Friday, Cyber Monday or
+ * Prime Day with "deal(s)" or "sale"; a gift guide, or things "worth gifting". So "compute deals",
+ * a stock "12% off record" and AI traffic around Black Friday stay news.
+ */
+export const SHOPPING = new RegExp([
+  '\\bbest\\b[^.:]{0,80}\\bdeals\\b',
+  `\\b${PRODUCTS}\\b[^.:]{0,40}?${DISCOUNT}`,
+  `${DISCOUNT}[^.:]{0,40}?\\b${PRODUCTS}\\b`,
+  '\\bcoupons?\\b',
+  '\\bpromo codes?\\b',
+  '\\b(?:Black Friday|Cyber Monday|Prime Day)\\b[^.]{0,80}?\\b(?:deals?|sale)\\b',
+  '\\b(?:deals?|sale)\\b[^.]{0,80}?\\b(?:Black Friday|Cyber Monday|Prime Day)\\b',
+  '\\bgift guide\\b',
+  '\\bworth gifting\\b',
+].join('|'), 'i');
+/** A title that says it is paid for. */
+export const SPONSORED_TITLE = /^\s*Sponsored\s*:/i;
 
 export const TIER_ORDER = Object.freeze({ A: 0, B: 1, C: 2, D: 3 });
 /** Points per outlet. A company's own post is the claim being reported, not a boost, so A is no higher than B. */
@@ -69,11 +91,13 @@ const plainLength = (text) => [...cleanText(text)].length;
  * Whether an item's link may be shown on the page:
  *   'yes'   role story or corroborate, and free (or mostly-free with an excerpt of 500+ characters)
  *   'page'  the same, but mostly-free with a short excerpt: shown only if the page check passes
- *   'no'    anything else (metered, paywalled, unknown, an archive-only role, or a shopping post)
+ *   'count' a count_only source's item: adds to its story's score, never shown, never one of the 2 outlets
+ *   'no'    anything else (metered, paywalled, unknown, an archive-only role, sponsored, or a deal post)
  */
 export function showability(item) {
   if (!item || !SHOWABLE_ROLES.includes(item.role)) return 'no';
-  if (SHOPPING.test(String(item.title))) return 'no';
+  if (item.sponsored === true || SPONSORED_TITLE.test(String(item.title)) || SHOPPING.test(String(item.title))) return 'no';
+  if (item.countOnly === true) return 'count';
   if (item.free === 'free') return 'yes';
   if (item.free === 'mostly-free') return plainLength(item.excerpt) >= MOSTLY_FREE_EXCERPT_CHARS ? 'yes' : 'page';
   return 'no';
@@ -123,6 +147,9 @@ export function rawWords(text) {
     .map((w) => w.replace(/^[.\-–'’]+|[.\-–'’]+$/g, ''))
     .filter(Boolean);
 }
+
+/** A text the way the region rules read it: the same words the tokens come from ("U.S." is "USA"), one space apart. */
+export const normalText = (text) => rawWords(text).join(' ');
 
 /**
  * A headline word as its tokens. A hyphenated word stays one token when a part has a digit or is
@@ -336,12 +363,12 @@ const words = (list) => new RegExp(`(?:^|[^\\p{L}\\p{N}])(?:${list.join('|')})(?
 const exact = (list) => new RegExp(`(?:^|[^\\p{L}\\p{N}])(?:${list.join('|')})(?=$|[^\\p{L}\\p{N}])`, 'gu');
 export const REGION_WORDS = Object.freeze({
   china: [
-    words(['china', 'chinese', 'beijing', 'shanghai', 'shenzhen', 'hangzhou', 'guangzhou', 'prc', 'xi jinping', 'ccp', 'miit', 'cac',
-      'alibaba', 'qwen', 'deepseek', 'baidu', 'ernie', 'tencent', 'hunyuan', 'bytedance', 'doubao', 'seedance', 'tiktok', 'huawei', 'ascend',
-      'xiaomi', 'moonshot', 'kimi', 'zhipu', 'z\\.ai', 'glm-?\\d[\\w.]*', 'minimax', 'unitree', 'ubtech', 'agibot', 'byd', 'smic', 'cambricon',
+    words(['china', 'chinese', 'beijing', 'shanghai', 'shenzhen', 'hangzhou', 'guangzhou', 'xi jinping', 'miit',
+      'alibaba', 'qwen', 'deepseek', 'baidu', 'ernie', 'tencent', 'hunyuan', 'bytedance', 'doubao', 'seedance', 'tiktok', 'huawei',
+      'xiaomi', 'kimi', 'zhipu', 'z\\.ai', 'glm-?\\d[\\w.]*', 'minimax', 'unitree', 'ubtech', 'agibot', 'byd', 'smic', 'cambricon',
       'iflytek', 'sensetime', 'megvii', 'stepfun', 'baichuan', 'meituan', 'kuaishou', 'kling', 'xpeng', 'li auto', 'horizon robotics',
       'hikvision', 'lenovo', 'yuanbao', '36kr']),
-    exact(['PRC', 'CCP', 'CAC', 'NIO', 'Ascend', 'Manus']),
+    exact(['PRC', 'CCP', 'CAC', 'NIO', 'Ascend', 'Manus', 'Moonshot']),
   ],
   eu: [
     words(['european union', 'european commission', 'european parliament', 'brussels', 'ai act', 'gdpr', 'digital markets act', 'digital services act',
@@ -349,7 +376,7 @@ export const REGION_WORDS = Object.freeze({
     exact(['EU', 'DMA', 'DSA']),
   ],
   us: [
-    words(['united states', 'american', 'white house', 'congress', 'senate', 'senator', 'house republicans', 'house democrats', 'pentagon',
+    words(['united states', 'american', 'white house', 'congress', 'senate', 'senators?', 'house republicans', 'house democrats', 'pentagon',
       'trump', 'commerce department', 'department of commerce', 'bureau of industry and security', 'federal register', 'federal trade commission',
       'justice department', 'department of justice', 'nist', 'caisi', 'washington', 'california', 'new york', 'texas', 'silicon valley',
       'openai', 'chatgpt', 'anthropic', 'claude', 'google', 'gemini', 'deepmind', 'alphabet', 'microsoft', 'copilot', 'nvidia', 'intel', 'amd',
@@ -402,8 +429,10 @@ function countMatches(text, patterns) {
 export function regionOf(items) {
   const score = { china: 0, us: 0, eu: 0, other: 0 };
   for (const item of items) {
+    const title = normalText(item.title);
+    const excerpt = normalText(item.excerpt || '');
     for (const region of ['china', 'us', 'eu', 'other']) {
-      score[region] += HEADLINE_WEIGHT * countMatches(item.title, REGION_WORDS[region]) + Math.min(5, countMatches(item.excerpt || '', REGION_WORDS[region]));
+      score[region] += HEADLINE_WEIGHT * countMatches(title, REGION_WORDS[region]) + Math.min(5, countMatches(excerpt, REGION_WORDS[region]));
     }
     if (item.regionHint && item.regionHint !== 'global' && Object.hasOwn(score, item.regionHint)) score[item.regionHint] += HINT_WEIGHT;
   }
@@ -419,20 +448,27 @@ export function regionOf(items) {
 }
 
 export const KIND_WORDS = Object.freeze([
-  ['deal', words(['raises?', 'raised', 'raising', 'funding', 'series [a-h]\\d?', 'seed round', 'round', 'acquires?', 'acquired', 'acquisition',
-    'buys', 'bought', 'merger', 'merges?', 'ipo', 'valuation', 'valued', 'invests?', 'investment', 'stake', '\\$\\d+(?:\\.\\d+)?\\s?(?:m|b|bn|million|billion)'])],
-  ['policy', words(['rules?', 'ruling', 'laws?', 'bills?', 'bans?', 'banned', 'export controls?', 'export rules?', 'regulators?', 'regulation', 'regulates?',
-    'court', 'judge', 'lawsuit', 'sues?', 'sued', 'antitrust', 'fined?', 'probe', 'investigation', 'ai act', 'entity list', 'sanctions?', 'tariffs?',
+  ['deal', words(['raises?', 'raised', 'raising', 'funding', 'series [a-h]\\d?', 'seed round', 'funding rounds?', 'acquires?', 'acquired', 'acquisition',
+    'buys', 'bought', 'merger', 'merges?', 'ipo', 'valuation', 'valued', 'invests?', 'investment', 'stake'])],
+  ['policy', words(['rules?', 'ruling', 'laws?', 'bans?', 'banned', 'export controls?', 'export rules?', 'regulators?', 'regulation', 'regulates?',
+    // A bill only in a law's sense ("passes AI safety bill", "bill to ban"), never "Bill Gates".
+    '(?:pass(?:es|ed)?|signs?|signed|introduces?|introduced|vetoe?s|vetoed|backs?|advances?|kills?|blocks?) (?:an? |the |its |new )?(?:[\\w-]+ ){0,3}?bills?',
+    'bills? (?:to|would|that|requiring|banning|aimed)',
+    // Fined, or a fine by someone or of a sum; never "fine-tuning" or "fine".
+    'court', 'judge', 'lawsuit', 'sues?', 'sued', 'antitrust', 'fined', 'fines', 'fine(?= by\\b| \\$)', 'probe', 'investigation', 'ai act', 'entity list', 'sanctions?', 'tariffs?',
     'legislation', 'lawmakers?', 'senate', 'congress', 'executive order', 'policy', 'governance', 'compliance'])],
+  // A sum of money alone means a deal, after the policy words ("fined Meta $1.3 billion" is policy).
+  ['deal', words(['\\$\\d+(?:\\.\\d+)?\\s?(?:m|b|bn|million|billion)'])],
   ['research', words(['study', 'studies', 'paper', 'papers', 'researchers?', 'research', 'benchmarks?', 'scientists?', 'dataset', 'preprint', 'findings?', 'evaluation'])],
-  ['launch', words(['launch(?:es|ed|ing)?', 'unveil(?:s|ed|ing)?', 'release[sd]?', 'releasing', 'introduc(?:es|ed|ing)', 'debut(?:s|ed)?', 'rolls? out', 'ships?',
-    'announc(?:es|ed)', 'available', 'open-sources?', 'open sources?', 'arrives?'])],
+  // Not "since debut" (a share price) and not "open source" the noun (an opinion piece): only the verb.
+  ['launch', words(['launch(?:es|ed|ing)?', 'unveil(?:s|ed|ing)?', 'release[sd]?', 'releasing', 'introduc(?:es|ed|ing)', '(?<!since )(?<!since its )debut(?:s|ed)?',
+    'rolls? out', 'ships?', 'announc(?:es|ed)', 'available', 'open-sources', 'open-sourced', 'open-sourcing', 'open sources', 'open sourced', 'arrives?'])],
 ]);
 
 /**
  * A group's kind, launch | policy | research | deal | event: keyword rules on its headlines (the
- * lead's counts twice). The first rule a headline meets decides its vote, in the order deal,
- * policy, research, launch; the most votes win, ties in that order. No rule met: event.
+ * lead's counts twice). The first rule a headline meets decides its vote, in the order deal words,
+ * policy, a sum of money (deal), research, launch; the most votes win, ties in that order. No rule met: event.
  * @param {object[]} items the group's items, the lead first
  */
 export function kindOf(items) {
@@ -538,10 +574,10 @@ export function storyOf(c, rank) {
 
 /** The desk's note: how it was made, and plainly why when there are fewer than 3 stories. At most 300 characters. */
 export function noteFor({ stories, answered, tried }) {
-  const made = `Picked by code from ${answered} of ${tried} sources this morning: headlines and links only for now. Summaries and analysis come once the News agent is set up.`;
+  const made = `Picked by code from ${answered} of ${tried} sources today: headlines and links only for now. Summaries and analysis come once the News agent is set up.`;
   let note = made;
-  if (stories === 0) note = `No story had two independent free sources this morning. ${made}`;
-  else if (stories < TOP_STORIES) note = `Only ${stories === 1 ? '1 story' : `${stories} stories`} had two independent free sources this morning. ${made}`;
+  if (stories === 0) note = `No story had two independent free sources today. ${made}`;
+  else if (stories < TOP_STORIES) note = `Only ${stories === 1 ? '1 story' : `${stories} stories`} had two independent free sources today. ${made}`;
   return cutText(note, MAX_NOTE);
 }
 
@@ -560,7 +596,8 @@ export function noteFor({ stories, answered, tried }) {
  *   check, or wasn't checked when only checked links may show)
  * @param {object} [options.prepared] prepareGroups(items)'s result, to re-pick over the same groups
  * @returns {{ edition: object, picked: object[], groups: object[], eligible: number, repeats: number }}
- *   picked: the chosen candidates with { id, score, region, kind, items }; groups: every group, for the work log
+ *   picked: the chosen candidates with { id, score, region, kind, items (the shown ones, the lead
+ *   first), group (the group it came from) }; groups: every group, for the work log
  */
 export function edit({ items, nowMs, date, recentLinks = new Set(), answered, tried, pageCheck = false, linkOk = () => true, prepared = null }) {
   const { idf, groups } = prepared ?? prepareGroups(items, { pageCheck });
@@ -572,12 +609,15 @@ export function edit({ items, nowMs, date, recentLinks = new Set(), answered, tr
       if (all.length > 1) repeats++;
       continue;
     }
-    // The lead: the best tier, then the earliest, among the links still standing.
-    const live = all.filter((e) => linkOk(e.item)).sort((x, y) => byTierThenTime(x.item, y.item));
-    if (new Set(live.map((e) => e.item.outlet)).size < MIN_OUTLETS) continue;
+    // The lead: the best tier, then the earliest, among the links still standing. A count-only item
+    // is never shown (so never checked): it adds to the score, never to the 2 outlets.
+    const live = all.filter((e) => e.item.countOnly === true || linkOk(e.item)).sort((x, y) => byTierThenTime(x.item, y.item));
+    const shown = live.filter((e) => e.item.countOnly !== true).map((e) => e.item);
+    if (new Set(shown.map((i) => i.outlet)).size < MIN_OUTLETS) continue;
     const liveItems = live.map((e) => e.item);
     const region = regionOf(liveItems);
-    candidates.push({ entries: live, items: liveItems, region, kind: kindOf(liveItems), score: scoreItems(liveItems, region, nowMs) });
+    const counted = liveItems.filter((i) => i.countOnly === true);
+    candidates.push({ group, entries: live, items: shown, region, kind: kindOf([...shown, ...counted]), score: scoreItems(liveItems, region, nowMs) });
   }
   const picked = pickStories(candidates, idf).map((c) => ({ ...c, id: storyId(c.items[0].url) }));
   const stories = picked.map((c, i) => storyOf(c, i + 1));
@@ -591,11 +631,11 @@ export function edit({ items, nowMs, date, recentLinks = new Set(), answered, tr
   return { edition, picked, groups, eligible: candidates.length, repeats };
 }
 
-/** Prepares and groups the showable items once (the link check re-picks over the same groups). */
+/** Prepares and groups the showable (and count-only) items once (the link check re-picks over the same groups). */
 export function prepareGroups(items, { pageCheck = false } = {}) {
   const showable = items.filter((item) => {
     const s = showability(item);
-    return s === 'yes' || (pageCheck && s === 'page');
+    return s === 'yes' || s === 'count' || (pageCheck && s === 'page');
   });
   const { entries, idf } = prepare(showable, { corpus: items });
   return { entries, idf, groups: groupEntries(entries, idf) };
