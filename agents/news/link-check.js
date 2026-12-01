@@ -1,5 +1,6 @@
 // The link check before the edition is written: every source link the edition would show is opened
-// once (GET, the Product Feed fetcher: https on every redirect hop, the honest User-Agent), and a
+// once (GET, the Product Feed fetcher: https on every redirect hop, the honest User-Agent; up to 6
+// sites at a time, one request at a time per site), and a
 // link that fails is never shown. Then eligibility is checked again and the stories re-picked over
 // the same groups (editor.js), until every link shown has passed or the budget is spent. A link
 // that was never checked is not shown either: "a link code can't check is never shown".
@@ -11,7 +12,7 @@
 //   - for a mostly-free source, the page has real body text (1,500+ characters in its paragraphs)
 //     and no paid-post wording.
 import { cleanText, htmlToText } from '../product-feed/feed-parser.js';
-import { FETCH_TIMEOUT_MS, fetchText, mapLimit } from '../product-feed/gather.js';
+import { FETCH_TIMEOUT_MS, fetchText, hostOf, mapLimitByHost } from '../product-feed/gather.js';
 import { MAX_SOURCES, edit } from './editor.js';
 
 /** At most this many links are opened in one run. */
@@ -116,7 +117,7 @@ export async function editWithLinkCheck({ check, cap = LINK_CHECK_CAP, atATime =
     if (!queue.length) break;
     const batch = queue.slice(0, budget);
     budget -= batch.length;
-    const results = await mapLimit(batch, atATime, (item) => check(item));
+    const results = await mapLimitByHost(batch, atATime, (item) => hostOf(item.url), (item) => check(item));
     batch.forEach((item, i) => {
       verdicts.set(item.url, results[i]);
       if (!results[i].ok) log(`link check: dropped ${item.label} ${item.url} (${results[i].reason})`);

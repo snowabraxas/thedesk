@@ -1,8 +1,8 @@
 // The News collector (layer 1 of docs/proposals/news-code-first.md): plain code, no model.
 //
 // It reads the checked source list (sources.js), fetches every `kind: feed` source that isn't
-// disabled (plus its `filters.also` pages) a few at a time with the Product Feed gatherer's honest
-// User-Agent and its https-only fetch, parses each feed, applies the source's filters, cleans the
+// disabled (plus its `filters.also` pages) a few sites at a time (one request at a time per site)
+// with the Product Feed gatherer's honest User-Agent and its https-only fetch, parses each feed, applies the source's filters, cleans the
 // links (https only, no utm_* or other tracking parameters, no #fragment) and keeps the items
 // published inside the source's window. `page` and `api` sources are skipped for now and logged as
 // "not yet supported".
@@ -27,7 +27,7 @@ import { localTimestamp } from '../../server/log-file.js';
 import { torontoDate } from '../../server/news.js';
 import { isHttpsLink, linkKey, plain, readJsonFile } from '../../server/schema-common.js';
 import { cleanText, cutAtLastItem, parseFeed } from '../product-feed/feed-parser.js';
-import { FETCH_TIMEOUT_MS, fetchText, mapLimit } from '../product-feed/gather.js';
+import { FETCH_TIMEOUT_MS, fetchText, hostOf, mapLimitByHost } from '../product-feed/gather.js';
 import { DEFAULT_SOURCES_PATH, loadNewsSources } from './sources.js';
 
 /** Feeds fetched at once: polite to the sites, quick enough for 77 of them. */
@@ -140,14 +140,14 @@ async function readOne(url, source, fetchOptions) {
 async function readSource(source, ctx) {
   const status = { name: source.name, url: source.url, kind: source.kind, ok: false, items: 0, kept: 0, new: 0 };
   const urls = [source.url, ...source.filters.also];
-  const results = await Promise.all(
-    urls.map((url) =>
-      readOne(url, source, ctx.fetchOptions).then(
-        (r) => ({ ok: true, ...r }),
-        (err) => ({ ok: false, error: plain(err?.message || String(err), 120), url }),
-      ),
-    ),
-  );
+  const results = [];
+  for (const url of urls) {
+    // One after another: a source's pages are on one site.
+    results.push(await readOne(url, source, ctx.fetchOptions).then(
+      (r) => ({ ok: true, ...r }),
+      (err) => ({ ok: false, error: plain(err?.message || String(err), 120), url }),
+    ));
+  }
   const failed = results.filter((r) => !r.ok);
   for (const r of failed) ctx.log(`${source.name}: ${r.url === source.url ? '' : `${r.url}: `}${r.error}`);
   if (failed.length === results.length) return { status: { ...status, error: failed[0].error }, items: [] };
@@ -219,7 +219,8 @@ export async function collect({ deskHome, sourcesPath = DEFAULT_SOURCES_PATH, no
   for (const { source, why } of skipped) log(`${source.name}: skipped (${why})`);
 
   const ctx = { fetchOptions: { fetchImpl, timeoutMs }, nowMs, log };
-  const results = await mapLimit(toRead, atATime, (source) => readSource(source, ctx));
+  // Different sites a few at a time; feeds on one site (arXiv's five, TechCrunch's three) one after another.
+  const results = await mapLimitByHost(toRead, atATime, (source) => hostOf(source.url), (source) => readSource(source, ctx));
 
   // One item per link across sources: the one that can be shown, then the higher tier, then list order.
   const byLink = new Map();

@@ -139,6 +139,39 @@ export async function fetchText(url, { fetchImpl = fetch, timeoutMs = FETCH_TIME
   }
 }
 
+/**
+ * Like mapLimit, but items on the same host (hostOf(item)) run one after another, never at once,
+ * so a site with several feeds or links is asked politely; different hosts run up to `limit` at a time.
+ * Results keep the items' order.
+ */
+export async function mapLimitByHost(items, limit, hostOf, fn) {
+  const byHost = new Map();
+  items.forEach((item, i) => {
+    let host;
+    try {
+      host = hostOf(item) || '';
+    } catch {
+      host = '';
+    }
+    if (!byHost.has(host)) byHost.set(host, []);
+    byHost.get(host).push(i);
+  });
+  const results = new Array(items.length);
+  await mapLimit([...byHost.values()], limit, async (indexes) => {
+    for (const i of indexes) results[i] = await fn(items[i], i);
+  });
+  return results;
+}
+
+/** The host of a link, lowercased, or '' when it doesn't parse. */
+export function hostOf(url) {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
 /** Runs fn over items with at most `limit` in flight; results keep the items' order. */
 export async function mapLimit(items, limit, fn) {
   const results = new Array(items.length);

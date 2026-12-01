@@ -188,6 +188,35 @@ describe('collect', () => {
     await assert.rejects(collect({ deskHome: home, sourcesPath: bad, now, fetchImpl }), (err) => err instanceof NewsSourcesError && /tier must be one of/.test(err.message));
   });
 
+  test('politeness: a few sites at a time, and never two requests to one site at once', async () => {
+    const home = tempHome();
+    const sites = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    const file = sourcesFile(home, [
+      ...sites.map((x) => source({ name: `Site ${x}`, url: `https://${x}.example/feed`, outlet: `${x}.example` })),
+      ...[1, 2, 3, 4].map((n) => source({ name: `Arxiv ${n}`, url: `https://arxiv.example/rss/${n}`, outlet: 'arXiv', role: 'signal', tier: 'D', filters: n === 1 ? { also: ['https://arxiv.example/rss/1?page=2'] } : undefined })),
+    ]);
+    const inFlight = new Map();
+    let total = 0;
+    let most = 0;
+    let mostOnArxiv = 0;
+    const fetchImpl = async (url) => {
+      const host = new URL(url).hostname;
+      inFlight.set(host, (inFlight.get(host) || 0) + 1);
+      total++;
+      most = Math.max(most, total);
+      if (host === 'arxiv.example') mostOnArxiv = Math.max(mostOnArxiv, inFlight.get(host));
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      inFlight.set(host, inFlight.get(host) - 1);
+      total--;
+      return new Response(rss([{ title: `Item from ${url}`, url: `${url.replace(/\?.*/, '')}/p`, hours: 1 }]));
+    };
+    const r = await collect({ deskHome: home, sourcesPath: file, now, fetchImpl });
+    assert.equal(r.answered, 12);
+    assert.equal(mostOnArxiv, 1, 'one request at a time to one site');
+    assert.ok(most <= 5, `at most 5 sites at once (saw ${most})`);
+    assert.ok(most >= 2, 'but more than one site at once');
+  });
+
   test('control characters in a feed never reach the items or the archive', async () => {
     const home = tempHome();
     const file = sourcesFile(home, [source()]);
