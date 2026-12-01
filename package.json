@@ -18,6 +18,7 @@
     "validate-games": "node scripts/validate-games.js",
     "feed:gather": "node agents/product-feed/gather.js",
     "feed:run": "node agents/product-feed/run.js",
+    "news:run": "node agents/news/run.js",
     "games:make": "node scripts/games-make.js",
     "games:bank": "node scripts/games-bank.js",
     "games:run": "node agents/games/run.js",
