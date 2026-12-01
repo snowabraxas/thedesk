@@ -326,11 +326,15 @@ describe('app/style.css', () => {
     assert.match(glow, /rgba\(var\(--tv-glow\),\.3\),rgba\(var\(--tv-glow\),\.06\) 45%,rgba\(var\(--tv-glow\),0\) 80%/);
   });
 
-  test("the section heading's shade is deep enough for strict 4.5:1 while the glow peaks behind it", () => {
-    // Measured on real pixels at 1440x900 and 1280x800, night and golden, glow frozen at 250, 300 and 360 ms.
+  test("the section heading's shade is deep and wide enough for strict 4.5:1 while the glow peaks behind it", () => {
+    // Measured on real pixels at 1440x900 and 1280x800, night and golden, glow frozen at 250, 300 and 360 ms (N4),
+    // and again for the longer N7 headings ("Yesterday's top 3" over the banner at night: 4.77 at worst).
     const shade = rulesFor(read('style.css'), '.nh2::before').join(';');
-    const [, a, b] = shade.match(/radial-gradient\(closest-side,rgba\(10,51,35,(\.\d+)\),rgba\(10,51,35,(\.\d+)\) 62%,rgba\(10,51,35,0\)\)/) || [];
-    assert.ok(Number(a) >= 0.46 && Number(b) >= 0.37, `shade stops ${a} and ${b}`);
+    const [, a, b, hold] = shade.match(/radial-gradient\(closest-side,rgba\(10,51,35,(\.\d+)\),rgba\(10,51,35,(\.\d+)\) (\d+)%,rgba\(10,51,35,0\)\)/) || [];
+    assert.ok(Number(a) >= 0.5 && Number(b) >= 0.42, `shade stops ${a} and ${b}`);
+    assert.ok(Number(hold) >= 78, `the deep part reaches ${hold}% (the last letters of a long heading sit inside it)`);
+    const [, , side] = shade.match(/inset\s*:\s*(-?\d+)px\s+(-?\d+)px/) || [];
+    assert.ok(Number(side) <= -56, `it reaches ${-side}px past the words`);
   });
 
   test('buttons are at least 44px tall', () => {
@@ -483,10 +487,47 @@ describe('N6: polish at 390 px and contrast', () => {
 
   test('a desk row says "All read" only when an edition loaded and every story is read', () => {
     const js = read('app.js');
-    // The News edition or state that couldn't be fetched (no signals, or signals with no edition) is "Not ready yet".
-    assert.match(js, /const total = isFeed \? feed\.articles\.length : isTv \? \(signals && signals\.loaded !== false \? signals\.total : -1\) : 0;/);
+    // The News edition or state that couldn't be fetched (no signals, or signals with no edition) is "Not ready
+    // yet": since N7 the News row's words come from newsWords in tv-lib.js (tested there).
+    assert.match(js, /const total = isFeed \? feed\.articles\.length : 0;/);
     assert.match(js, /total > 0 \? 'All read' : total < 0 \|\| \(isFeed && !total\) \? 'Not ready yet' : ''/);
-    assert.match(js, /row\.classList\.toggle\('new', !!o\.go && !!fresh\);/, 'coming-soon rows never flip');
+    assert.match(js, /const state = o\.go \? \(isTv \? tv\.row : fresh \|\| /);
+    assert.match(js, /row\.classList\.toggle\('new', !!o\.go && \(isTv \? tv\.on \|\| tv\.breaking : !!fresh\)\);/, 'coming-soon rows never flip; a stale or not-ready row is never bold');
+  });
+
+  test('the News row agrees with the News page (N7): a stale edition is "No new edition", never "3 new" or "All read"', () => {
+    const js = read('app.js');
+    // The TV's name (label) and its row both come from newsWords (tv-lib.js, tested there).
+    assert.match(js, /isTv \? tv\.tag :/);
+    assert.match(js, /isTv \? tv\.row :/);
+    // The edition's own age decides it (news.js), a failed fetch or not, and the TV doesn't count a stale
+    // edition's stories (tv-lib.js).
+    assert.match(read('news.js'), /tvSignals\(news, todaysBreaking\(\), N, \{ stale: kept\.state === 'stale', ahead: editionAhead\(news, Date\.now\(\)\) \}\)/);
+    // Drawn with each part whole (no-break spaces), read by its normal words.
+    assert.match(js, /textContent = o\.go \? \(isTv \? tv\.rowShown : state\) :/);
+    assert.match(js, /row\.setAttribute\('aria-label', state \? `\$\{o\.name\} · \$\{state\}` : o\.name\);/);
+    assert.match(read('news.js'), /const keptEditionState = \(\) => pageState\(\{ news, fetchFailed: false, now: new Date\(\), answeredAt, seenReal: seenRealEdition\(N\) \}\);/);
+    assert.match(read('tv-lib.js'), /const unread = s\.stale !== true && /);
+  });
+
+  test('the room keeps News\'s timed checks going while it is on screen, and redraws when one has asked (N7)', () => {
+    const js = read('app.js');
+    // Zooming into a desk counts as leaving the room: a check due then never redraws it mid-zoom.
+    assert.match(js, /roomShown: \(\) => !\$\('#room'\)\.hidden && !\$\('#frame'\)\.classList\.contains\('zoom'\), onChecked: \(\) => \{ if \(!\$\('#room'\)\.hidden\) renderRoom\(\); \},/);
+    assert.match(js, /\$\('#wilaLine'\)\.textContent = wilaLine\(p, unread, feed\.articles\.length > 0\);[\s\S]{0,200}news\.watch\(\);\n\}/, 'renderRoom ends by keeping the checks going');
+    const nj = read('news.js');
+    assert.match(nj, /const watching = \(\) => !\$\('#news'\)\.hidden \|\| roomShown\(\);/);
+    assert.match(nj, /watch: \(\) => scheduleChecks\(\),/);
+  });
+
+  test('the desk list keeps the News name whole at 320: it never shrinks, the state wraps instead', () => {
+    assert.ok(rulesFor(css(), '.dl.open .dlname').some((b) => /flex-shrink:0/.test(b)));
+  });
+
+  test('the desk list\'s state words wrap rather than clip (the News row can say "No new edition · breaking story")', () => {
+    const bodies = [...rulesFor(css(), '.dl .dlstate'), ...rulesFor(css(), '.dl'), ...rulesFor(css(), '.dl.open')];
+    assert.ok(bodies.length >= 3, 'the rules are there');
+    for (const body of bodies) assert.doesNotMatch(body, /white-space:nowrap|text-overflow:ellipsis|overflow:hidden/);
   });
 
   test('shelf hovers darken (a white tint took beige text under 4.5:1 over the night lamp); edit buttons are 46px', () => {
@@ -665,8 +706,9 @@ describe('app/app.js', () => {
 
   test('the TV shows the News state: glow, mark and a tag that is also its name', () => {
     const js = read('app.js');
-    assert.match(js, /import \{ createRefresher, readSignals, tvLook \} from '\.\/tv-lib\.js';/);
-    assert.match(js, /const signals = readSignals\(news\.signals\);\s*const tv = tvLook\(signals\);/);
+    assert.match(js, /import \{ createRefresher, newsWords, readSignals \} from '\.\/tv-lib\.js';/);
+    // newsWords is tvLook's glow, mark and short tag, plus the name and row that say the page's state (N7).
+    assert.match(js, /const signals = readSignals\(news\.signals\);\s*const tv = newsWords\(signals\);/);
     assert.match(js, /b\.classList\.toggle\('tv-on', isTv && tv\.on\);/);
     assert.match(js, /b\.classList\.toggle\('tv-breaking', isTv && tv\.breaking\);/);
     // The laptop's "new" glow breathes; the TV has its own, so it never gets a second pulse.
@@ -686,7 +728,8 @@ describe('app/app.js', () => {
     const js = read('app.js');
     assert.match(js, /Promise\.all\(\[loadState\(\), loadFeed\(\), news\.load\(\)\]\)\.then\(\(\) => \{ ready = true; renderAll\(\); \}\);/);
     // Back in the room: drawn at once from what is in memory, then a fresh catch-up round.
-    assert.match(js, /else \{ requestAnimationFrame\(\(\) => requestAnimationFrame\(\(\) => \$\('#frame'\)\.classList\.remove\('zoom'\)\)\); renderRoom\(\); if \(ready\) catchUp\(\{ force: true \}\); \}/);
+    // (N7: News's timed checks start again once the zoom has gone.)
+    assert.match(js, /else \{ requestAnimationFrame\(\(\) => requestAnimationFrame\(\(\) => \{ \$\('#frame'\)\.classList\.remove\('zoom'\); news\.watch\(\); \}\)\); renderRoom\(\); if \(ready\) catchUp\(\{ force: true \}\); \}/);
     // The tab coming back goes through the same round (syncTab), and the room redraws once after it,
     // whether the round worked or failed (never an error in the room).
     assert.match(js, /const catchUp = createRefresher\(catchUpRound, drawCaughtUp\);/);
@@ -703,20 +746,27 @@ describe('app/app.js', () => {
     // One round: Product Feed's state (unless busy), and News's state with (outside the feed) the
     // edition and breaking story, without reloading Product Feed's state a second time.
     assert.match(js, /const \[feedChanged, , gotFeed\] = await Promise\.all\(\[\s*busy\(\) \? false : reloadState\(\),\s*\$\('#feed'\)\.hidden \? news\.refresh\(\{ xp: false \}\) : news\.sync\(\),\s*feed\.articles\.length \? false : loadFeed\(\),\s*\$\('#games'\)\.hidden \? games\.sync\(\) : games\.refresh\(\),\s*\]\);/);
-    assert.match(read('news.js'), /async function refresh\(\{ xp = true \} = \{\}\) \{/);
+    // One refresh at a time inside news.js too (N7): a round's refresh joins one the News page's own
+    // opening or its 5:30 timer already has out, with that run's options.
+    assert.match(read('news.js'), /const refresh = singleFlight\(async \(\{ xp = true \} = \{\}\) => \{/);
   });
 
   test('overlapping fetches use only the newest answer: the edition, the breaking story and both states', () => {
     const nj = read('news.js');
     assert.match(nj, /import \{ GET_TIMEOUT, createStateClient, newestAnswer, timeoutSignal \} from '\.\/lib\.js';/);
-    assert.match(nj, /const take = editionAnswers\.start\(\);\s*try \{\s*const d = await getJson\(NEWS_URL\);\s*if \(take\(\)\) news = /);
-    assert.match(nj, /const take = breakingAnswers\.start\(\);\s*try \{\s*const d = await getJson\(BREAKING_URL\);\s*if \(take\(\)\) breaking = /);
-    assert.doesNotMatch(nj.replace(/if \(take\(\)\) (news|breaking) = /g, ''), /^\s*(news|breaking) = /m, 'no other place sets them after a fetch');
+    // The edition (N7 reads its header and keeps a real edition over the sample): numbered as it goes
+    // out, and nothing is set unless take() says it is the newest answer.
+    const load = nj.match(/async function loadEdition\(\) \{([\s\S]*?)\n {2}\}/)[1];
+    assert.match(load, /^\s*const take = editionAnswers\.start\(\);/);
+    assert.match(load, /if \(!take\(\)\) return;[^\n]*\n\s*answeredAt = Date\.now\(\);\s*fetchFailed = !answer;\s*if \(answer && keepEdition\(news, answer\) === answer\) \{\s*news = answer;/);
+    assert.match(nj, /const take = breakingAnswers\.start\(\);[\s\S]*?if \(take\(\)\) breaking = /);
+    const outside = nj.replace(load, '').replace(/if \(take\(\)\) breaking = /g, '');
+    assert.doesNotMatch(outside, /^\s*(news|breaking|fetchFailed) = /m, 'no other place sets them after a fetch');
   });
 
   test('reading a News story pays through the same award() as the feed, once everything has loaded', () => {
     const js = read('app.js');
-    assert.match(js, /const news = createNewsPage\(\{ award, toast, isReady: \(\) => ready, canAward: \(\) => store\.canSave, reloadXpState: reloadState \}\);/);
+    assert.match(js, /const news = createNewsPage\(\{\s*award, toast, isReady: \(\) => ready, canAward: \(\) => store\.canSave, reloadXpState: reloadState,/);
     assert.match(js, /Promise\.all\(\[loadState\(\), loadFeed\(\), news\.load\(\)\]\)\.then\(\(\) => \{ ready = true; renderAll\(\); \}\);/);
     const nj = read('news.js');
     assert.match(nj, /const wasRead = Object\.hasOwn\(N\.read, key\);\s*const r = await readStory\(\(\) => N, key, \{ canPay, peek: \(\) => store\.peek\(\), also: reloadXpState \}\);(?:\s*\/\/[^\n]*)*\s*if \(r\.read !== wasRead\) store\[r\.read \? 'added' : 'removed'\]\('read', key\);\s*store\.save\(\);\s*if \(r\.award\) award\(READ_XP, 'story read'\);\s*else if \(r\.read && sample\) toast\('Sample story: marked read, no XP\.'\);/);
@@ -738,15 +788,19 @@ describe('app/app.js', () => {
     assert.match(js, /feed\.articles\.length \? false : loadFeed\(\)/);
     assert.match(js, /return feedChanged \|\| gotFeed;/);
     assert.match(js, /return feed\.articles\.length > 0;\s*\}/);
-    // ... and until Snow's News state has loaded, the TV gets no signals: a quiet TV, never her
-    // read stories or dismissed banner shown as new.
-    assert.match(nj, /signals: \(\) => \(store\.canSave \? tvSignals\(news, breaking, N\) : null\),/);
+    // ... and until Snow's News state has loaded (or when it couldn't), no story counts as unread: never
+    // her read stories shown as new. Since N7 the room still knows whether an edition loaded and a known
+    // breaking story, as the page shows them (tvSignalsWithoutState), so it says "News", not "Not ready yet".
+    // (N7: and a breaking story counts only on its own Toronto day, as on the banner.)
+    assert.match(nj, /if \(!store\.canSave\) return tvSignalsWithoutState\(news, todaysBreaking\(\)\);/);
+    assert.match(nj, /const kept = keptEditionState\(\);\s*return tvSignals\(news, todaysBreaking\(\), N, \{ stale: kept\.state === 'stale', ahead: editionAhead\(news, Date\.now\(\)\) \}\);/);
   });
 
   test('every GET gives up after 10 s, so a stuck one cannot keep a catch-up round running', () => {
     assert.match(read('lib.js'), /export const GET_TIMEOUT = 10000;/);
     assert.match(read('lib.js'), /const r = await fetchFn\(url, \{ cache: 'no-store', signal: timeoutSignal\(timeout\) \}\);/);
-    assert.match(read('news.js'), /const r = await fetch\(url, \{ cache: 'no-store', signal: timeoutSignal\(GET_TIMEOUT\) \}\);/);
+    assert.match(read('news.js'), /const getResponse = async \(url\) => fetch\(url, \{ cache: 'no-store', signal: timeoutSignal\(GET_TIMEOUT\) \}\);/);
+    assert.equal((read('news.js').match(/\bfetch\(/g) || []).length, 1, 'news.js fetches only through getResponse');
     assert.match(read('app.js'), /const r = await fetch\(FEED_URL, \{ cache: 'no-store', signal: timeoutSignal\(GET_TIMEOUT\) \}\);/);
     for (const file of ['app.js', 'news.js']) {
       assert.doesNotMatch(read(file), /fetch\([^)]*\{ cache: 'no-store' \}\)/, `${file}: no GET without a timeout`);
@@ -773,7 +827,8 @@ describe('app/app.js', () => {
 
   test('two tabs: opening #news reloads both states, applied only if nothing changed while the reload was out', () => {
     const nj = read('news.js');
-    assert.match(nj, /await Promise\.all\(\[freshState\(\), xp \? reloadXpState\(\) : null, loadEdition\(\), loadBreaking\(\)\]\);/);
+    assert.match(nj, /await Promise\.all\(\[freshState\(\), xp \? reloadXpState\(\) : null, askServer\(\)\]\);/);
+    assert.match(nj, /const askServer = singleFlight\(\(\) => Promise\.all\(\[loadEdition\(\), loadBreaking\(\)\]\)\);/);
     // freshState: reload, or load if the first load failed (store.catchUp hands the state to applyState either way).
     assert.match(nj, /const freshState = \(\) => store\.catchUp\(applyState\);/);
     assert.match(nj, /function applyState\(fresh\) \{\s*N = fresh;\s*\}/);
@@ -853,9 +908,104 @@ describe('app/app.js', () => {
   test('news.js puts agent text in the page only through textContent or news-html.js', () => {
     const nj = read('news.js');
     for (const [, value] of nj.matchAll(/\.innerHTML = ([^;]+);/g)) {
-      assert.match(value, /^(show \? breakingHtml\(breakingView\(breaking\)\) : ''|n \? view\.top\.map\(storyCardHtml\)\.join\(''\) : noStoriesHtml\(!!news\)|more\.map\(\(s, i\) => shelfItemHtml\(s, i, openItems\.has\(`m\$\{i\}`\)\)\)\.join\(''\)|g\.(numbers|regions|kinds))$/, value);
+      assert.match(value, /^(show \? breakingHtml\(breakingView\(b\)\) : ''|news \? topStoriesHtml\(view, \{ shelfOpen: N\.shelfOpen \}\) : ''|html|more\.map\(\(s, i\) => shelfItemHtml\(s, i, openItems\.has\(`m\$\{i\}`\)\)\)\.join\(''\)|g\.(numbers|regions|kinds))$/, value);
     }
     assert.doesNotMatch(nj, /insertAdjacentHTML|outerHTML|document\.write/);
+    assert.equal((nj.match(/\bhtml = /g) || []).length, 1, 'the one html variable');
+    assert.match(nj, /const html = statusHtml\(es\);/);
+  });
+
+  test('friendly states: news.js reads X-Desk-News-Source, and a failed or junk fetch keeps the edition and never shows the error', () => {
+    const nj = read('news.js');
+    const load = nj.match(/async function loadEdition\(\) \{([\s\S]*?)\n {2}\}/)[1];
+    assert.match(load, /if \(!r\.ok\) throw/, 'an error status counts as failed');
+    assert.match(load, /if \(!looksLikeEdition\(d\)\) throw/, 'junk counts as failed');
+    assert.match(load, /from = newsSource\(r\.headers\.get\('X-Desk-News-Source'\)\);/);
+    assert.match(load, /if \(!take\(\)\) return;/, 'an older answer is dropped (lib.js newestAnswer)');
+    assert.match(load, /fetchFailed = !answer;/);
+    assert.match(load, /if \(answer && keepEdition\(news, answer\) === answer\) \{\s*news = answer;\s*source = from;/, 'only a good answer replaces the edition, and never with the sample');
+    const caught = load.match(/catch \{([\s\S]*?)\}/)[1];
+    assert.doesNotMatch(caught, /news =|source =/, 'the edition that was showing stays');
+    assert.doesNotMatch(nj, /\.message|String\(e\)|textContent = e\b/, 'no error text reaches the page');
+    assert.match(nj, /const currentState = \(\) => pageState\(\{ news, fetchFailed, now: new Date\(\), answeredAt, seenReal: seenRealEdition\(N\) \}\);/);
+    assert.doesNotMatch(nj, /\bshownState\b/, 'no unused state left behind');
+    assert.match(nj, /\$\('#newsTopTitle'\)\.textContent = es\.label;/, 'the heading names the edition (Yesterday’s top 3, ...)');
+    assert.match(nj, /\$\('#newsTop'\)\.hidden = !news;/, 'no empty heading when there is no edition at all');
+    assert.match(nj, /\$\('#news'\)\.dataset\.state = es\.state;/);
+    // Coming back to the tab goes through app.js's one catch-up round (N5): news.js listens for neither.
+    assert.doesNotMatch(nj, /addEventListener\('(visibilitychange|focus)'/);
+    assert.doesNotMatch(nj, /setInterval/, 'its only timer is the 5:30 to 6:30 and midnight check (setTimeout)');
+  });
+
+  test('friendly states: the status panel is a polite live region that is always in the page, after the capsule and before the banner', () => {
+    const news = read('index.html').match(/<section id="news"[\s\S]*?\n<\/section>/)[0];
+    assert.match(news, /<\/header>\s*<p class="nnote glass" id="newsNote" hidden><\/p>\s*<!--[\s\S]*?-->\s*<div class="nstatus" id="newsStatus" role="status" tabindex="-1"><\/div>\s*<section class="nbreaking"/);
+    assert.doesNotMatch(news, /role="alert"|aria-live="assertive"/, 'calm, not an alert');
+    assert.doesNotMatch(news, /<div class="nstatus"[^>]*hidden/, 'never hidden, so a change is heard');
+    const css = read('style.css');
+    assert.deepEqual(rulesFor(css, '.nstatus:empty'), ['position:absolute'], 'empty: out of the layout, still in the page');
+    for (const s of selectorsWith(css, /display\s*:\s*none|visibility\s*:\s*hidden/)) assert.ok(!/(\.nstatus|#newsStatus)(:[\w-]+)?$/.test(s), `${s} hides the live region itself`);
+    // Only the panel inside it waits, for a moment, the first time it shows (news.js).
+    assert.deepEqual(rulesFor(css, '.nstatus.nhold .nstate'), ['visibility:hidden']);
+    assert.ok(rulesFor(css, '.ab').some((b) => /min-height:44px/.test(b)), 'the shelf invitation is an .ab button, 44px');
+    assert.equal(rulesFor(css, '.ab.nshelfgo').some((b) => /height/.test(b)), false, 'and keeps that height');
+  });
+
+  test('friendly states: frost panel text keeps 4.5:1 even over the darkest plate', () => {
+    const css = stripCssComments(read('style.css'));
+    const token = (name) => css.match(new RegExp(`--${name}:([^;]+);`))[1].trim();
+    const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const [r, g, b, a] = token('frost-tint').match(/[\d.]+/g).map(Number);
+    const lum = (rgb) => {
+      const [R, G, B] = rgb.map((c) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+      return 0.2126 * R + 0.7152 * G + 0.0722 * B;
+    };
+    const ratio = (x, y) => { const [hi, lo] = [lum(x), lum(y)].sort((p, q) => q - p); return (hi + 0.05) / (lo + 0.05); };
+    const frostOnBlack = [r, g, b].map((c) => c * a); // the worst case: frost over pure black
+    for (const ink of ['dark-green', 'ink-muted', 'midnight-green']) {
+      const c = ratio(hex(token(ink)), frostOnBlack);
+      assert.ok(c >= 4.5, `--${ink} on frost: ${c.toFixed(2)}`);
+    }
+    for (const s of ['.nstate p', '.ndesknote', '.nemptymore p', '.ab.nshelfgo']) {
+      for (const body of rulesFor(css, s)) {
+        const m = body.match(/(?:^|;)color:var\(--([\w-]+)\)/);
+        if (m) assert.ok(['dark-green', 'ink-muted', 'midnight-green'].includes(m[1]), `${s} uses --${m[1]}`);
+      }
+    }
+  });
+
+  test('hover never lowers contrast: the banner link lightens (dark text), the shelf pill darkens (beige text)', () => {
+    const css = stripCssComments(read('style.css'));
+    const token = (name) => css.match(new RegExp(`--${name}:([^;]+);`))[1].trim();
+    const rgba = (v) => v.match(/[\d.]+/g).map(Number);
+    const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const over = ([r, g, b, a], under) => [r, g, b].map((c, i) => c * a + under[i] * (1 - a));
+    const lum = (rgb) => {
+      const [R, G, B] = rgb.map((c) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+      return 0.2126 * R + 0.7152 * G + 0.0722 * B;
+    };
+    const ratio = (x, y) => { const [hi, lo] = [lum(x), lum(y)].sort((p, q) => q - p); return (hi + 0.05) / (lo + 0.05); };
+    // The banner over black (the darkest the plate can be behind its .94 tint), with and without the hover tint.
+    const banner = over(rgba(token('breaking-tint')), [0, 0, 0]);
+    const hoverTint = rgba(rulesFor(css, '.nbreaking a:hover')[0].match(/background:(rgba\([^)]+\))/)[1]);
+    const ink = hex(token('dark-green'));
+    const atRest = ratio(ink, banner);
+    const hovered = ratio(ink, over(hoverTint, banner));
+    assert.ok(atRest >= 4.5, `banner link at rest: ${atRest.toFixed(2)}`);
+    assert.ok(hovered >= atRest, `banner link on hover: ${hovered.toFixed(2)} (was 4.27 with the dark tint)`);
+    // The shelf pill: beige on glass. Its hover is midnight (N6's solid midnight green, or a dark green tint),
+    // so it can only add contrast to what was measured at rest: beige on solid midnight is 7.9:1.
+    assert.match(rulesFor(css, '#newsMoreBtn:hover .nmorelabel').join(';'), /background:(var\(--midnight-green\)|rgba\(10,51,35,\.\d+\))/);
+    assert.ok(ratio(hex(token('beige')), hex(token('midnight-green'))) >= 4.5, 'beige on midnight');
+  });
+
+  test('the rail says "Top stories" (it opens yesterday’s top stories too), and the status focus ring follows its corners', () => {
+    const news = read('index.html').match(/<section id="news"[\s\S]*?\n<\/section>/)[0];
+    assert.match(news, /<button class="rb" type="button" data-news-go="top" aria-current="true" aria-label="Top stories" title="Top stories">/);
+    assert.doesNotMatch(news, /Today’s edition/);
+    const css = read('style.css');
+    assert.ok(rulesFor(css, '#news .nstatus:focus-visible').some((b) => /border-radius:24px/.test(b)), 'the panel’s 24px on a laptop');
+    assert.ok(rulesFor(css, '#news .nstatus:focus-visible').some((b) => /border-radius:var\(--radius-md\)/.test(b)), 'and its phone radius');
   });
 
   test('the "Sample picks" label shows only when the server marks the feed as a sample', () => {

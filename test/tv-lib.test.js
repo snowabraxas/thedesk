@@ -5,7 +5,7 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 import { REPO_ROOT } from '../server/config.js';
 import { blankNewsState, dismissBreaking, tvSignals } from '../app/news-lib.js';
-import { createRefresher, readSignals, tvLook } from '../app/tv-lib.js';
+import { createRefresher, newsWords, readSignals, tvLook } from '../app/tv-lib.js';
 
 const readJson = (p) => JSON.parse(fs.readFileSync(path.join(REPO_ROOT, p), 'utf8'));
 const SAMPLE = readJson('data/samples/news.sample.json');
@@ -36,6 +36,12 @@ describe('tvLook', () => {
 
   test('everything read and nothing breaking: a quiet TV with the plain tag', () => {
     assert.deepEqual(tvLook({ unread: 0, total: 3, breaking: false, sample: false }), QUIET);
+  });
+
+  test('a stale edition (the page says "No new edition since …", N7) is a quiet TV; a breaking story still shows', () => {
+    assert.deepEqual(tvLook({ unread: 3, total: 3, breaking: false, sample: false, stale: true }), QUIET);
+    assert.deepEqual(tvLook({ unread: 3, total: 3, breaking: true, sample: false, stale: true }), { on: false, breaking: true, tag: 'News · breaking story', short: 'News' });
+    assert.equal(tvLook({ unread: 3, total: 3, stale: 'yes' }).on, true, 'only a real true quiets it');
   });
 
   test('a sample edition glows like a real one', () => {
@@ -100,8 +106,76 @@ describe('from the edition to the TV (tvSignals, then tvLook)', () => {
     assert.deepEqual(look(null, null, blankNewsState()), QUIET);
   });
 
+  test('a stale edition with unread stories does not glow (stale comes from the page)', () => {
+    const s = tvSignals({ ...SAMPLE, edition: '2026-12-04' }, null, blankNewsState(), { stale: true });
+    assert.deepEqual(tvLook(s), QUIET);
+  });
+
   test('an edition with no top stories does not glow', () => {
     assert.deepEqual(look({ ...SAMPLE, stories: [], note: 'Quiet day.' }, null, blankNewsState()), QUIET);
+  });
+});
+
+describe('newsWords: the TV\'s name and its desk-list row say the page\'s state and a breaking story together (N7)', () => {
+  const sig = (o) => ({ unread: 0, total: 3, breaking: false, sample: false, loaded: true, stale: false, ...o });
+  test('each state, without and with a breaking story', () => {
+    const cases = [
+      [sig({ unread: 3 }), 'News · 3 new', '3 new', 'News · 3 new · breaking story', '3 new · breaking story'],
+      [sig({ unread: 3, stale: true }), 'News · No new edition', 'No new edition', 'News · No new edition · breaking story', 'No new edition · breaking story'],
+      [sig({ total: 0, loaded: false }), 'News · Not ready yet', 'Not ready yet', 'News · Not ready yet · breaking story', 'Not ready yet · breaking story'],
+      [sig({}), 'News', 'All read', 'News · breaking story', 'All read · breaking story'],
+      [sig({ total: 0 }), 'News', '', 'News · breaking story', 'breaking story'],
+    ];
+    for (const [s, tag, row, tagB, rowB] of cases) {
+      assert.deepEqual([newsWords(s).tag, newsWords(s).row], [tag, row], JSON.stringify(s));
+      assert.deepEqual([newsWords({ ...s, breaking: true }).tag, newsWords({ ...s, breaking: true }).row], [tagB, rowB], JSON.stringify(s));
+    }
+  });
+
+  test('no signals (the News state could not load) is "Not ready yet", with a quiet TV', () => {
+    for (const bad of [null, undefined, 'x', []]) {
+      const w = newsWords(bad);
+      assert.equal(w.row, 'Not ready yet');
+      assert.equal(w.tag, 'News · Not ready yet');
+      assert.equal(w.on, false);
+    }
+  });
+
+  test('drawn, each part stays whole: no-break spaces inside "No new edition" and "breaking story", so the only break is after the dot', () => {
+    const NB = '\u00a0';
+    for (const s of [sig({ unread: 3, stale: true, breaking: true }), sig({ total: 0, loaded: false, breaking: true }), sig({ breaking: true }), sig({ unread: 12, breaking: true })]) {
+      const w = newsWords(s);
+      assert.equal(w.rowShown.replaceAll(NB, ' '), w.row, 'the same words');
+      assert.equal(w.rowShown.split(' ').length, 2, `one ordinary space, after the dot: ${JSON.stringify(w.rowShown)}`);
+      assert.ok(w.rowShown.includes(`${NB}· `), 'the dot stays at the end of the first line');
+    }
+    assert.equal(newsWords(sig({ unread: 3, stale: true, breaking: true })).rowShown, `No${NB}new${NB}edition${NB}· breaking${NB}story`);
+    assert.equal(newsWords(sig({ unread: 3, stale: true })).rowShown, `No${NB}new${NB}edition`);
+    assert.equal(newsWords(sig({ total: 0 })).rowShown, '');
+  });
+
+  test("Snow's News state couldn't load but the edition did: plain \"News\" and an empty row, a known breaking story kept", () => {
+    const missing = { unread: 0, total: 0, breaking: false, sample: false, loaded: true, stale: false, ahead: false, stateMissing: true };
+    assert.deepEqual([newsWords(missing).tag, newsWords(missing).row, newsWords(missing).on], ['News', '', false]);
+    assert.deepEqual([newsWords({ ...missing, breaking: true }).tag, newsWords({ ...missing, breaking: true }).row], ['News · breaking story', 'breaking story']);
+    assert.equal(newsWords({ ...missing, breaking: true }).breaking, true, 'the mark shows');
+    assert.equal(newsWords({ ...missing, loaded: false }).row, 'Not ready yet', 'with no edition either: not ready');
+  });
+
+  test('an edition dated days ahead (the page says today\'s is still being written) is "Not ready yet", not "No new edition"', () => {
+    assert.equal(newsWords(sig({ unread: 3, stale: true, ahead: true })).row, 'Not ready yet');
+    assert.equal(newsWords(sig({ unread: 3, stale: true, ahead: true, breaking: true })).tag, 'News · Not ready yet · breaking story');
+    assert.equal(newsWords(sig({ unread: 3, stale: true, ahead: true })).on, false, 'a quiet TV');
+  });
+
+  test('the glow, the mark and the short tag on a phone are tvLook\'s, unchanged', () => {
+    for (const s of [sig({ unread: 2, breaking: true }), sig({ unread: 3, stale: true, breaking: true }), sig({ loaded: false, total: 0, breaking: true }), sig({})]) {
+      const look = tvLook(s);
+      const w = newsWords(s);
+      assert.deepEqual([w.on, w.breaking, w.short], [look.on, look.breaking, look.short]);
+      assert.ok(w.tag.startsWith(w.short), `${w.tag} starts with ${w.short}`);
+      assert.ok(w.short.length <= 'News · 12 new'.length, 'the phone tag stays short');
+    }
   });
 });
 

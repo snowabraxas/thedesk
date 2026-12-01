@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// npm run screens -- <baseUrl> <outDir> [label] [--now=<ISO>|--now=real] [--only=<room,feed,news,tv>]
+// npm run screens -- <baseUrl> <outDir> [label] [--now=<ISO>|--now=real] [--only=<room,feed,news,tv>] [--news-only[=<lights>]] [--news=down|drops]
 //
 // Screenshots The Desk at 1440x900 (laptop) and 390x844 (phone), in morning, golden and night light:
 //   <label>-room-<phase>-<width>.png          the room
@@ -32,6 +32,14 @@
 //   DESK_HOME=.tmp-design/home PORT=4423 node server/index.js
 //   node scripts/screens.js http://127.0.0.1:4423 docs/screens/news app
 //
+// For the News desk's friendly states (N7), made on purpose with scripts/screens-home.js --state=...:
+//   --news-only     only the News desk, in morning light (first screen and full page), no reading shots
+//   --news-only=morning,night   the same in those lights (any of morning, golden, night)
+//   --news=down     GET /api/news fails from the start (the "can't reach the desk" state, no edition)
+//   --news=drops    GET /api/news works when the page loads, then fails when #news opens (the same
+//                   state, keeping the edition that was showing)
+// Those failures are made by this script, so they don't fail the run.
+//
 // Shots are made deterministic: reduced motion, Toronto time zone, en-CA locale and a frozen
 // clock (default 2026-11-27 10:00 Toronto; --now=<ISO> to pick another, --now=real to use the
 // real time). The desk pages are shot later in the day for golden (+6 h) and night (+10.5 h), so
@@ -57,7 +65,7 @@ const NO_EXIT_WRITES = () => {
   if (navigator.sendBeacon) navigator.sendBeacon = () => true;
 };
 
-const USAGE = 'Usage: node scripts/screens.js <baseUrl> <outDir> [label] [--now=<ISO>|--now=real] [--only=<room,feed,news,tv>]';
+const USAGE = 'Usage: node scripts/screens.js <baseUrl> <outDir> [label] [--now=<ISO>|--now=real] [--only=<room,feed,news,tv>] [--news-only[=<morning,golden,night>]] [--news=down|drops]';
 const VIEWPORTS = [
   { width: 1440, height: 900, isMobile: false, hasTouch: false },
   { width: 390, height: 844, isMobile: true, hasTouch: true },
@@ -80,7 +88,7 @@ const argv = process.argv.slice(2);
 if (argv.includes('-h') || argv.includes('--help')) { console.log(USAGE); process.exit(0); }
 const flags = argv.filter(a => a.startsWith('--'));
 const positional = argv.filter(a => !a.startsWith('--'));
-const unknown = flags.filter(f => !f.startsWith('--now=') && !f.startsWith('--only='));
+const unknown = flags.filter(f => !f.startsWith('--now=') && !f.startsWith('--only=') && !/^--news-only(=|$)/.test(f) && !/^--news=(down|drops)$/.test(f));
 if (positional.length < 2 || positional.length > 3 || unknown.length) {
   console.error(USAGE);
   if (unknown.length) console.error(`Unknown option: ${unknown.join(' ')}`);
@@ -101,6 +109,8 @@ if (!/^[\w.-]+$/.test(label)) {
   process.exit(2);
 }
 
+// '' (the server answers), 'down' (every GET /api/news fails) or 'drops' (the first works, the rest fail).
+const newsFails = (flags.find(f => /^--news=(down|drops)$/.test(f)) || '').slice('--news='.length);
 const nowFlag = (flags.find(f => f.startsWith('--now=')) || `--now=${DEFAULT_NOW}`).slice(6);
 const frozenNow = nowFlag === 'real' ? null : new Date(nowFlag);
 if (frozenNow && Number.isNaN(frozenNow.getTime())) {
@@ -110,7 +120,15 @@ if (frozenNow && Number.isNaN(frozenNow.getTime())) {
 
 const SECTIONS = ['room', 'feed', 'news', 'tv'];
 const onlyFlag = flags.find(f => f.startsWith('--only='));
-const only = new Set(onlyFlag ? onlyFlag.slice(7).split(',').filter(Boolean) : SECTIONS);
+// The N7 state shots: News only, in morning light unless --news-only=<lights> names others, no reading shots.
+const newsOnlyFlag = flags.find(f => /^--news-only(=|$)/.test(f));
+const newsOnly = !!newsOnlyFlag;
+const newsPhases = newsOnlyFlag && newsOnlyFlag.includes('=') ? newsOnlyFlag.slice('--news-only='.length).split(',').filter(Boolean) : ['morning'];
+if (!newsPhases.length || newsPhases.some(p => !PHASES.includes(p))) {
+  console.error(`screens: --news-only= takes ${PHASES.join(', ')} (comma separated), got "${newsOnlyFlag}".`);
+  process.exit(2);
+}
+const only = newsOnly ? new Set(['news']) : new Set(onlyFlag ? onlyFlag.slice(7).split(',').filter(Boolean) : SECTIONS);
 if (!only.size || [...only].some(x => !SECTIONS.includes(x))) {
   console.error(`screens: --only takes ${SECTIONS.join(', ')} (comma separated), got "${onlyFlag}".`);
   process.exit(2);
@@ -132,6 +150,9 @@ function warnFavicon() {
   console.warn('  (warning) /favicon.ico is missing: the page links no icon (add <link rel="icon" href="favicon.svg">).');
 }
 
+// GET /api/news failing because --news=down or --news=drops made it fail: expected, not a problem.
+const isMadeNewsFailure = url => { try { return !!newsFails && new URL(url).pathname === '/api/news'; } catch { return false; } };
+
 // Collects everything that should fail the run: console errors, uncaught errors,
 // failed or 4xx/5xx same-origin requests.
 function watch(page) {
@@ -140,16 +161,18 @@ function watch(page) {
     if (m.type() !== 'error') return;
     const loc = m.location();
     if (loc && isAutoFavicon(loc.url)) return warnFavicon();
+    if (loc && isMadeNewsFailure(loc.url)) return;
     problems.push(`console error: ${m.text()}${loc && loc.url ? ` (${loc.url}${loc.lineNumber ? ':' + loc.lineNumber : ''})` : ''}`);
   });
   page.on('pageerror', e => problems.push(`page error: ${e.message}`));
   page.on('requestfailed', r => {
+    if (isMadeNewsFailure(r.url())) return;
     const f = r.failure();
     if (f && /ERR_ABORTED/.test(f.errorText)) return; // navigation away / cancelled, not a failure
     problems.push(`request failed: ${r.url()} (${f ? f.errorText : 'unknown'})`);
   });
   page.on('response', r => {
-    if (r.status() < 400 || new URL(r.url()).origin !== base.origin) return;
+    if (r.status() < 400 || new URL(r.url()).origin !== base.origin || isMadeNewsFailure(r.url())) return;
     if (isAutoFavicon(r.url())) return warnFavicon();
     problems.push(`HTTP ${r.status()} for ${r.url()}`);
   });
@@ -244,6 +267,36 @@ async function keepDataUntouched(page) {
   });
 }
 
+// --news=down: every GET /api/news fails like a dropped connection. --news=drops: the first (as the
+// page loads) reaches the server, then each one answers 503, as a desk that went away would.
+async function failNews(page) {
+  if (!newsFails) return;
+  let seen = 0;
+  await page.route(url => url.origin === base.origin && url.pathname === '/api/news', route => {
+    seen += 1;
+    if (newsFails === 'drops' && seen === 1) return route.continue();
+    return newsFails === 'down' ? route.abort('connectionrefused') : route.fulfill({ status: 503, contentType: 'text/plain', body: 'Service Unavailable' });
+  });
+}
+
+// The test Desk's breaking story is dated the day it was made (the server only sends today's). With the clock
+// frozen on another day (the default --now), the page would hide it: it shows a breaking story only on its own
+// Toronto day (N7). So it is moved to --now's day, same time of day, and the banner and the TV's mark show as
+// the test Desk means them to. (On --now's own day, as screens-home prints for N7's states, nothing changes.)
+const torontoDay = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+async function breakingOnFrozenDay(context) {
+  if (!frozenNow) return;
+  await context.route(url => url.origin === base.origin && url.pathname === '/api/breaking', async route => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const res = await route.fetch();
+    let body;
+    try { body = await res.json(); } catch { return route.fulfill({ response: res }); }
+    const at = body?.breaking?.at;
+    if (typeof at === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(at)) body.breaking.at = `${torontoDay(frozenNow)}${at.slice(10)}`;
+    return route.fulfill({ response: res, json: body });
+  });
+}
+
 // A desk page in one light: open the room (where the Preview chip lives), pick the light, then
 // follow the hash to the desk, as the room's own links do. Returns the page and its watcher.
 async function openDeskPage(context, { hash, ready, fonts, phase, step }) {
@@ -251,12 +304,15 @@ async function openDeskPage(context, { hash, ready, fonts, phase, step }) {
   const page = await context.newPage();
   const w = watch(page);
   await keepDataUntouched(page);
+  await failNews(page);
   await load(page, base.href, step);
   w.check(step);
   await showPhase(page, phase, step);
   await page.evaluate(h => { location.hash = h; }, hash);
   try {
     await page.locator(ready).first().waitFor({ state: 'visible' });
+    // The News status panel waits a moment the first time it shows (so a screen reader reads it): shoot it shown.
+    if (hash === '#news') await page.waitForFunction(() => !document.querySelector('#newsStatus.nhold'));
   } catch {
     throw new ShotError(`${step}: ${hash} never rendered (${ready}).`);
   }
@@ -513,11 +569,12 @@ async function run() {
       // The stores' flush on exit (a keepalive PUT) leaves through the browser, past the save mocks: answered
       // in the page instead, so the shots never change the Desk they look at.
       await context.addInitScript(NO_EXIT_WRITES);
+      await breakingOnFrozenDay(context);
       context.setDefaultTimeout(STEP_TIMEOUT);
       if (frozenNow) await context.clock.setFixedTime(frozenNow);
       console.log(`${vp.width}x${vp.height}`);
 
-      // The room, in each light.
+      // The room, in each light (--news-only: just opened, to see whether the page has a News desk).
       const room = await context.newPage();
       const roomWatch = watch(room);
       await load(room, base.href, `room @${vp.width}`);
@@ -532,6 +589,7 @@ async function run() {
       // The prototype has no News desk: skip it there.
       const hasNews = (await room.locator('#news').count()) > 0;
       if (!hasNews && vp === VIEWPORTS[0]) console.log('  (no #news on this page, so no News shots)');
+      if (!hasNews && newsOnly) throw new ShotError('--news-only: this page has no News desk (#news).');
       await room.close();
 
       // The Product Feed, in each light.
@@ -544,20 +602,23 @@ async function run() {
         await page.close();
       }
 
-      // The News desk, in each light, then with a story read and the shelf open.
+      // The News desk, in each light, then with a story read and the shelf open. With --news-only,
+      // just the morning shots. When this script makes GET /api/news fail, wait for the page to say so.
       if (hasNews && only.has('news')) {
-        const NEWS_READY = '#newsStories .nstory, #newsStories .empty-state';
-        for (const phase of PHASES) {
+        const NEWS_READY = newsFails ? '#newsStatus .nstate' : '#newsStories .nstory, #newsStories .empty-state, #newsStatus .nstate';
+        for (const phase of newsOnly ? PHASES.filter(p => newsPhases.includes(p)) : PHASES) {
           const step = `news ${phase} @${vp.width}`;
           const { page, w } = await openDeskPage(context, { hash: '#news', ready: NEWS_READY, fonts: NEWS_FONTS, phase, step });
-          if (phase === PHASES[0] && vp === VIEWPORTS[0] && (await page.locator('#newsBreaking').isHidden())) {
+          if (!newsOnly && phase === PHASES[0] && vp === VIEWPORTS[0] && (await page.locator('#newsBreaking').isHidden())) {
             console.warn('  (warning) no breaking story today, so no banner (make a test Desk with scripts/screens-home.js).');
           }
+          if (newsOnly) console.log(`  state: ${await page.locator('#news').getAttribute('data-state')}`);
           written.push(await shoot(page, `${label}-news-${phase}-${vp.width}-screen.png`, { whole: false }));
           written.push(await shoot(page, `${label}-news-${phase}-${vp.width}.png`));
           w.check(step);
           await page.close();
         }
+        if (newsOnly) { await context.close(); continue; } // (no TV shots either: only News)
         const step = `news reading @${vp.width}`;
         const { page, w } = await openDeskPage(context, { hash: '#news', ready: NEWS_READY, fonts: NEWS_FONTS, phase: 'morning', step });
         try {
@@ -586,7 +647,7 @@ async function run() {
       if (hasNews && only.has('tv')) {
         const closeups = vp === VIEWPORTS[0];
         const tvContext = closeups ? await browser.newContext({ ...contextOptions(vp), deviceScaleFactor: 2 }) : context;
-        if (closeups) await tvContext.addInitScript(NO_EXIT_WRITES);
+        if (closeups) { await tvContext.addInitScript(NO_EXIT_WRITES); await breakingOnFrozenDay(tvContext); }
         tvContext.setDefaultTimeout(STEP_TIMEOUT);
         if (frozenNow) await tvContext.clock.setFixedTime(frozenNow);
         for (const phase of PHASES) written.push(...await shootTv(tvContext, vp, phase, closeups));

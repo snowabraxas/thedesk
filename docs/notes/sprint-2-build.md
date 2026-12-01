@@ -591,3 +591,246 @@ Corrections to the claims above:
 **Not done here.** The two L1 Undo leftovers (focus after a keyboard Undo of a note delete; stale counts after an Undo with the drawer closed) live in the feed's note handlers, which N4c is changing. The notes-drawer-open reload case is N4c's too.
 
 **Screenshots.** `docs/screens/n6/before/` (main) and `docs/screens/n6/after/` (this branch, re-shot after the review fixes): room, Product Feed and News at 1440 and 390, morning, golden and night, both Desks (`fresh-*`, `used-*`), plus the TV states in `after/`. Side by side in `docs/screens/n6/pairs/`: 1 and 2 the phone room, 3 the phone room's top close up, 4 the Product Feed at 1440, 5 the theme map, 6 the Product Feed on a phone at night, 7 focus rings, 8 News (unchanged at 1440), 9 the room on a 768px tablet (the room stacks; every tag clear), 10 the room on a 1024px tablet held sideways (the tags under the HUD move clear), 5b the theme map in the narrow side column (1100), 11 the Product Feed at night at 1440 (the lamp light as on main), 12 the bookshelf's tag on hover at 1440, 13 the bookshelf focused from the keyboard (its ring inside the shelf), 14 the room at 990 in a golden-hour preview on a long date (main's HUD on two rows over Opportunities; one row here), 15 the notes drawer on a phone held sideways (main's note box squashed to 26px). Before and after were re-shot together on 28 Nov (main's server and this branch's, the same frozen clock); round 4 re-shot the after set and rebuilt pairs 4, 5, 5b, 8, 10, 11 and 13, and added 14 and 15. The audit and screens.js answer every write themselves, keepalive writes on exit included (those passed every route: a folder deleted in the states pass once reached the used test Desk, which was restored from its twin). To reshoot: `node scripts/screens-home.js .tmp-n6/fresh`, `node scripts/screens-home.js .tmp-n6/used --used`, a server on each (ports 4442 to 4447 for N6), then `node scripts/screens.js http://127.0.0.1:<port> <dir> <label>`.
+
+## N7. Sample edition and friendly states
+
+**The sample edition** is N3's `data/samples/news.sample.json` (marked `sample: true` by the server only). N7 adds what the page says around it, and around a late, thin or unreachable edition. No new screens: one calm line inside the Lotus page, never a blank page or error text.
+
+**Files.** `app/news-lib.js` (`editionState`, `torontoDate`, `daysBetween`, `newsSource`, `looksLikeEdition`; `newsLine(view, { today })`; the view's `thin`), `app/news-html.js` (`statusHtml`, `deskNoteHtml`, `noStoriesHtml({ note, more, shelfOpen })`, `topStoriesHtml`), `app/news.js` (reads `X-Desk-News-Source`, tracks a failed fetch, draws the states), `app/index.html` (`#newsStatus`, an id on the top stories section), `app/style.css` (the friendly-states block after the banner, and two phone lines). `scripts/screens-home.js` and `scripts/screens.js` seed and shoot each state. After the review (below): `server/news-schema.js`, `server/news.js`, `server/edition-loader.js`, `server/index.js` and `scripts/validate-news.js` for the "at most a day ahead" rule. Not touched: `app/lib.js`, `server/state-store.js`, `app/app.js`, the room styles.
+
+**The rule** (`editionState({ news, fetchFailed, now })`, pure; every date and hour is Toronto time from the injected `now`, whatever the machine's timezone):
+
+| State | When | On the page |
+| --- | --- | --- |
+| `fresh` | the edition is today's (one dated a day ahead counts as today: a clock a little ahead) | nothing extra |
+| `early` | yesterday's edition, before 6:00 | Wila adds "This morning's edition lands around 5:30." (from 5:30: "This morning's edition is on its way.") |
+| `late` | yesterday's edition, from 6:00 | the status panel: "**Today's edition is still being written.** Wila will let you know when it lands. Yesterday's top 3 are below in the meantime." |
+| `stale` | older than yesterday, at any hour | the panel: "**No new edition since Tuesday.** Wila will let you know when one lands." The heading names the edition: "Tuesday's top 3" (2 to 6 days old), "The 19 November edition" (7 days or more; "The 24 November 2025 edition" in another year, since "Friday's" a week later would mean today). An edition dated more than a day ahead (a mistake the server now refuses) is stale too, named by its date, with the late panel. |
+| `sample` | the body's `sample: true` (only that: the header decides nothing) | the "Sample stories" marker stays, and the panel: "**These are sample stories, so you can see how the desk works.** Your News agent's first edition will replace them." Reads still pay no XP. |
+| `unreachable` | the last `GET /api/news` failed (network, an error status, or junk: anything but an object with a `stories` list), or there's no edition at all | the panel: "**I can't reach the News desk right now.** I'll try again when you come back." The edition that was showing stays, under its own heading. |
+
+It also returns the heading for the top stories (`label`): "Today's top 3", "Today's top 2", "Today's top story", "Today's edition" (no top stories), and the same with "Yesterday's", a weekday, or "The 19 November edition". The panel's verb agrees ("top 3 are", "top story is", "edition is"). `today` says whether "today" wording fits, so Wila says "Three stories, about 3 minutes." over yesterday's edition (not "today"), the shelf says "· 7 more" (not "more today"), and the glance tile is "At a glance". The sample keeps "Today's top 3" and Wila's usual line: it shows how a normal morning reads.
+
+**Thin editions.** 1 or 2 top stories (the contract then needs a `note`): the note moves from the line under the capsule into its own small frost panel above the cards, "**From the News desk:** …". 0 top stories: one frost panel with the note and, when the shelf has stories, "There are 4 more stories on the shelf." and a button, "Open More stories" ("Go to More stories" once it's open), which opens the shelf and puts focus on its button. No empty cards. An empty shelf stays hidden. A full edition's note stays where N4 put it. Breaking: the server hides yesterday's, and since the review the page hides it too once midnight passes (a tab left open).
+
+**Fetching.** `loadEdition` reads the header through `newsSource` (only `live`, `last-good`, `edition:YYYY-MM-DD.json` or `sample`; anything else is `''`); it's shown as `#news[data-source]`, nothing more. A failure keeps `news` and `source` and sets `fetchFailed`; the error is never shown. The next ask retries (opening `#news`, coming back to the tab, the timer: see the review fixes), and the next good answer clears it. No edition at all (the first fetch failed) hides the top stories section, so no empty heading shows; "Top stories" on the rail and dismissing the banner then focus the status panel. `#news[data-state]` carries the state (our own word) for tests and screenshots.
+
+**Accessibility.** `#newsStatus` is `role="status"` (polite, not an alert) and always in the page: empty, it's `position:absolute` with no size, so it adds no gap but stays in the accessibility tree, and a screen reader hears it fill. The icons are `aria-hidden`. Frost text (dark green, ink-muted, midnight green) is at least 4.5:1 even with the frost over black (a test computes it from the tokens). The shelf invitation is an `.ab` button, 44 px. A browser check on the seeded Desks found no link or button under 44 px at 1440 or 390, and no page errors.
+
+**Seeing each state on purpose.** `node scripts/screens-home.js <dir> --state=<sample|fresh|late|stale|stale-week|thin-2|thin-0|unreachable> [--day=YYYY-MM-DD] [--no-breaking] [--used]` writes an edition that passes the contract (it checks), dated from `--day` (default today in Toronto), and clears an earlier run's `news.json` and `last-good.json` so states don't shadow each other (restart the server after switching). It prints the start and shoot commands. Then `DESK_HOME=<dir> PORT=<port> node server/index.js` and `node scripts/screens.js http://127.0.0.1:<port> docs/screens/n7 <label> --news-only --now=<day>T10:00:00-05:00`. `--news-only` shoots News in morning light only (first screen and full page); `--news-only=morning,night` shoots those lights (since the merge with N6). `--news=drops` lets the first `GET /api/news` through and answers 503 after (the edition stays); `--news=down` refuses every one (no edition). The script makes those failures itself, so they don't fail the run. The early state is the late Desk shot with `--now=<day>T05:00:00-05:00`. Shots of all ten (late, early, stale, stale-week, sample, thin-2, thin-0, unreachable, unreachable-none, fresh) at 1440 and 390 are in `docs/screens/n7/` (PNGs stay out of git).
+
+**Tests.** `test/news-lib.test.js`: every state; midnight, 5:29/5:30, 5:59:59/6:00; both DST changes in 2026 (8 March: 6:00 is 10:00 UTC once clocks are on EDT; 1 November: 11:00 UTC, and the repeated 1:00 hour is early both times); weekday and date names, other years, thin labels and verbs; the sample at any date; unreachable with and without a kept edition; junk; the same answers under four machine timezones; Toronto's date equal to the server's; the source header and junk checks; the panels' markup (hostile notes stay text, no error words or status codes). `test/app.test.js`: the live region's place and CSS, the fetch's failure handling, frost contrast. `test/screens-home.test.js`: each `--state` loaded the way the server loads it lands in its state under the page's own `editionState`.
+
+**Copy Snow may want to change.** The panel lines above (the late one is version C's, unchanged; the stale one is from the review); Wila's "No stories to show just now." when there's no edition; "This morning's edition is on its way."; "There are N more stories on the shelf." and "Open / Go to More stories".
+
+**Left as is.** With no edition at all, the glance tiles still show zeros and "No stories yet" (true, and the page isn't blank). The sample's date line still reads "Monday 7 December" (its made-up date), as in the approved screens.
+
+### N7 review fixes (after the tester passed every state)
+
+Each has tests. `test/news-page.test.js` is new: it runs `app/news.js` itself in Node (`test/helpers/news-page.js`: a small fake DOM, a fake server, and node:test's mock clock for `Date` and `setTimeout`). Breaking the code on purpose (11 changes, one at a time) fails at least one test each; after the merge with N5 (below) the same was done again on the merged code.
+
+1. **No false "late" in the morning (was the blocker).** A tab left open overnight used to turn "late" on focus without asking the server, even when the 5:30 edition had landed.
+   - Coming back to the tab asks the server before the page or the TV says anything new. Before the merge, `sync()` did that itself (`shouldAskServer`). Since the merge, it's N5's one catch-up round: outside the Product Feed it always calls `news.refresh({ xp: false })`, which asks for the edition and breaking story first, then redraws.
+   - `render()` also never claims a state the clock alone moved it to. If today's edition became yesterday's at midnight, or early became late at 6:00, since the server last answered, the page keeps the last answered state until the server is asked (`shownStateNow`). This matters because `route()` calls `render()` before `refresh()`: opening the desk at 7:00 with last night's data used to flash, and read out, "late" for a moment.
+   - **A timer while `#news` is on screen.** `nextCheckAt(now)` gives the next of midnight and 5:30, 5:35 … 6:30 (Toronto; `CHECK_TIMES`). It is computed from the wall clock, so redraws don't push it back, and it is right on both DST days. The timer wakes at least every 10 minutes to read the wall clock (a sleeping Mac holds timers back), refreshes only once a check time has passed, and stops when Snow leaves the desk; opening it again starts it over.
+   - **One request at a time.** `refresh` and the edition-plus-breaking request (`askServer`) are each `singleFlight`: a second call while one is out gets the same one (the run gets the options of the call that started it). An answer older than one already used is dropped: since the merge, by N5's `newestAnswer()` in `lib.js` (N7's own `answerOrder` was the same rule and is gone).
+2. **"I'll try again when you come back" is now true.** Coming back to the tab (the catch-up round's `refresh`) retries after a 500, a network failure or junk, and recovers when the desk answers again. Tests cover all three, plus the error text never reaching the page.
+3. **Editions dated in the future.** On the page, only one day ahead counts as today. Further ahead is stale and named by its date ("The 29 November edition").
+   - `validateNews(news, { today })` refuses an `edition` more than `MAX_DAYS_AHEAD` (1) day after today in Toronto: `edition: must be the date of the morning it's for, at most a day after today in Toronto (got "2026-12-09"; today is 2026-12-07)`. Without `today` the rule is skipped, so the validator stays a pure function. `checkNewsFile` and `checkNewsDeskFile` pass `today` through.
+   - The server always gives it. `createNewsLoader(home, { now })` gets the clock from `createServer` and uses it for live, last-good and `editions/`, so a typo is never served and never becomes last-good.
+   - `watchedFile` and `createEditionLoader` take a `checkKey` (News: today's date), so a refused file is checked again the next day without a restart.
+   - `npm run validate-news` uses the real Toronto date (`DESK_TODAY=YYYY-MM-DD` overrides it, for tests). The API and CLI tests run on the fixtures' clock (7 December 2026).
+   - The sample isn't checked (it never was; only agent files are).
+4. **The status region is written only when its words change**, so clicks don't read it out again (a browser check counted 0 rewrites over two shelf clicks). It's in the accessibility tree before its first words: when the page has just come on screen (a `MutationObserver` on `#news[hidden]` notices when it leaves), the panel is filled but held with `.nstatus.nhold .nstate{visibility:hidden}` for 150 ms (`STATUS_REVEAL_MS`), then shown. Its place is kept, so nothing jumps. In Chrome the accessibility tree reads `status` (empty) while held, then `status > paragraph` with the words: an addition inside a live region, which is announced. Each opening of the desk reads it once; clicks never do. `scripts/screens.js` waits for the hold to end before shooting.
+5. **Contrast of the heading** ("Yesterday's top 3" beside its final "3", night, 1440, over the banner): 3.62 at rest and 3.45 with the glow frozen at 300 ms. The worst pixel was the top right of the "3", past the shade's .37 hold. `.nh2::before` now reaches 56 px past the words (was 44) and holds `.42` out to 78% (was `.37` to 62%), with `.5` at the centre (was `.46`). Measured on real pixels (a copy of N4's audit: text made transparent, the text colour composited over every background pixel, the worst kept; real viewport so the glow is sized right):
+   - Late Desk (banner up): night 4.94 at rest and 4.77 to 4.78 with the glow frozen at 250, 300 and 360 ms (1440); golden 5.93 and up; morning 7.37 and up; at 390, 7.58 and up.
+   - "The 19 November edition": 6.03 and up. "Today's top 3": 6.02 and up.
+   - Side by side at night, the deeper shade still reads as shadow, not a panel.
+6. **Nits.**
+   - A sample answer after a real edition keeps the real one (`keepEdition`), so the page goes late or stale and never says "first edition" once a real one was seen.
+   - "Sample" is the body's `sample: true` only; `editionState` no longer takes `source`.
+   - Breaking is reloaded on every tab return outside the Product Feed (the catch-up round). `isBreakingToday` hides a story whose `at` isn't today in Toronto, on the banner and in `signals()` for the TV.
+   - Stale wording: "**No new edition since Thursday.** Wila will let you know when one lands." ("since 19 November", "since 24 November 2025").
+   - Focus returns to "Open More stories" after a redraw (`sameControl`).
+   - The status panel's focus ring has its radius (24 px, `--radius-md` on a phone).
+   - The rail's button is "Top stories".
+   - Hover tints: the banner's Read link now lightens on hover (`rgba(255,255,255,.32)`; dark text on a darker tint was 4.47 to 4.49, now 7.36 to 7.42). The shelf pill now darkens (`rgba(10,51,35,.3)`; beige on the lighter `.24` white was 3.98 to 4.93, five of twelve readings under 4.5; now 8.74 to 10.70). Both were measured on the late and thin-0 Desks in all three lights at 1440 and 390. (Since the merge with N6, N6's values for the same two hovers are kept: see below.)
+
+**Worth knowing for N9.** The agent brief could say that `edition` is the date of the morning the edition is for, in Toronto; the validator now refuses one more than a day ahead.
+
+### N7 merged with N5 and N4c (main at ec1f48f)
+
+**Conflicts:** `app/news.js`, `scripts/screens.js`, `test/app.test.js` and these notes. `app/lib.js` didn't conflict (N7 never touched it).
+
+**`news.js`.**
+- *Kept from N5:* the one tab-return path. `app.js`'s catch-up round is the only `visibilitychange` and `focus` listener; news.js adds none (a test checks). Also kept: `store.catchUp` (`freshState`), the 10 s GET timeout (news.js fetches only through `getResponse`, which has it), `newestAnswer()`, `flush`, `missed`, `whenIdle`, `onTooLarge`, N4c's `added()`/`removed()` for reads, and `signals()` being null until the News state has loaded.
+- *Kept from N7:* the render guard (`shownStateNow`), the 5:30 to 6:30 and midnight timer, `singleFlight` on `refresh` and `askServer`, `keepEdition`, the held live region, `todaysBreaking`, and the friendly states.
+- *Dropped from N7:* `sync()`'s own conditional asking (`shouldAskServer`). The round asks anyway: outside the Product Feed it calls `refresh({ xp: false })`, which always fetches the edition and breaking story before it redraws. On the Product Feed it calls `sync()` (the News state only), and the hidden News page says nothing. `sync()` is N5's again. `answerOrder` gave way to `newestAnswer`.
+- `signals()` is `store.canSave ? tvSignals(news, todaysBreaking(), N) : null`, so the TV drops yesterday's breaking story after midnight, like the banner.
+
+**`screens.js`.** N5's `--only=room,feed,news,tv` and N7's `--news-only` and `--news=down|drops` both stay. `--news-only` means "only News, morning light, no reading or TV shots".
+
+**Tests.** `test/news-page.test.js` now comes back to the tab the way the round does (`refresh({ xp: false })` outside the feed, `sync()` on it). The overlapping-answer page test is gone: answers can't overlap through the page any more. The rule behind it is covered by N5's `newestAnswer` tests and a source check. N5's source checks were updated to the merged code, keeping what each guards: the round's single path, newest answers only for the edition and breaking story, the timeout on every GET, and the quiet TV until the state loads. 955 tests. Breaking the merged code on purpose (11 ways, including the TV's `signals()` ignoring the breaking story's day) fails at least one test each.
+
+**Chrome, on the merged code** (test Desks on ports 4436 to 4440; Chrome's tab-switch events sent by hand: blur, hidden, then visible, focus).
+- *A tab left open overnight* (on `#news` at 23:00 on 26 Nov; back at 7:10 on the 27th):
+  - With the new edition on the server, it shows "Friday 27 November", "Today's top 3", and the only state ever drawn is fresh.
+  - Without it, "late" is drawn only after the return's GET.
+  - Each return: one GET each to `/api/news`, `/api/breaking`, `/api/state` and `/api/news/state`.
+- *Requests per tab return:*
+  - Room: one each of the four.
+  - News page: one each of the four.
+  - Product Feed: one each to `/api/state` and `/api/news/state`.
+  - Back in the room: one each of the four.
+  - Ten quick returns in a row (each a leave and a return) made three or four rounds, never more GETs than returns.
+  - No page errors.
+- *The TV.* `screens.js --only=tv` passes its step checks (breaking, then dismissed: glow, no badge; then all three read: quiet). The same flow with real saves on a throwaway Desk:
+  - "News · 3 new · breaking story", then "News · 3 new" after dismissing (and still 2.5 s later).
+  - The banner stays hidden when the page opens again.
+  - "News" after reading all three, still so 2.5 s later and after a reload.
+  - `state.json` holds the three reads and the dismissal.
+  - At 00:10 with the server still sending the 27 Nov breaking story, the TV says "News · 3 new" and the banner is hidden.
+- *Screens:* all ten N7 states re-shot to `docs/screens/n7/`.
+
+### N7 closing check fixes (after the tester's pass on cf3fa35)
+
+Each has tests, and each test was checked by putting the old code back (it fails).
+
+1. **A check missed while the Mac slept was skipped.** Every redraw recomputed the next check from now, so the first click after waking moved it past the missed midnight or 5:30 to 6:30 checks to the next midnight. Until then, yesterday's edition showed as "Today's top 3".
+   - The next check is now counted from the server's last answer: `nextCheckAt(answeredAt ?? now)`.
+   - The wait is `Math.max(1000, Math.min(due - now, 10 min))`, so a check already due runs a second later, never in a tight loop.
+   - Node repro in `test/news-page.test.js`: 23:50, then asleep to 7:30, then a click. Nothing happens at 999 ms; the check runs at 1 s and shows "late".
+   - Chrome: the same, with "Top 3" right after the click, then "Yesterday's top 3" and the panel within a second.
+2. **Nits.**
+   - *Neutral words while held.* `pageState` (news-lib, pure; it replaces news.js's `shownStateNow`) keeps the last answered state when only the clock moved it, in neutral words: "Top 3" (or "Top 2", "Top story", "This edition"), "Three stories, about 3 minutes.", "At a glance", "· 2 more", no panel, no quiet line. Opening `#news` after midnight shows that until the GET answers.
+   - *The sample after a reload.* `seenRealEdition(state)` is true when Snow's saved News state has a real read (`<edition>/<id>`, not `sample-<id>`) or a dismissed breaking story. Then a sample the server falls back to says "**These are sample stories for now.** Your News agent's next edition will replace them." and never "first edition".
+   - *`DESK_TODAY`* is used only if it's a real calendar date (`isCalendarDate`). `2026-02-31` is ignored, so the rule still runs against the real date; before, an impossible date skipped the rule entirely.
+   - *`screens-home --day`* more than a day after today in Toronto is refused, with nothing written. The output says whether the banner will show ("the banner shows only on <day> in Toronto, today" or "not today (<today>)").
+   - *Logging at midnight.* `watchedFile` checks a file again when only its `checkKey` (the day) changed, but counts it as a change, and so logs it, only if the result (ok, and its errors) differs. An unchanged result is the same object, so last-good isn't touched either. A file that changed on disk is still a change, as before.
+   - *Hidden tab.* No checks run while `document.visibilityState` is hidden. Coming back (app.js's round) asks the server and its redraw starts them again.
+   - *Clean-up.* The unused `shownState` is gone.
+- Chrome after these fixes: the overnight tab (fresh only when the edition landed; "late" only after the GET when it didn't), and one GET each per tab return (room and News page: the four routes; Product Feed: the two state routes), as before. No page errors.
+
+### N7 merged with N6, Games G1 to G6 and S5 (main at 49c8d83)
+
+**Conflicts:** `app/style.css`, `scripts/screens.js`, `scripts/screens-home.js`, `test/app.test.js` and these notes (the N6 and N7 sections are both whole). `app/news-lib.js` merged cleanly: N6's `loaded` in `tvSignals` sits beside N7's functions.
+- *`style.css`.* N6's contrast work and N7's friendly-state block are both kept. The two News hovers went the same way on both sides (the banner's Read link lightens, the shelf pill darkens), so N6's values are kept: they are live, Snow approved them, and N6's hover audit passed them. The Read link is `rgba(252,251,243,.4)` (N7 had `rgba(255,255,255,.32)`), the pill solid midnight (N7 had `rgba(10,51,35,.3)`). N7's hover test now accepts a midnight pill and checks beige on midnight (7.95:1); N6's test is unchanged.
+- *`screens.js`.* N6's in-page answers for keepalive writes and beacons (on every context) and the parked mouse are kept, with N7's `--news-only` and `--news=down|drops`. New: `--news-only=morning,night` (any lights).
+- *`screens-home.js`.* N6's `--used` works with N7's `--state`, `--day` and `--no-breaking`. Without `--state`, its output is byte-identical to main's script (checked with `diff -r`). With `--state`, the News read is the seeded edition's first story (`<edition>/<id>`), or its first shelf story when it has no top stories.
+- *`app.test.js`.* All 81 test blocks (51 from before, N7's 5, main's 25). The catch-up round check has Games' line and N7's `singleFlight` refresh.
+
+**Clashes the merge didn't flag, and what changed.**
+1. *The banner had gone from N6's audit and screens.* N7's page shows a breaking story only on its own Toronto day (`isBreakingToday`). N6's audit and `screens.js` freeze the clock on 27 November, but a test Desk holds today's story. After the merge the banner, the TV's breaking mark and the Read link's hover were silently no longer measured, and `screens.js` skipped the TV's breaking shots. Both scripts now move `GET /api/breaking`'s `at` to the frozen day, at the same time of day. On `--now`'s own day (as `screens-home` prints for N7's states) nothing changes. Checked: News at 1440 measures 88 text runs again, against 84 on a Desk with no breaking story.
+2. *The status panel's hold.* The audit could measure the News page during the panel's 150 ms hold (hidden, so it was skipped). It now waits for the hold to end, and it finds a page with no edition by its panel (there are no story cards to wait for).
+3. *The desk list and a stale edition.* N6's News row said "3 new" (and the TV glowed) for an edition older than yesterday, while the page says "No new edition since Tuesday." The page's state now reaches the room: `tvSignals(news, breaking, state, { stale })`, with `stale` from the page's own `currentState()`, so a page holding its last answer past midnight holds the room too. `tvLook` counts no unread stories for a stale edition: the TV is quiet, but a breaking story still shows. The row says "No new edition". The other states are unchanged: the sample "3 new" (N5: the sample glows like a real edition); late and early "3 new" (yesterday's stories are the latest); can't reach with the edition kept shows that edition's count; can't reach with no edition says "Not ready yet". Checked in Chrome at 390 for each one. **For Snow:** the TV no longer glows for an edition older than yesterday.
+4. *Layout.* N7's panels, the desk's note and the "Open More stories" button on N6's layout at 390, 844x390 and 768x1024 were checked by eye and by the audit's targets and contrast: nothing is covered and nothing collides. (At 768 the banner's close button wraps under the headline. That is the banner's own layout, the same on main.)
+
+**N7's states in the audit** (`scripts/audit.js`, states pass). These states are measured: fresh, early (at 5:00), late, stale (Tuesday, and a week old), sample, thin (2 stories, and none), and can't reach (the edition kept, and none). Each is forced through `GET /api/news` the way N7's screens force them: the server's own sample, re-dated and no longer marked a sample, or the request made to fail (`drops`: the first answer gets through, then 503s; `down`: every request is refused). Each one is checked against the page's own `#news[data-state]` before it is measured. The audit measures the whole page column (the panel, the heading that names the edition, Wila's line, the note, the no-stories panel and its button, and the glance title) at 1440, 1100 and 390 in every light, and at 844x390 and 768x1024 in the morning. Targets are measured in the morning, and with `--hover` every control is hovered. The states pass now keeps to the sizes `--sizes` names (the default list holds all of them), and `--json` keeps every run of an N7 state.
+
+**The audit's numbers** (final code, f3bdda9; test Desks from `screens-home` (fresh) and `screens-home --used` (used), on ports 4450 and 4451; four runs side by side; each run under `timeout 2400`):
+
+| Run | Fresh Desk | Used Desk |
+| --- | --- | --- |
+| `node scripts/audit.js <url> --views=news` (every default size, every light, every pass that applies to News) | exit 0, 994 s | exit 0, 994 s |
+| `... --views=news --sizes=1440x900,1100x800 --hover` | exit 0, 582 s | exit 0, 582 s |
+
+The first pair of default runs was on the same audit before the room's stale-edition change. That change doesn't touch the News page. Those runs also passed (exit 0, 963 and 966 s), with the same numbers.
+
+Each default run takes 176 contrast measurements (12,149 text runs) and measures 776 controls for a finger. It also makes 6 classic-scrollbar checks. Nothing is under 4.5:1, nothing is under a 44px finger, and nothing reaches past the window's edge. The hover runs hovered 654 controls on each Desk (the page and every N7 state at 1440 and 1100, in every light): none was skipped, and none was under 4.5:1.
+
+The worst text in every state is the same on both Desks to two decimals. It is N6's known glance caption "stories", in golden light at 1100 (N6's notes give 4.59 on main). N7's own words are higher:
+
+| State | Worst on the page | N7's own words (panel, heading, Wila's line, note, shelf invitation, glance title) |
+| --- | --- | --- |
+| fresh | 4.60 "stories" | 4.79 "Today at a glance" (golden, 1100) |
+| early (5:00) | 4.60 "stories" | 4.78 "At a glance"; Wila's line with "This morning's edition lands around 5:30." 4.83 (night, 1440) |
+| late | 4.59 "stories" | 4.78 "At a glance"; "Yesterday's top 3" 4.94 (night, 1440) |
+| stale (Tuesday) | 4.59 "stories" | 4.78 "At a glance"; "Tuesday's top 3" 4.97 (night, 1440) |
+| stale (a week) | 4.59 "stories" | 4.78 "At a glance"; "The 19 November edition" 5.18 (night, 1440) |
+| sample | 4.61 "stories" | 4.79 "Today at a glance"; "Today's top 3" 5.45 |
+| thin (2 stories) | 4.66 "stories" | 4.78 "Today at a glance"; "Today's top 2" 5.84; the desk's note 11.74 |
+| thin (no stories) | 4.61 "stories" | 4.73 "Today at a glance"; "There are 4 more stories on the shelf." 5.88; "Open More stories" 7.61 |
+| can't reach (edition kept) | 4.59 "stories" | 4.78 "Today at a glance" |
+| can't reach (no edition) | 4.67 "stories" | 4.88 "Today at a glance" (night, 1100) |
+
+The status panels' words (late, stale, sample, can't reach) are 11.75 at worst: dark text on frost. Nothing in N7's states needed a fix.
+
+**Tests.** 1,557 pass (`npm test`; 1,540 straight after the merge). New: `test/design-scripts.test.js` (static checks on the audit's N7 states, the breaking story moved to the frozen day, the hold, and both sides' write protection in the audit and `screens.js`; `--news-only=` refusals); `--used` alone and with `--state` in `test/screens-home.test.js`; the stale edition in the room in `test/news-lib.test.js`, `test/tv-lib.test.js`, `test/news-page.test.js` and `test/app.test.js`. Each fails when its part of the fix is taken out.
+
+**Screens re-shot** on the merged code into `docs/screens/n7/` (each state on its own test Desk made with `--day=2026-11-30`, shot with `--now=2026-11-30T10:00:00-05:00`, early at 5:00, on port 4452). Every Desk was byte-identical before and after its shots (md5 of every file, taken after the server's first load). Each state is shot at 1440 and 390 in morning light, first screen and full page. Fresh and both can't-reach states are also shot at night (at 1440 as asked, and at 390 too).
+
+`docs/screens/n7/`, 52 files: `<state>-news-morning-1440.png`, `-1440-screen.png`, `-390.png` and `-390-screen.png` for `early`, `fresh`, `late`, `sample`, `stale`, `stale-week`, `thin-0`, `thin-2`, `unreachable` (the edition kept) and `unreachable-none` (no edition), plus `<state>-news-night-{1440,390}{,-screen}.png` for `fresh`, `unreachable` and `unreachable-none`. Each shot's `#news[data-state]` was the state it names (thin ones are `fresh`). PNGs stay out of git.
+
+### N7 fixes after the merge's closing check (on eeb215e)
+
+The tester and the attacker both passed eeb215e with no blockers. These are the seven things they asked for. Each has tests, and each test fails with its fix taken out.
+
+1. **A stale edition plus a failed fetch lit the TV.** After a 503 or a refused connection the page's state is "can't reach", so `signals()` stopped calling the kept edition stale: the room said "News · 3 new" and glowed over a three-day-old edition. Now `signals()` judges the edition by its own date: `keptEditionState()` is `pageState` with `fetchFailed: false`, held like the page's until the server answers. Tests in `test/news-page.test.js`: stale, then 503; stale, then refused; a fresh edition kept under the panel still counts its unread stories.
+2. **The row and the TV's name with a breaking story.** A stale edition, or no edition, showed only "breaking story". `newsWords` in `tv-lib.js` now words both, from the signals:
+
+   | State | Desk-list row | TV's name (its full tag) |
+   | --- | --- | --- |
+   | unread | 3 new · breaking story | News · 3 new · breaking story |
+   | stale | No new edition · breaking story | News · No new edition · breaking story |
+   | no edition | Not ready yet · breaking story | News · Not ready yet · breaking story |
+   | all read | All read · breaking story | News · breaking story |
+   | no top stories | breaking story | News · breaking story |
+
+   Without a breaking story, the same words without " · breaking story". The TV's name now also says "No new edition" or "Not ready yet" (it said just "News"). An all-read TV is still just "News", as N5 made it.
+   - The mark, the glow and the short tag on phones ("News", "News · 3 new") are unchanged. The row is bold while something is new: unread stories, or a breaking story.
+   - Measured in Chrome: the row never clips at 320, 360, 375, 390 or 430. (Corrected in the last round below: at 320 to 360 the longest rows broke inside "breaking story", not at the dot. They now break only after the dot.) The hovered tag with a mouse at 1024, 1280 and 1440 is one line, inside the painting, and nothing is painted over its letters.
+   - The audit's states pass now measures the desk list with the two longest rows at 390 in every light, and at 844x390 and 768x1024 in the morning.
+3. **The sample's date line** read "Monday 7 December", the sample file's made-up date a week ahead. While the sample shows, the date line is today's in Toronto: "Monday 30 November · Morning edition · Sample stories" (`dateLine` in `news-lib.js`). A real edition keeps its own date. The sample file is unchanged.
+4. **The room checks by itself.** While the room is on screen, News's midnight and 5:30 to 6:30 checks run there too. The checks run while `#news` or the room shows (`roomShown`), `renderRoom` ends with `news.watch()`, and each check's answer redraws the room (`onChecked`). They are counted from the last answer and stop on another desk or a hidden tab, as on the News page. Fake-clock test: stale at 5:50, the edition written at 5:55, and "3 new" (TV "News · 3 new") by 6:01 with no tab return. On another desk nothing is asked.
+5. **`editionLine` names the year** when the edition isn't from this year in Toronto: "Tuesday 1 January 2019 · Morning edition". New Year's Eve at 21:00 in Toronto is still this year.
+6. **Early-state shots have no breaking story.** `screens-home --state=early` writes yesterday's edition and no breaking story, and prints the shoot command at 5:00. The audit's early state answers no breaking story either.
+7. **The ~/agent-house guard in `screens-home` compares real paths.** Symlinks are followed (the real path of the nearest part that exists). Letter case is ignored on macOS and Windows. The same folder is also matched by device and inode. A symlink that leads nowhere is refused. Every file the script writes or removes is checked before anything is touched, which also covers a test Desk whose `desks` folder was later swapped for a symlink.
+   - The tests use a pretend HOME with its own agent-house, never the real one, and cover: `AGENT-HOUSE/x`, `Agent-House`, `HOME/agent-house/x`, a symlink into it, a symlink to the home holding it, a dangling symlink into it, and a swapped `desks` folder. In every case the pretend agent-house is unchanged, Snow's pretend `news.json` included.
+   - Against the old guard, the case, symlink and swapped-folder tests fail.
+
+**Checked after these fixes** (the app at f50a7a8; the room runs with the audit's desk-list states at 390 only, as committed after it, since the list shows up to 720px wide; the same test Desks on ports 4450 and 4451, md5-identical before and after; four runs side by side, each under `timeout 2400`).
+
+| Run | Fresh | Used |
+| --- | --- | --- |
+| News view, default sizes and lights | exit 0, 997 s | exit 0, 994 s |
+| Room view, contrast and states (`--passes=contrast,states`) | exit 0, 224 s | exit 0, 219 s |
+
+- `npm test`: 1,576 pass.
+- News: no text under 4.5:1 and no control under a 44px finger. The worst per state is unchanged (4.59 to 4.67, the glance caption "stories"). The early state now has no banner (80 runs, not 84); its worst is Wila's line with the 5:30 note, 4.83 at night at 1440.
+- Room: no text under 4.5:1 and none of 1,146 controls under a finger, on each Desk. The desk list with "No new edition · breaking story" and with "Not ready yet · breaking story" at 390 in every light is worst at 4.80 on the used Desk (its Product Feed row, "All read") and 5.13 on the fresh one; the News row itself is above that.
+
+**Screens re-shot** (test Desks in `.tmp-n7/s2` on port 4452, each md5-identical before and after its shots):
+- `sample-news-morning-{1440,390}{,-screen}.png`: today's date on the sample.
+- `early-news-morning-{1440,390}{,-screen}.png`: no banner at 5:00 (`--state=early`).
+- New:
+  - `stale-desklist-390.png` and `stale-breaking-desklist-390.png`: the desk list alone, at twice the pixels.
+  - `stale-room-morning-{390,1440}.png` and `stale-breaking-room-morning-{390,1440}.png`: the room, with the TV quiet; with the breaking story, the TV's mark shows.
+
+Not changed here: two tabs marking the same story read at the same instant pay XP twice (a known follow-up, not N7's).
+
+### N7 last small round (on c3a8057)
+
+The re-check passed all seven fixes. Six small things followed, each with tests that fail with its fix taken out.
+
+1. **The row breaks only after the dot.** At 320 to 360 it broke inside "breaking story" ("No new edition · breaking" / "story"). `newsWords` now also gives `rowShown`: each part's spaces are no-break spaces, and the dot is joined to the part before it, so the only place to break is after "·". The row draws `rowShown`; its aria-label keeps the normal words. Measured in Chrome:
+
+   | Width | Stale, breaking story | No edition, breaking story | All read, breaking story |
+   | --- | --- | --- | --- |
+   | 320 | "No new edition ·" / "breaking story" | "Not ready yet ·" / "breaking story" | "All read ·" / "breaking story" |
+   | 340 | "No new edition ·" / "breaking story" | "Not ready yet ·" / "breaking story" | one line |
+   | 360 | "No new edition ·" / "breaking story" | one line | one line |
+
+   "3 new · breaking story" fits on one line at every width. Nothing clips.
+2. **"News" keeps its width at 320.** It was squeezed to 30px; it needs 38. `.dl.open .dlname{flex-shrink:0}`, so the state wraps instead. Measured: 38px at 320, 340 and 360.
+3. **No redraw mid-zoom.** The 750ms zoom into a desk counts as leaving the room (`roomShown` also needs `#frame` without `.zoom`). Back in the room, the checks start again once the zoom has gone (`news.watch()` after it is removed).
+4. **Hard links in a test Desk.** A file in a test Desk hard-linked to one in agent-house has the same inode, so its real path says nothing. Every file `screens-home` writes is now removed first and created new (`writeNew`, flag `wx`), so a hard link is unlinked, never written through. The test (pretend HOME) hard-links the marker, `breaking.json`, `news.json` and both `state.json` files (with `--used`): each agent-house file is unchanged and keeps its own inode. A line in the script says the guard is check-then-write, not atomic (a race needs a hostile process; not defended).
+5. **The News state couldn't load, the edition did.** The room said "Not ready yet" while the page showed today's stories. `signals()` now gives `tvSignalsWithoutState`: no story counted as unread (her reads are unknown, so no glow and no count). Whether an edition loaded still counts, and so does a known breaking story, as the page shows them. The TV is "News" (or "News · breaking story", with its mark) and the row is empty (or "breaking story"). With no edition either, it is still "Not ready yet".
+6. **An edition dated two or more days ahead** (a wrong clock): the page says today's is still being written, so the room now says "Not ready yet", not "No new edition" (`editionAhead` in `news-lib.js`, the `ahead` signal). The TV stays quiet.
+
+**Checked.**
+- `npm test`: 1,587 pass.
+- Room view (`--views=room --passes=contrast,states`, each under `timeout 1200`, test Desks on 4450 and 4451, md5-identical before and after): fresh exit 0 in 213 s, used exit 0 in 210 s. Nothing is under 4.5:1 and no control is under a finger. The desk list with the two long News rows at 390 is worst at 5.13 (fresh) and 4.80 (used; its Product Feed row, "All read").
+
+**Screens re-shot:** `stale-desklist-390.png` and `stale-breaking-desklist-390.png`, and a new `stale-breaking-desklist-360.png` ("No new edition ·" / "breaking story"). Test Desks in `.tmp-n7/s2`, port 4452, each md5-identical before and after.
+
+Not N7: Wila's room line before sunrise says "Evening" (it follows the light): a follow-up.

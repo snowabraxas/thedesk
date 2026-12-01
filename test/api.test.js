@@ -45,8 +45,9 @@ after(() => {
   }
 });
 
+// The News fixtures are dated 7 December 2026, so the server's clock is that afternoon unless a test says otherwise.
 async function start(options) {
-  const server = createServer({ log: quiet, ...options });
+  const server = createServer({ log: quiet, now: () => NEWS_NOW, ...options });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   return { server, port: server.address().port };
 }
@@ -467,6 +468,15 @@ describe('GET /api/news', () => {
     assert.deepEqual(res.json, newsEdition('2026-12-07'));
     assert.equal('sample' in res.json, false);
     assert.ok(fs.readFileSync(lastGoodPath(deskHome, 'news')).equals(fs.readFileSync(newsPath(deskHome))));
+  });
+
+  test("the server's clock refuses an edition more than a day ahead in Toronto (a typo never shows or becomes last-good)", async () => {
+    writeJson(newsPath(deskHome), newsEdition('2026-12-09'));
+    const res = await request(port, { path: '/api/news' });
+    assert.equal(res.headers['x-desk-news-source'], 'sample');
+    assert.equal(fs.existsSync(lastGoodPath(deskHome, 'news')), false);
+    writeJson(newsPath(deskHome), newsEdition('2026-12-08'));
+    assert.equal((await request(port, { path: '/api/news' })).headers['x-desk-news-source'], 'live', 'a day ahead is fine');
   });
 
   test('a bad news.json keeps the last good edition showing, even after a restart', async () => {

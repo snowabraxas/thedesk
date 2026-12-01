@@ -468,6 +468,96 @@ describe('createNewsLoader: which edition GET /api/news serves', () => {
   });
 });
 
+describe('createNewsLoader with a clock: an edition more than a day ahead never shows or becomes last-good', () => {
+  const clock = (iso) => { let now = Date.parse(iso); return { now: () => now, set: (next) => { now = Date.parse(next); } }; };
+
+  test('live: a day ahead is served; two days ahead is refused (logged once, saying why) and never copied to last-good', async () => {
+    const h = deskHome();
+    const c = clock('2026-12-07T15:00:00-05:00');
+    h.writeNews(edition('2026-12-08'));
+    const r = recorder();
+    const loader = createNewsLoader(h.home, { ...r, now: c.now });
+    assert.equal((await loader.load()).source, 'live');
+    h.writeNews(edition('2026-12-09'));
+    const shown = await loader.load();
+    assert.equal(shown.source, 'last-good');
+    assert.equal(shown.news.edition, '2026-12-08');
+    assert.match(fs.readFileSync(lastGoodPath(h.home, 'news'), 'utf8'), /"edition": "2026-12-08"/, 'last-good kept the 8th');
+    assert.equal(r.errors.length, 1);
+    assert.match(r.errors[0], /isn't a valid edition, so it keeps showing the last good edition \(2026-12-08\)/);
+    assert.match(r.errors[0], /edition: must be the date of the morning it's for, at most a day after today in Toronto \(got "2026-12-09"; today is 2026-12-07\)/);
+    await loader.load();
+    assert.equal(r.errors.length, 1, 'once per change');
+  });
+
+  test('the next day, the same file is checked again and served (no restart, no change to the file)', async () => {
+    const h = deskHome();
+    const c = clock('2026-12-07T15:00:00-05:00');
+    h.writeNews(edition('2026-12-09'));
+    const loader = createNewsLoader(h.home, { ...recorder(), now: c.now });
+    assert.equal((await loader.load()).source, 'sample');
+    c.set('2026-12-08T00:00:00-05:00');
+    assert.equal((await loader.load()).source, 'live');
+  });
+
+  test('a new Toronto day checks the files again but logs only what changed: nothing for a file whose result is the same', async () => {
+    const h = deskHome();
+    const c = clock('2026-12-07T23:00:00-05:00');
+    h.writeNews(edition('2026-12-07'));
+    h.writeEdition('2026-12-05.json', broken('2026-12-05'));
+    h.writeLastGood(broken('2026-12-04'));
+    const r = recorder();
+    const loader = createNewsLoader(h.home, { ...r, now: c.now });
+    assert.equal((await loader.load()).source, 'live');
+    assert.equal(r.infos.length, 1, 'showing the 7th');
+    const errors = r.errors.length;
+    c.set('2026-12-08T00:30:00-05:00');
+    assert.equal((await loader.load()).source, 'live');
+    c.set('2026-12-09T00:30:00-05:00');
+    assert.equal((await loader.load()).source, 'live');
+    assert.equal(r.infos.length, 1, 'no new "showing" line at midnight');
+    assert.equal(r.errors.length, errors, 'no new error lines either');
+  });
+
+  test('a broken file stays logged once across midnights; a refused file that becomes valid is logged once, when it does', async () => {
+    const h = deskHome();
+    const c = clock('2026-12-07T23:00:00-05:00');
+    h.writeNews(broken('2026-12-07'));
+    const r = recorder();
+    const loader = createNewsLoader(h.home, { ...r, now: c.now });
+    await loader.load();
+    assert.equal(r.errors.length, 1);
+    c.set('2026-12-08T00:30:00-05:00');
+    await loader.load();
+    assert.equal(r.errors.length, 1, 'the same problems: not logged again');
+    h.writeNews(edition('2026-12-10')); // two days ahead: refused
+    await loader.load();
+    assert.equal(r.errors.length, 2);
+    c.set('2026-12-09T00:30:00-05:00'); // now a day ahead: valid, the same file
+    assert.equal((await loader.load()).source, 'live');
+    assert.equal(r.infos.filter((m) => /showing the 2026-12-10 edition/.test(m)).length, 1, 'logged once, when it became valid');
+    await loader.load();
+    assert.equal(r.infos.filter((m) => /showing the 2026-12-10 edition/.test(m)).length, 1);
+  });
+
+  test('last-good.json and editions/ from the future are skipped too', async () => {
+    const h = deskHome();
+    h.writeLastGood(edition('2026-12-20'));
+    h.writeEdition('2026-12-21.json', edition('2026-12-21'));
+    h.writeEdition('2026-12-06.json', edition('2026-12-06'));
+    const r = recorder();
+    const shown = await createNewsLoader(h.home, { ...r, now: () => NOW }).load();
+    assert.equal(shown.source, 'edition:2026-12-06.json');
+    assert.equal(r.errors.filter((e) => /at most a day after today/.test(e)).length, 2);
+  });
+
+  test('without a clock (as in older tests) the rule is skipped', async () => {
+    const h = deskHome();
+    h.writeNews(edition('2099-12-09'));
+    assert.equal((await createNewsLoader(h.home, recorder()).load()).source, 'live');
+  });
+});
+
 describe('today in Toronto', () => {
   test('torontoDate follows Toronto across midnight, in winter and in summer time', () => {
     assert.equal(torontoDate(Date.parse('2026-12-07T04:59:59Z')), '2026-12-06');

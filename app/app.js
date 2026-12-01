@@ -8,7 +8,7 @@ import {
 } from './lib.js';
 import { createNewsPage } from './news.js';
 import { createGamesPage } from './desks/games/page.js';
-import { createRefresher, readSignals, tvLook } from './tv-lib.js';
+import { createRefresher, newsWords, readSignals } from './tv-lib.js';
 import { ellipsePoints, layoutLabels, maxLabels, roomFor } from './map-lib.js';
 
 /* ================= constants ================= */
@@ -234,8 +234,9 @@ function renderRoom() {
   if (!ready) return;
   const unread = feed.articles.filter(a => !own(S.read, a.id)).length;
   // The TV: its screen glows while today's top stories are unread; a rosy mark while a breaking story waits.
+  // Its name and its desk-list row say the News page's state and the breaking story together (newsWords).
   const signals = readSignals(news.signals);
-  const tv = tvLook(signals);
+  const tv = newsWords(signals);
   OBJECTS.forEach(o => {
     const b = document.querySelector(`.hs[data-id="${o.id}"]`); if (!b) return;
     const tag = b.querySelector('.tag');
@@ -257,14 +258,17 @@ function renderRoom() {
     const row = document.querySelector(`.dl[data-id="${o.id}"]`);
     if (row) {
       // "All read" only when there is an edition and every story in it is read; nothing loaded yet
-      // (Wila says the Product Feed is still being set up; the News edition or state couldn't be fetched)
-      // says so; an edition with no stories says nothing.
-      const total = isFeed ? feed.articles.length : isTv ? (signals && signals.loaded !== false ? signals.total : -1) : 0;
+      // (Wila says the Product Feed is still being set up) says so; an edition with no stories says
+      // nothing. The News row comes from newsWords (tv-lib.js): "3 new", "No new edition" (a stale
+      // edition, as its page says), "Not ready yet", "All read", each with " · breaking story" while one waits.
+      const total = isFeed ? feed.articles.length : 0;
       const fresh = label.startsWith(`${o.name} · `) ? label.slice(o.name.length + 3) : '';
-      const state = o.go ? (fresh || (total > 0 ? 'All read' : total < 0 || (isFeed && !total) ? 'Not ready yet' : '')) : locked ? `level ${o.lock}` : 'coming soon';
-      row.querySelector('.dlstate').textContent = o.go ? state : locked ? `· level ${o.lock}` : '';
+      const state = o.go ? (isTv ? tv.row : fresh || (total > 0 ? 'All read' : total < 0 || (isFeed && !total) ? 'Not ready yet' : '')) : locked ? `level ${o.lock}` : 'coming soon';
+      // The News row as drawn keeps "No new edition" and "breaking story" whole (tv.rowShown); its name reads normally.
+      row.querySelector('.dlstate').textContent = o.go ? (isTv ? tv.rowShown : state) : locked ? `· level ${o.lock}` : '';
       row.setAttribute('aria-label', state ? `${o.name} · ${state}` : o.name);
-      row.classList.toggle('new', !!o.go && !!fresh);
+      // Bold while there is something new: unread stories or articles, or a breaking story.
+      row.classList.toggle('new', !!o.go && (isTv ? tv.on || tv.breaking : !!fresh));
     }
     let badge = b.querySelector('.badge');
     if (isFeed && unread) { if (!badge) { badge = document.createElement('span'); badge.className = 'badge'; b.appendChild(badge); } badge.textContent = unread; }
@@ -275,6 +279,8 @@ function renderRoom() {
   $('#lvlText').textContent = 'Level ' + level();
   $('#lvlFill').style.width = (S.xp % 100) + '%';
   $('#wilaLine').textContent = wilaLine(p, unread, feed.articles.length > 0);
+  // The room on screen keeps News's midnight and 5:30 to 6:30 checks going, so its TV and row pick up a new edition.
+  news.watch();
 }
 
 /* ================= navigation ================= */
@@ -300,7 +306,8 @@ function route() {
   // Back in the room: what was read or dismissed shows at once, then a fresh catch-up round fetches the
   // edition and breaking story again (a new morning edition, a new breaking story) and the TV redraws.
   // A failed fetch keeps what was there; the room redraws either way.
-  else { requestAnimationFrame(() => requestAnimationFrame(() => $('#frame').classList.remove('zoom'))); renderRoom(); if (ready) catchUp({ force: true }); }
+  // (The checks start again once the zoom has gone: the room counts as on screen only then.)
+  else { requestAnimationFrame(() => requestAnimationFrame(() => { $('#frame').classList.remove('zoom'); news.watch(); })); renderRoom(); if (ready) catchUp({ force: true }); }
 }
 
 /* ================= the feed ================= */
@@ -667,7 +674,12 @@ setInterval(() => { if (!preview) renderRoom(); }, 60e3);
 /* ================= the News desk ================= */
 // Its page lives in news.js. Reading a story pays XP through the same award() as the feed, so XP,
 // level and the streak stay in Product Feed's state.
-const news = createNewsPage({ award, toast, isReady: () => ready, canAward: () => store.canSave, reloadXpState: reloadState });
+// While the room is on screen, News's timed checks (midnight, 5:30 to 6:30) run there too and redraw it.
+const news = createNewsPage({
+  award, toast, isReady: () => ready, canAward: () => store.canSave, reloadXpState: reloadState,
+  // Zooming into a desk (750 ms) counts as leaving the room: no redraw mid-zoom.
+  roomShown: () => !$('#room').hidden && !$('#frame').classList.contains('zoom'), onChecked: () => { if (!$('#room').hidden) renderRoom(); },
+});
 
 /* ================= the Games desk ================= */
 // Its page lives in desks/games/page.js: the world, the quest path and today's game window. Its

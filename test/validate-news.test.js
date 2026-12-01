@@ -15,15 +15,18 @@ const BREAKING_FIXTURE = path.join(REPO_ROOT, 'test', 'fixtures', 'news', 'break
 const edition = () => JSON.parse(fs.readFileSync(NEWS_FIXTURE, 'utf8'));
 const breaking = () => JSON.parse(fs.readFileSync(BREAKING_FIXTURE, 'utf8'));
 
+// The fixtures are dated 7 December 2026: "today" for the CLI here (an edition may be at most a day ahead).
+const TODAY = { DESK_TODAY: '2026-12-07' };
+
 function run(args, env = {}) {
-  const cleanEnv = { ...process.env, ...env };
+  const cleanEnv = { ...process.env, ...TODAY, ...env };
   delete cleanEnv.npm_lifecycle_event;
   delete cleanEnv.INIT_CWD;
   return spawnSync(process.execPath, [SCRIPT, ...args], { cwd: REPO_ROOT, env: cleanEnv, encoding: 'utf8' });
 }
 
 /** `npm run validate-news -- <args>`, typed in `cwd`, the way the agent runs it. */
-const runNpm = (args, options) => runNpmScript('validate-news', args, options);
+const runNpm = (args, options = {}) => runNpmScript('validate-news', args, { ...options, env: { ...TODAY, ...options.env } });
 
 describe('npm run validate-news', () => {
   let dir;
@@ -38,6 +41,33 @@ describe('npm run validate-news', () => {
     fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value, null, 2));
     return file;
   };
+
+  test('refuses an edition dated more than a day after today in Toronto, and says why', () => {
+    const file = write(path.join('ahead', 'news.json'), { ...edition(), edition: '2026-12-09' });
+    const r = run([file]);
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, '');
+    assert.equal(r.stderr, `invalid: ${file}\n  - edition: must be the date of the morning it's for, at most a day after today in Toronto (got "2026-12-09"; today is 2026-12-07)\n`);
+    assert.equal(run([write(path.join('ahead1', 'news.json'), { ...edition(), edition: '2026-12-08' })]).stdout, 'valid\n', 'a day ahead is fine');
+  });
+
+  test('uses the real date in Toronto unless DESK_TODAY says otherwise', () => {
+    const file = write(path.join('far', 'news.json'), { ...edition(), edition: '2099-01-01' });
+    const r = run([file], { DESK_TODAY: '' });
+    assert.equal(r.status, 1);
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    assert.match(r.stderr, new RegExp(`got "2099-01-01"; today is (${today}|\\d{4}-\\d{2}-\\d{2})\\)`));
+    assert.equal(run([file], { DESK_TODAY: '2098-12-31' }).status, 0);
+    assert.equal(run([file], { DESK_TODAY: 'tomorrow' }).status, 1, 'a DESK_TODAY that is not a date is ignored');
+  });
+
+  test('DESK_TODAY must be a real calendar date; 2026-02-31 is ignored, so the real date still guards', () => {
+    const file = write(path.join('feb31', 'news.json'), { ...edition(), edition: '2099-01-01' });
+    const r = run([file], { DESK_TODAY: '2026-02-31' });
+    assert.equal(r.status, 1, 'not skipped: the rule still runs, against the real date');
+    assert.doesNotMatch(r.stderr, /today is 2026-02-31/);
+    assert.match(r.stderr, /got "2099-01-01"; today is \d{4}-\d{2}-\d{2}\)/);
+  });
 
   test('prints "valid" and exits 0 for a good edition', () => {
     const r = run([NEWS_FIXTURE]);

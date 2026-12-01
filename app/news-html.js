@@ -100,9 +100,52 @@ export function glanceHtml(g) {
   };
 }
 
-/** No top stories: a friendly card (N7 brings the full set of friendly states). */
-export function noStoriesHtml(hasEdition) {
-  return hasEdition
-    ? '<div class="empty-state frost"><p><strong>No top stories in this edition.</strong> The News desk sent it without any.</p></div>'
-    : '<div class="empty-state frost"><p><strong>Today’s edition is still being written.</strong> Wila will let you know when it lands.</p></div>';
+/* ---------- friendly states (N7) ---------- */
+
+// The status panel's icons, one per kind of state (static markup). Late and stale: the newsroom
+// from the approved design; sample: a page of stories; can't reach: a signal.
+const stateIcon = (paths) => `<svg class="nstateic" viewBox="0 0 32 32" aria-hidden="true" focusable="false">${paths}</svg>`;
+const STATE_ICON = {
+  late: stateIcon('<path d="M6 26h20M9 26V12h14v14M12 12V7h8v5"/>'),
+  sample: stateIcon('<path d="M8 5h11l5 5v17H8z"/><path d="M12 15h8M12 19h8M12 23h5"/>'),
+  unreachable: stateIcon('<path d="M5 13a16 16 0 0 1 22 0M9 17.5a10 10 0 0 1 14 0M13 22a4 4 0 0 1 6 0"/><path d="M16 26.5v.01"/>'),
+};
+
+/**
+ * The status panel's inside, from news-lib's editionState: a calm line in the newsroom voice, its
+ * first sentence in bold. '' when the edition needs no word (fresh or early). Our own copy, escaped anyway.
+ */
+export function statusHtml(es) {
+  if (!es || !es.status) return '';
+  const icon = STATE_ICON[es.state] || STATE_ICON.late;
+  return `<div class="nstate frost">${icon}<p><strong>${esc(es.status.lead)}</strong> ${esc(es.status.text)}</p></div>`;
+}
+
+/** The News desk's note in its own small frost panel: "From the News desk: …". '' for no note. */
+export function deskNoteHtml(note) {
+  return note ? `<p class="ndesknote frost"><strong>From the News desk:</strong> ${esc(note)}</p>` : '';
+}
+
+/**
+ * No top stories: one friendly panel, never empty cards. It shows the desk's note (the contract asks
+ * for one) and, when the shelf has stories, a button to open it ("Go to" once it's open).
+ */
+export function noStoriesHtml({ note = '', more = 0, shelfOpen = false } = {}) {
+  const said = note
+    ? `<p><strong>From the News desk:</strong> ${esc(note)}</p>`
+    : '<p><strong>No top stories in this edition.</strong> The News desk sent it without any.</p>';
+  const count = Number.isInteger(more) && more > 0 ? more : 0;
+  const shelf = count
+    ? `<div class="nemptymore"><p>${count === 1 ? 'There’s 1 more story' : `There are ${count} more stories`} on the shelf.</p><button type="button" class="ab nshelfgo" data-news-go="shelf">${shelfOpen ? 'Go to' : 'Open'} More stories</button></div>`
+    : '';
+  return `<div class="empty-state frost nempty">${said}${shelf}</div>`;
+}
+
+/**
+ * The top stories column: the cards, with the desk's note above them when it sent fewer than 3, or
+ * the no-stories panel when it sent none. view: buildNewsView's; shelfOpen: Snow's shelf is open.
+ */
+export function topStoriesHtml(view, { shelfOpen = false } = {}) {
+  if (!view.top.length) return noStoriesHtml({ note: view.note, more: view.more.length, shelfOpen });
+  return (view.thin ? deskNoteHtml(view.note) : '') + view.top.map(storyCardHtml).join('');
 }

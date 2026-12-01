@@ -410,6 +410,53 @@ describe('validateNews: the rules', () => {
   });
 });
 
+describe('validateNews: an edition dated at most a day ahead (given today in Toronto)', () => {
+  const dated = (date) => ({ ...edition(), edition: date });
+  test('today, a day ahead (a clock a little ahead) and any past day pass', () => {
+    for (const date of ['2026-12-07', '2026-12-08', '2026-12-06', '2025-01-01']) assert.deepEqual(validateNews(dated(date), { today: '2026-12-07' }), VALID, date);
+  });
+
+  test('more than a day ahead is refused, saying why', () => {
+    assert.deepEqual(validateNews(dated('2026-12-09'), { today: '2026-12-07' }), {
+      ok: false,
+      errors: ['edition: must be the date of the morning it\'s for, at most a day after today in Toronto (got "2026-12-09"; today is 2026-12-07)'],
+    });
+    assert.equal(validateNews(dated('2027-12-07'), { today: '2026-12-07' }).ok, false, 'a typo in the year');
+  });
+
+  test('across a month and a year', () => {
+    assert.equal(validateNews(dated('2027-01-01'), { today: '2026-12-31' }).ok, true);
+    assert.equal(validateNews(dated('2027-01-02'), { today: '2026-12-31' }).ok, false);
+    assert.equal(validateNews(dated('2026-03-01'), { today: '2026-02-28' }).ok, true);
+    assert.equal(validateNews(dated('2026-03-02'), { today: '2026-02-28' }).ok, false);
+  });
+
+  test('without today (or with a date that is not real) the rule is skipped: the validator alone stays pure', () => {
+    assert.deepEqual(validateNews(dated('2099-12-07')), VALID);
+    assert.deepEqual(validateNews(dated('2099-12-07'), { today: 'today' }), VALID);
+    assert.deepEqual(validateNews(dated('2099-12-07'), { today: '2026-02-30' }), VALID);
+  });
+
+  test('an edition date that is not real gets its own message, not this one', () => {
+    assert.deepEqual(validateNews(dated('2026-02-30'), { today: '2026-02-27' }).errors, ['edition: must be a real calendar date like YYYY-MM-DD (got "2026-02-30")']);
+  });
+
+  test('checkNewsFile and checkNewsDeskFile pass today through; breaking stories are not affected', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'the-desk-news-ahead-'));
+    try {
+      const file = path.join(dir, 'news.json');
+      fs.writeFileSync(file, JSON.stringify(dated('2026-12-09')));
+      assert.equal((await checkNewsFile(file)).ok, true);
+      assert.equal((await checkNewsFile(file, { today: '2026-12-08' })).ok, true);
+      assert.match((await checkNewsFile(file, { today: '2026-12-07' })).errors[0], /at most a day after today in Toronto/);
+      assert.equal((await checkNewsDeskFile(file, { today: '2026-12-07' })).ok, false);
+      assert.equal((await checkBreakingFile(BREAKING_FIXTURE, { today: '2020-01-01' })).ok, true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('validateBreaking', () => {
   test('accepts a valid breaking story', () => {
     assert.deepEqual(validateBreaking(breaking()), VALID);

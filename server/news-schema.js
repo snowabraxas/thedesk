@@ -5,6 +5,8 @@
 //   - fewer than 3 stories needs a note saying why;
 //   - story ids are unique across stories and more, and ranks are unique across the edition;
 //   - dates are real calendar days, and `at` is a real moment;
+//   - given today's date in Toronto (the server and the CLI give it), the edition is dated at most a
+//     day ahead, so a typo like 2027 never becomes the last good edition;
 //   - every source link is a whole https:// link that opens the site it shows, with no user name
 //     or password, and a story doesn't list the same page twice.
 // A far too long list (stories, more, a story's sources) is refused before ajv runs, so a runaway
@@ -143,6 +145,17 @@ function editionDateErrors(edition) {
   return [];
 }
 
+/** How far ahead of today (in Toronto) an edition may be dated: one day, for a clock a little ahead. */
+export const MAX_DAYS_AHEAD = 1;
+
+// today: YYYY-MM-DD in Toronto, or undefined to skip this rule (the validator stays a pure function).
+function aheadErrors(edition, today) {
+  if (!isCalendarDate(today) || typeof edition !== 'string' || !isCalendarDate(edition)) return [];
+  const day = (d) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)));
+  if ((day(edition) - day(today)) / 86_400_000 <= MAX_DAYS_AHEAD) return [];
+  return [`edition: must be the date of the morning it's for, at most a day after today in Toronto (got ${show(edition)}; today is ${today})`];
+}
+
 function foundAtErrors(at) {
   if (typeof at === 'string' && DATE_TIME_PARTS.test(at) && !isDateTime(at)) {
     return [`at: must be a real date and time, like 2026-12-07T12:04:00-05:00 (got ${show(at)})`];
@@ -167,9 +180,12 @@ const tooLongSources = (sources, where) => tooLongError(sources, where, MAX_SOUR
 
 /**
  * Checks a parsed morning edition (news.json). Never throws.
+ * @param {object} news
+ * @param {{ today?: string }} [options] today: YYYY-MM-DD in Toronto. When given, an edition dated
+ *   more than MAX_DAYS_AHEAD after it is refused. The server and `npm run validate-news` give it.
  * @returns {{ ok: boolean, errors: string[] }} errors are short, readable lines, at most MAX_ERRORS.
  */
-export function validateNews(news) {
+export function validateNews(news, { today } = {}) {
   if (!isObject(news)) return { ok: false, errors: ['news: must be a JSON object'] };
   const tooLong = tooLongLists(news);
   if (tooLong.length) return { ok: false, errors: tooLong };
@@ -179,6 +195,7 @@ export function validateNews(news) {
     ...(news.desk === 'product-feed' ? ['this looks like a Product Feed file: run npm run validate-feed'] : []),
     ...schemaErrors(checkNewsSchema, news, NEWS_WORDS),
     ...editionDateErrors(news.edition),
+    ...aheadErrors(news.edition, today),
     ...noteErrors(news),
     ...placed.flatMap(({ story, where }) => storyErrors(story, where)),
     ...duplicates(placed, 'id', (v) => typeof v === 'string'),
@@ -214,8 +231,8 @@ export function isBreakingFile(filePath, value) {
 }
 
 // A valid file comes back under its kind ("news" or "breaking"), without any "sample" key.
-function checkValue(value, kind) {
-  const result = kind === 'breaking' ? validateBreaking(value) : validateNews(value);
+function checkValue(value, kind, today) {
+  const result = kind === 'breaking' ? validateBreaking(value) : validateNews(value, { today });
   return result.ok ? { ...result, [kind]: withoutSample(value) } : result;
 }
 
@@ -225,14 +242,14 @@ const readNewsFile = (filePath, options) => readJsonFile(filePath, { maxBytes: M
 async function checkFile(filePath, kind, options) {
   const read = await readNewsFile(filePath, options);
   if (!read.ok) return read;
-  const result = checkValue(read.value, kind);
+  const result = checkValue(read.value, kind, options.today);
   return result.ok ? { ...result, bytes: read.bytes } : result;
 }
 
 /**
  * Reads, parses and checks a morning edition file. Never throws.
  * @param {string} filePath
- * @param {{ maxBytes?: number, fsp?: typeof fs.promises }} [options]
+ * @param {{ maxBytes?: number, fsp?: typeof fs.promises, today?: string }} [options] today: see validateNews
  * @returns {Promise<{ ok: boolean, errors: string[], news?: object, bytes?: Buffer }>} news has any "sample" key
  *   removed; bytes is the file exactly as read.
  */
@@ -257,5 +274,5 @@ export function checkBreakingFile(filePath, options = {}) {
 export async function checkNewsDeskFile(filePath, options = {}) {
   const read = await readNewsFile(filePath, options);
   const kind = isBreakingFile(filePath, read.ok ? read.value : undefined) ? 'breaking' : 'news';
-  return { ...(read.ok ? checkValue(read.value, kind) : read), kind };
+  return { ...(read.ok ? checkValue(read.value, kind, options.today) : read), kind };
 }

@@ -51,19 +51,38 @@ export async function statKey(file, fsp = fs.promises) {
  * @param {string} file
  * @param {(file: string) => Promise<{ ok: true, value: object, bytes?: Buffer } | { ok: false, errors: string[] }>} check
  *   never throws; a valid value has no "sample" key.
+ * @param {typeof fs.promises} [fsp]
+ * @param {() => string} [checkKey] when the check itself depends on something besides the file (News:
+ *   today's date, for the "at most a day ahead" rule), its current value: a new value checks again.
  * @returns {() => Promise<{ result: object, changed: boolean, missing: boolean }>}
  *   `changed` is true for exactly one caller per change, even when requests overlap, so whoever
- *   gets it does the logging.
+ *   gets it does the logging. A file that changed is a change; a new checkKey alone (a new day) is
+ *   one only if the result differs (ok, and its errors), and an unchanged result is the same object.
  */
-export function watchedFile(file, check, fsp = fs.promises) {
+export function watchedFile(file, check, fsp = fs.promises, checkKey = () => '') {
+  let stat = null;
   let key = null;
   let pending = null;
   return async function checkIfChanged() {
-    const k = await statKey(file, fsp);
+    const s = await statKey(file, fsp);
+    const k = s === MISSING ? MISSING : `${s}|${checkKey()}`;
     if (k === key) return { result: await pending, changed: false, missing: k === MISSING };
+    const sameFile = s === stat && s !== MISSING;
+    const before = pending;
+    stat = s;
     key = k;
-    pending = k === MISSING ? Promise.resolve({ ok: false, errors: ['file not found'] }) : check(file);
-    return { result: await pending, changed: true, missing: k === MISSING };
+    if (!sameFile) {
+      pending = s === MISSING ? Promise.resolve({ ok: false, errors: ['file not found'] }) : check(file);
+      return { result: await pending, changed: true, missing: s === MISSING };
+    }
+    // The same file under a new checkKey: checked again, but only a different result counts as a change.
+    let same = false;
+    pending = Promise.all([before, check(file)]).then(([old, fresh]) => {
+      same = old.ok === fresh.ok && JSON.stringify(old.errors) === JSON.stringify(fresh.errors);
+      return same ? old : fresh;
+    });
+    const result = await pending;
+    return { result, changed: !same, missing: false };
   };
 }
 
@@ -81,14 +100,15 @@ export const reasons = (file, errors) => errors.map((e) => `  - ${e.startsWith(`
  *   without "sample", plus the file's bytes exactly as read.
  * @param {{ error: Function, info?: Function }} [options.log]
  * @param {typeof fs.promises} [options.fsp]
+ * @param {() => string} [options.checkKey] see watchedFile: files are checked again when it changes
  * @returns {{ load: () => Promise<{ value: object, source: string }> }}
  *   source is "live", "last-good", "edition:<YYYY-MM-DD.json>" or "sample".
  */
-export function createEditionLoader({ liveFile, lastGoodFile, editionsDir, samplePath, check, log = console, fsp = fs.promises }) {
+export function createEditionLoader({ liveFile, lastGoodFile, editionsDir, samplePath, check, log = console, fsp = fs.promises, checkKey = () => '' }) {
   const info = typeof log.info === 'function' ? (msg) => log.info(msg) : () => {};
   const checkFile = (file) => check(file, fsp);
-  const checkLive = watchedFile(liveFile, checkFile, fsp);
-  const checkKept = watchedFile(lastGoodFile, checkFile, fsp);
+  const checkLive = watchedFile(liveFile, checkFile, fsp, checkKey);
+  const checkKept = watchedFile(lastGoodFile, checkFile, fsp, checkKey);
   const editionChecks = new Map(); // file name -> checkIfChanged()
   let lastGood = null; // the last valid live edition, in memory: { value, bytes }
   let sample = null;
@@ -172,7 +192,7 @@ export function createEditionLoader({ liveFile, lastGoodFile, editionsDir, sampl
     const current = new Set(names);
     for (const name of editionChecks.keys()) if (!current.has(name)) editionChecks.delete(name);
     for (const name of names) {
-      if (!editionChecks.has(name)) editionChecks.set(name, watchedFile(path.join(editionsDir, name), checkFile, fsp));
+      if (!editionChecks.has(name)) editionChecks.set(name, watchedFile(path.join(editionsDir, name), checkFile, fsp, checkKey));
       const { result, changed, missing } = await editionChecks.get(name)();
       if (result.ok) return { value: result.value, source: `edition:${name}` };
       if (changed && !missing) {

@@ -34,12 +34,18 @@
 //   map        The Product Feed's theme map at each size, and again with three more themes: no label touches
 //              another label or a node, and every label stays inside the map.
 //   scrollbars Each page at each size with classic 15px scrollbars: nothing reaches past the window's edge.
+//   states     A Save menu, the notes drawer, a folder rename field, toasts, the News "more" shelf, Wila's line
+//              after "Not now", each measured in every light with its targets. And the News desk's friendly
+//              states (N7: fresh, early, late, stale, sample, thin, can't reach), forced through GET /api/news
+//              the way N7's screens force them, the whole page column measured at 1440, 1100 and 390 in every
+//              light and at 844x390 and 768x1024 in the morning; with --hover every control hovered in each.
 //   --hover    Contrast with each control hovered (widths over 760): the full screen is shot hovered and
 //              each run's box cut out afterwards. A room tag that should show but is covered fails.
 //
 // Like scripts/screens.js: frozen clock (2026-11-27 10:00 Toronto; desk pages later in the day for golden
-// and night), reduced motion, saves answered here (the Desk it looks at never changes). Use a test Desk
-// (scripts/screens-home.js), never port 4321. Exits 1 if any check fails.
+// and night), reduced motion, saves answered here (the Desk it looks at never changes). The test Desk's
+// breaking story (today's) is moved to the frozen day, since the page shows one only on its own day. Use a
+// test Desk (scripts/screens-home.js), never port 4321. Exits 1 if any check fails.
 import path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFileSync } from 'node:fs';
@@ -170,6 +176,9 @@ const NO_EXIT_WRITES = () => {
   window.fetch = (url, opts) => (opts && opts.keepalive && opts.method && opts.method !== 'GET' ? Promise.resolve(new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } })) : real(url, opts));
   if (navigator.sendBeacon) navigator.sendBeacon = () => true;
 };
+// YYYY-MM-DD in Toronto, and a date-time moved to another Toronto day at the same wall time and offset.
+const torontoDay = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+const onDay = (at, d) => (/^\d{4}-\d{2}-\d{2}T/.test(at) ? `${torontoDay(d)}${at.slice(10)}` : at);
 const contextFor = async (browser, { w, h }, touch = isTouch({ w, h })) => {
   const ctx = await browser.newContext({
     viewport: { width: w, height: h }, deviceScaleFactor: 1, isMobile: touch, hasTouch: touch,
@@ -185,6 +194,17 @@ const contextFor = async (browser, { w, h }, touch = isTouch({ w, h })) => {
   // A keepalive fetch sent as a page goes (the stores' flush on exit) leaves through the browser, past any
   // route: here it is answered in the page instead, and beacons are dropped.
   await ctx.addInitScript(NO_EXIT_WRITES);
+  // The test Desk's breaking story is dated the day it was made (the server only sends today's), but the clock
+  // here is frozen on another day, and the page shows a breaking story only on its own Toronto day (N7). So it
+  // is moved to the frozen day, same time of day: the banner and the TV's mark show, as the test Desk means.
+  await ctx.route(url => url.origin === base.origin && url.pathname === '/api/breaking', async route => {
+    if (route.request().method() !== 'GET' || !ctx.auditNow) return route.fallback();
+    const res = await route.fetch();
+    let body;
+    try { body = await res.json(); } catch { return route.fulfill({ response: res }); }
+    if (body?.breaking && typeof body.breaking.at === 'string') body.breaking.at = onDay(body.breaking.at, ctx.auditNow);
+    return route.fulfill({ response: res, json: body });
+  });
   const close = ctx.close.bind(ctx);
   ctx.close = async () => {
     for (const pg of ctx.pages()) await Promise.race([pg.goto('about:blank').catch(() => {}), new Promise(r => setTimeout(r, 5000))]);
@@ -223,9 +243,11 @@ const holdToast = page => page.evaluate(() => new Promise((done, fail) => {
   const wait = () => { if (t.classList.contains('on')) { new MutationObserver(() => { if (!t.classList.contains('on')) t.classList.add('on'); }).observe(t, { attributes: true, attributeFilter: ['class'] }); done(); } else if (performance.now() - t0 > 5000) fail(new Error('no toast')); else requestAnimationFrame(wait); };
   wait();
 }));
-async function openView(context, view, light) {
+// at: the frozen time instead of the light's own (N7's early state is 5:00 in every light).
+async function openView(context, view, light, { at = null } = {}) {
   const long = light === 'golden-long', phase = long ? 'golden' : light;
-  await context.clock.setFixedTime(long ? LONG.at : new Date(NOW.getTime() + (view === 'room' ? 0 : PHASE_HOURS[phase]) * 3600e3));
+  context.auditNow = at || (long ? LONG.at : new Date(NOW.getTime() + (view === 'room' ? 0 : PHASE_HOURS[phase]) * 3600e3));
+  await context.clock.setFixedTime(context.auditNow);
   const page = await context.newPage();
   await keepDataUntouched(page, long ? LONG.xp : null);
   await page.goto(base.href, { waitUntil: 'networkidle' });
@@ -238,7 +260,11 @@ async function openView(context, view, light) {
   }
   if (view !== 'room') {
     await page.evaluate(h => { location.hash = h; }, `#${view}`);
-    await page.locator(view === 'feed' ? '#list .art, #list .empty-state' : '#newsStories .nstory, #newsStories .empty-state').first().waitFor();
+    // News with no edition at all (N7's can't-reach) has no stories, only its status panel.
+    await page.locator(view === 'feed' ? '#list .art, #list .empty-state' : '#newsStories .nstory, #newsStories .empty-state, #newsStatus .nstate').first().waitFor();
+    // The status panel is held hidden a moment when the page comes on screen (so a screen reader hears it):
+    // measured once it shows.
+    if (view === 'news') await page.waitForFunction(() => !document.querySelector('#newsStatus.nhold'));
   }
   await page.mouse.move(0, 0);
   await page.evaluate(() => { document.activeElement?.blur?.(); window.scrollTo(0, 0); });
@@ -685,6 +711,58 @@ function mapCheck({ labels, problems }, where) {
   console.log(`map      ${where.padEnd(30)} ${labels} labels: ${problems.length ? problems.join('; ') : 'none touches a label or a node, all inside the map'}`);
   for (const pr of problems) fail(`map ${where}: ${pr}`);
 }
+// The News desk's friendly states (N7), forced the way N7's screens force them (scripts/screens-home.js
+// --state and scripts/screens.js --news): GET /api/news answers the server's own sample edition re-dated for the
+// state and no longer marked a sample (as the agent's edition would be), or fails. Dates count from NOW's day.
+const N7_DAY = torontoDay(NOW); // Friday 27 November 2026
+const daysBefore = n => { const [y, m, d] = N7_DAY.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d - n, 12)).toISOString().slice(0, 10); };
+const asEdition = (date, more = () => ({})) => answer => { const { sample, ...e } = answer; return { ...e, edition: date, ...more(e) }; };
+const THIN_2 = e => ({ note: 'Only two stories had two independent sources by press time. Three smaller ones are on the shelf.', stories: e.stories.slice(0, 2), more: e.more.slice(0, 3) });
+const THIN_0 = e => ({ note: 'A quiet night: nothing cleared the bar for a top story. Four smaller ones are on the shelf.', stories: [], more: e.more.slice(0, 4) });
+// fail: 'drops' (the first GET is answered, every later one is a 503: the edition that was showing stays) or
+// 'down' (every GET is refused: no edition at all). noBreaking: GET /api/breaking answers none (the early
+// state is at 5:00, before the test Desk's 08:30 story, as screens-home's early state has none).
+async function forceNews(ctx, { edition = null, fail: how = '', noBreaking = false }) {
+  if (noBreaking) await ctx.route(url => url.origin === base.origin && url.pathname === '/api/breaking', route => (route.request().method() === 'GET' ? route.fulfill({ status: 200, contentType: 'application/json', body: '{"breaking":null}' }) : route.fallback()));
+  if (!edition && !how) return;
+  let seen = 0;
+  await ctx.route(url => url.origin === base.origin && url.pathname === '/api/news', async route => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    seen += 1;
+    if (how === 'down') return route.abort('connectionrefused');
+    if (how === 'drops' && seen > 1) return route.fulfill({ status: 503, contentType: 'text/plain', body: 'Service Unavailable' });
+    const res = await route.fetch();
+    const answer = await res.json();
+    return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'X-Desk-News-Source': 'live', 'Cache-Control': 'no-store' }, body: JSON.stringify(edition ? edition(answer) : answer) });
+  });
+}
+
+// Every control with words on it, hovered; one that can't be hovered, or whose words aren't measured
+// (hidden, or covered), fails.
+async function hoverControls(page, where) {
+  const n = await page.evaluate(() => [...document.querySelectorAll('a[href], button, summary')].filter(el => { const r = el.getBoundingClientRect(); return r.width && r.height && el.textContent.trim() && getComputedStyle(el).visibility !== 'hidden' && !el.closest('details:not([open]) > :not(summary)') && !el.closest('[inert]'); }).map((el, i) => { el.dataset.auditHover = i; return i; }).length);
+  let hovered = 0, skipped = 0;
+  for (let i = 0; i < n; i++) {
+    const loc = page.locator(`[data-audit-hover="${i}"]`);
+    try { await loc.scrollIntoViewIfNeeded({ timeout: 2000 }); await loc.hover({ timeout: 2000 }); } catch { skipped++; fail(`hover ${where}: control ${i} couldn't be hovered`); continue; }
+    hovered++;
+    await frames(page);
+    const runs = (await page.evaluate(COLLECT_TEXT, `[data-audit-hover="${i}"]`)).filter(r => !r.where.includes('.sr'));
+    const words = await page.evaluate(i => { const el = document.querySelector(`[data-audit-hover="${i}"]`); const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); for (let t = w.nextNode(); t; t = w.nextNode()) if (t.textContent.trim() && !t.parentElement.closest('.sr,[aria-hidden="true"]') && t.parentElement.getClientRects().length) return t.textContent.trim().slice(0, 40); return ''; }, i);
+    if (!runs.length) { if (words) { report.hover.push({ where, text: words, ratio: 0, unmeasured: true }); fail(`hover ${where}: "${words}" shows no measurable text when hovered`); console.log(`hover    ${where.padEnd(30)} "${words}" shows no measurable text`); } continue; }
+    const { img, mask } = await shotPair(page);
+    for (const r of runs) {
+      if (r.covered) { report.hover.push({ where, text: r.text, ratio: 0, covered: r.covered }); fail(`hover ${where}: "${r.text}" covered by ${r.covered}`); console.log(`hover    ${where.padEnd(30)} "${r.text}" covered by ${r.covered}`); continue; }
+      let w = Infinity;
+      for (const b of r.boxes) w = Math.min(w, worstOver(img, b, r.color, mask));
+      // As in contrast(): letters that leave no mark when hovered fail as not visible (no whole-box fallback).
+      if (!Number.isFinite(w)) { if (r.boxes.some(b => b.w > 2 && b.h > 2)) { report.hover.push({ where, text: r.text, ratio: 0, unmeasured: true }); fail(`hover ${where}: "${r.text}" letters not visible when hovered`); console.log(`hover    ${where.padEnd(30)} "${r.text}" letters not visible`); } continue; }
+      if (w < MIN_RATIO) { report.hover.push({ where, text: r.text, ratio: +w.toFixed(2) }); fail(`hover ${where}: ${w.toFixed(2)} "${r.text}"`); console.log(`hover    ${where.padEnd(30)} ${w.toFixed(2)} "${r.text}"`); }
+    }
+  }
+  await page.mouse.move(0, 0);
+  console.log(`hover    ${where.padEnd(30)} ${hovered} controls hovered, ${skipped} skipped`);
+}
 async function run() {
   const started = Date.now();
   let progress = Date.now();
@@ -722,32 +800,7 @@ async function run() {
         for (const x of small) fail(`target ${tw}: "${x.name}" fits a ${x.diameter}px circle`);
         if (view === 'feed' && phase === PHASES[0]) mapCheck(await page.evaluate(CHECK_MAP), `feed @${sz.w}x${sz.h}`);
       }
-      if (HOVER && !isTouch(sz)) {
-        // Every control with words on it, hovered; one that can't be hovered, or whose words aren't measured
-        // (hidden, or covered), fails.
-        const n = await page.evaluate(() => [...document.querySelectorAll('a[href], button, summary')].filter(el => { const r = el.getBoundingClientRect(); return r.width && r.height && el.textContent.trim() && getComputedStyle(el).visibility !== 'hidden' && !el.closest('details:not([open]) > :not(summary)') && !el.closest('[inert]'); }).map((el, i) => { el.dataset.auditHover = i; return i; }).length);
-        let hovered = 0, skipped = 0;
-        for (let i = 0; i < n; i++) {
-          const loc = page.locator(`[data-audit-hover="${i}"]`);
-          try { await loc.scrollIntoViewIfNeeded({ timeout: 2000 }); await loc.hover({ timeout: 2000 }); } catch { skipped++; fail(`hover ${where}: control ${i} couldn't be hovered`); continue; }
-          hovered++;
-          await frames(page);
-          const runs = (await page.evaluate(COLLECT_TEXT, `[data-audit-hover="${i}"]`)).filter(r => !r.where.includes('.sr'));
-          const words = await page.evaluate(i => { const el = document.querySelector(`[data-audit-hover="${i}"]`); const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); for (let t = w.nextNode(); t; t = w.nextNode()) if (t.textContent.trim() && !t.parentElement.closest('.sr,[aria-hidden="true"]') && t.parentElement.getClientRects().length) return t.textContent.trim().slice(0, 40); return ''; }, i);
-          if (!runs.length) { if (words) { report.hover.push({ where, text: words, ratio: 0, unmeasured: true }); fail(`hover ${where}: "${words}" shows no measurable text when hovered`); console.log(`hover    ${where.padEnd(30)} "${words}" shows no measurable text`); } continue; }
-          const { img, mask } = await shotPair(page);
-          for (const r of runs) {
-            if (r.covered) { report.hover.push({ where, text: r.text, ratio: 0, covered: r.covered }); fail(`hover ${where}: "${r.text}" covered by ${r.covered}`); console.log(`hover    ${where.padEnd(30)} "${r.text}" covered by ${r.covered}`); continue; }
-            let w = Infinity;
-            for (const b of r.boxes) w = Math.min(w, worstOver(img, b, r.color, mask));
-            // As in contrast(): letters that leave no mark when hovered fail as not visible (no whole-box fallback).
-            if (!Number.isFinite(w)) { if (r.boxes.some(b => b.w > 2 && b.h > 2)) { report.hover.push({ where, text: r.text, ratio: 0, unmeasured: true }); fail(`hover ${where}: "${r.text}" letters not visible when hovered`); console.log(`hover    ${where.padEnd(30)} "${r.text}" letters not visible`); } continue; }
-            if (w < MIN_RATIO) { report.hover.push({ where, text: r.text, ratio: +w.toFixed(2) }); fail(`hover ${where}: ${w.toFixed(2)} "${r.text}"`); console.log(`hover    ${where.padEnd(30)} ${w.toFixed(2)} "${r.text}"`); }
-          }
-        }
-        await page.mouse.move(0, 0);
-        console.log(`hover    ${where.padEnd(30)} ${hovered} controls hovered, ${skipped} skipped`);
-      }
+      if (HOVER && !isTouch(sz)) await hoverControls(page, where);
       await ctx.close();
     });
 
@@ -861,6 +914,17 @@ async function run() {
       room: [
         { name: "Wila's line after Not now", root: '#dialogue', act: async p => { await p.click('#hideDialogue'); await p.click('#wilaOrb'); await p.locator('#dialogue:not([hidden])').waitFor(); } },
         { name: 'a toast', root: '#toast', act: async p => { await p.locator('#hotspots .hs[data-id=opps]').click({ force: true }); await holdToast(p); } },
+        // N7: the desk list's News row in the states whose words are longest (a stale edition, or none, with
+        // the test Desk's breaking story), on a phone (the list shows up to 720px wide), in every light.
+        ...[
+          { name: 'stale edition, breaking story', row: 'No new edition · breaking story', edition: asEdition(daysBefore(3)) },
+          { name: 'no edition, breaking story', row: 'Not ready yet · breaking story', fail: 'down' },
+        ].map(n7 => ({
+          ...n7, n7room: true, name: `N7 desk list, ${n7.name}`, root: '#deskList',
+          setup: ctx => forceNews(ctx, n7),
+          // (The row is drawn with no-break spaces inside each part: read as plain spaces here.)
+          act: async p => { await p.waitForFunction(w => document.querySelector('.dl[data-id="news"] .dlstate')?.textContent.replace(/\u00a0/g, ' ') === w, n7.row, { timeout: 15000 }); },
+        })),
       ],
       feed: [
         { name: 'a Save menu', root: '#list details.savebox[open] .menu', act: async p => { await p.locator('#list details.savebox summary').first().click(); } },
@@ -875,16 +939,49 @@ async function run() {
       news: [
         { name: 'the more shelf', root: '#newsShelf', act: async p => { await p.click('#newsMoreBtn'); } },
         { name: 'a toast', root: '#toast', act: async p => { await p.locator('#newsStories [data-read][aria-pressed="false"]').first().click(); await holdToast(p); } },
+        // N7's friendly states: the whole page column in each (the status panel, the heading that names the
+        // edition, Wila's line, the desk's note, the no-stories panel and its button, the glance tiles' title).
+        // want: the page's own word for the state (#news[data-state]), checked before anything is measured.
+        ...[
+          { name: 'fresh', want: 'fresh', edition: asEdition(N7_DAY) },
+          { name: 'early (5:00)', want: 'early', edition: asEdition(daysBefore(1)), at: new Date(`${N7_DAY}T05:00:00-05:00`), noBreaking: true },
+          { name: 'late', want: 'late', edition: asEdition(daysBefore(1)) },
+          { name: 'stale (Tuesday)', want: 'stale', edition: asEdition(daysBefore(3)) },
+          { name: 'stale (a week)', want: 'stale', edition: asEdition(daysBefore(8)) },
+          { name: 'sample', want: 'sample' },
+          { name: 'thin (2 stories)', want: 'fresh', edition: asEdition(N7_DAY, THIN_2), has: '#newsStories .ndesknote' },
+          { name: 'thin (no stories)', want: 'fresh', edition: asEdition(N7_DAY, THIN_0), has: '#newsStories .nempty .nshelfgo' },
+          { name: "can't reach (edition kept)", want: 'unreachable', edition: asEdition(N7_DAY), fail: 'drops', has: '#newsStories .nstory' },
+          { name: "can't reach (no edition)", want: 'unreachable', fail: 'down' },
+        ].map(n7 => ({
+          ...n7, n7: true, name: `N7 ${n7.name}`, root: '#news .fmain',
+          setup: ctx => forceNews(ctx, n7),
+          act: async p => {
+            await p.waitForFunction(w => document.querySelector('#news')?.dataset.state === w && !document.querySelector('#newsStatus.nhold'), n7.want, { timeout: 15000 });
+            if (n7.has) await p.locator(n7.has).first().waitFor({ timeout: 5000 });
+            await p.waitForLoadState('networkidle');
+          },
+        })),
       ],
     };
     // Every state at 1440x900 and 390x844; the notes drawer also on a phone held sideways; toasts also at
-    // 1366x768, 1024x768 and 768x1024 (the toast sits over a different part of the study at each).
-    const stateSizes = [{ w: 1440, h: 900 }, { w: 390, h: 844 }, { w: 844, h: 390 }, { w: 1366, h: 768 }, { w: 1024, h: 768 }, { w: 768, h: 1024 }];
-    const stateHere = (sz, st) => (sz.w === 1440 || sz.w === 390 ? true : sz.h < 500 ? st.name === 'the notes drawer' : /toast/.test(st.name));
-    if (PASSES.has('states')) for (const sz of stateSizes) for (const view of VIEWS) for (const st of STATES[view] || []) for (const phase of PHASES) await limit(`state ${view} ${phase} @${sz.w}x${sz.h}, ${st.name}`, 120e3, async () => {
-      if (!stateHere(sz, st)) return;
+    // 1366x768, 1024x768 and 768x1024 (the toast sits over a different part of the study at each). N7's News
+    // states also at 1100x800 in every light (one column, the deeper veil under 1440), and at 844x390 and
+    // 768x1024 in the morning (the phone held sideways, the tablet: nothing covered, every control a finger).
+    // The room's desk list with N7's longest News rows at 390 in every light. Only the sizes --sizes names
+    // (all of these by default).
+    const stateSizes = [{ w: 1440, h: 900 }, { w: 390, h: 844 }, { w: 844, h: 390 }, { w: 1366, h: 768 }, { w: 1100, h: 800 }, { w: 1024, h: 768 }, { w: 768, h: 1024 }]
+      .filter(sz => SIZES.some(x => x.w === sz.w && x.h === sz.h));
+    const stateHere = (sz, st, phase) => (st.n7room
+      ? sz.w === 390
+      : st.n7
+      ? sz.w === 1440 || sz.w === 390 || sz.w === 1100 || ((sz.w === 844 || sz.w === 768) && phase === PHASES[0])
+      : sz.w === 1100 ? false : sz.w === 1440 || sz.w === 390 ? true : sz.h < 500 ? st.name === 'the notes drawer' : /toast/.test(st.name));
+    if (PASSES.has('states')) for (const sz of stateSizes) for (const view of VIEWS) for (const st of STATES[view] || []) for (const phase of PHASES) await limit(`state ${view} ${phase} @${sz.w}x${sz.h}, ${st.name}`, st.n7 && HOVER ? 900e3 : st.n7 ? 300e3 : 120e3, async () => {
+      if (!stateHere(sz, st, phase)) return;
       const ctx = await contextFor(browser, sz);
-      const page = await openView(ctx, view, phase);
+      if (st.setup) await st.setup(ctx);
+      const page = await openView(ctx, view, phase, { at: st.at });
       const where = `${view} ${phase} @${sz.w}x${sz.h}, ${st.name}`;
       if (st.when && !(await st.when(page))) { console.log(`state    ${where.padEnd(30)} not on this Desk`); await ctx.close(); return; }
       try { await st.act(page); } catch (e) { fail(`state ${where}: couldn't open it (${String(e.message || e).split('\n')[0]})`); console.log(`state    ${where.padEnd(30)} couldn't open it`); await ctx.close(); return; }
@@ -894,7 +991,8 @@ async function run() {
       const runs = await contrast(page, st.root);
       const low = runs.filter(r => r.worst < MIN_RATIO).sort((a, b) => a.worst - b.worst);
       const worst = runs.reduce((m, r) => (r.worst < m.worst ? r : m), { worst: Infinity });
-      report.contrast.push({ where, runs: runs.length, worst: +worst.worst.toFixed(2), worstText: worst.text, worstWhere: worst.where, low: low.map(r => ({ text: r.text, where: r.where, ratio: +r.worst.toFixed(2), scrolledTo: r.at })) });
+      // N7's states keep every run's worst in --json, so a state's own words (its panel, its heading) can be read apart from the page's.
+      report.contrast.push({ where, runs: runs.length, worst: +worst.worst.toFixed(2), worstText: worst.text, worstWhere: worst.where, low: low.map(r => ({ text: r.text, where: r.where, ratio: +r.worst.toFixed(2), scrolledTo: r.at })), ...(st.n7 ? { each: runs.map(r => ({ text: r.text, where: r.where, ratio: +r.worst.toFixed(2) })) } : {}) });
       console.log(`state    ${where.padEnd(30)} ${runs.length} runs, worst ${worst.worst.toFixed(2)} "${worst.text}"${low.length ? `  ${low.length} UNDER ${MIN_RATIO}` : ''}`);
       if (!runs.length) fail(`state ${where}: no text measured in ${st.root}`);
       for (const r of low.slice(0, 8)) { console.log(`    ${r.worst.toFixed(2)}  "${r.text}"  ${r.where} (scrolled to ${r.at})`); fail(`contrast ${where}: ${r.worst.toFixed(2)} "${r.text}"`); }
@@ -905,6 +1003,8 @@ async function run() {
         console.log(`targets  ${where.padEnd(30)} ${t.length} controls, ${small.length} where a ${MIN_TARGET}px finger doesn't fit${small.length ? ': ' + small.map(x => `${x.name} (${x.diameter})`).join(', ') : ''}`);
         for (const x of small) fail(`target ${where}: "${x.name}" fits a ${x.diameter}px circle`);
       }
+      // N7's states with a mouse: every control hovered, as on the page itself.
+      if (st.n7 && HOVER && !isTouch(sz)) await hoverControls(page, where);
       await ctx.close();
     });
     // Classic scrollbars (Windows, or macOS set to always show them): 15px less window than 100vw. Headless
