@@ -8,7 +8,7 @@ import path from 'node:path';
 import { after, describe, test } from 'node:test';
 import { archivePath, newsSeenPath, newsSourcesStatusPath } from '../agents/news/collect.js';
 import { briefLine, formatDuration, parseArgs, recentLinks, run, writeEdition } from '../agents/news/run.js';
-import { editionsDir, newsDir, newsPath } from '../server/config.js';
+import { REPO_ROOT, editionsDir, newsDir, newsPath } from '../server/config.js';
 import { createServer } from '../server/index.js';
 import { checkNewsFile } from '../server/news-schema.js';
 import { FIXTURE_SOURCES, LINKS, NOW, TODAY, articlePage, fakeFetch, fixtureFeeds, now, removeTempHomes, rss, tempHome } from './helpers/news-code.js';
@@ -355,5 +355,28 @@ describe('the pieces of the run', () => {
     assert.equal(briefLine({ stories: [{ headline: 'Introducing GPT-6' }] }), 'Today\'s news leads with: "Introducing GPT-6"');
     assert.equal(briefLine({ stories: [{ headline: 'Is GPT-6 here?' }] }), 'Today\'s news leads with: "Is GPT-6 here?"');
     assert.equal(formatDuration(72_400), '1m 12s');
+  });
+});
+
+describe('the docs say who writes what', () => {
+  const read = (...parts) => fs.readFileSync(path.join(REPO_ROOT, ...parts), 'utf8');
+  test('the News agent\'s brief opens by saying code writes news.json, editions/ and brief.txt, and the agent must not', () => {
+    const first = read('agents', 'news', 'AGENTS.md').split('\n')[0];
+    assert.match(first, /code writes the edition/);
+    assert.match(first, /npm run news:run/);
+    assert.match(first, /news\.json.*editions\/YYYY-MM-DD\.json.*brief\.txt/);
+    assert.match(first, /Never write or edit those three files/);
+    assert.match(first, /analysis\.json/);
+  });
+
+  test('the setup note has the proposed 5:30 job, marked not created, and every exit code', () => {
+    const note = read('docs', 'notes', 'news-setup.md');
+    assert.match(note, /The 5:30 job \(proposed: \*\*not created; waits for Snow’s OK\*\*\)/);
+    assert.ok(note.includes(`--cron '30 5 * * *' --tz America/Toronto --exact`));
+    assert.ok(note.includes(`--command-argv '["/opt/homebrew/bin/node","/Users/snow/the-desk-live/agents/news/run.js"]'`));
+    assert.ok(note.includes('--command-cwd /Users/snow/the-desk-live'));
+    assert.ok(note.includes('--timeout-seconds 900 --no-deliver'));
+    for (const code of ['| 0 | Written', '| 0 | A quiet day', '| 1 | Failed', '| 3 | Another run']) assert.ok(note.includes(code), code);
+    for (const limit of ['Grouping misses paraphrases', 'tuned on one day', 'No category filters for Stratechery', 'DNS-to-LAN gap', 'old lock pattern']) assert.ok(note.includes(limit), limit);
   });
 });
