@@ -47,7 +47,8 @@ export const LOOSE_ALL_NAMES_MIN_SHARED = 4;
 const PRODUCTS = '(?:headsets?|laptops?|notebooks?|phones?|smartphones?|tablets?|TVs?|monitors?|GPUs?|graphics cards?|SSDs?|earbuds|headphones|' +
   'smartwatch(?:es)?|watch(?:es)?|consoles?|speakers?|routers?|cameras?|drones?|VPNs?|subscriptions?|keyboards?|mice|mouse|chargers?|' +
   'robot vacuums?|glasses|Quest(?: \\d\\w*)?|iPads?|iPhones?|MacBooks?|AirPods(?: Pro)?|Pixel(?: \\d\\w*)?|Kindles?|PS5|Xbox|Steam Deck|Vision Pro)';
-const DISCOUNT = '(?:\\b\\d{1,3}% off\\b|\\$\\d[\\d,.]*\\s?off\\b)';
+const DISCOUNT = '(?:\\b\\d{1,3}% off\\b|[$£€]\\d[\\d,.]*\\s?off\\b)';
+const SALE_DAYS = '(?:Black Friday|Cyber Monday|Cyber Week|Prime Day|Boxing Day)';
 /**
  * Deal posts are never stories (they stay in the archive). Only deal-post shapes: "best … deals";
  * "25% off" or "$100 off" next to a product; a coupon or promo code; Black Friday, Cyber Monday or
@@ -60,8 +61,9 @@ export const SHOPPING = new RegExp([
   `${DISCOUNT}[^.:]{0,40}?\\b${PRODUCTS}\\b`,
   '\\bcoupons?\\b',
   '\\bpromo codes?\\b',
-  '\\b(?:Black Friday|Cyber Monday|Prime Day)\\b[^.]{0,80}?\\b(?:deals?|sale)\\b',
-  '\\b(?:deals?|sale)\\b[^.]{0,80}?\\b(?:Black Friday|Cyber Monday|Prime Day)\\b',
+  `\\b${SALE_DAYS}\\b[^.]{0,80}?\\b(?:deals?|sale|discounts?)\\b`,
+  `\\b(?:deals?|sale|discounts?)\\b[^.]{0,80}?\\b${SALE_DAYS}\\b`,
+  '\\b(?:get|save|take) (?:up to )?(?:\\d{1,3}%|[$£€]\\d[\\d,.]*) off\\b',
   '\\bgift guide\\b',
   '\\bworth gifting\\b',
 ].join('|'), 'i');
@@ -453,16 +455,16 @@ export const KIND_WORDS = Object.freeze([
   ['policy', words(['rules?', 'ruling', 'laws?', 'bans?', 'banned', 'export controls?', 'export rules?', 'regulators?', 'regulation', 'regulates?',
     // A bill only in a law's sense ("passes AI safety bill", "bill to ban"), never "Bill Gates".
     '(?:pass(?:es|ed)?|signs?|signed|introduces?|introduced|vetoe?s|vetoed|backs?|advances?|kills?|blocks?) (?:an? |the |its |new )?(?:[\\w-]+ ){0,3}?bills?',
-    'bills? (?:to|would|that|requiring|banning|aimed)',
+    'bills? (?:to|would|that|requiring|banning|aimed)', '(?:ai|safety|privacy|chips?|state|federal) bills?',
     // Fined, or a fine by someone or of a sum; never "fine-tuning" or "fine".
-    'court', 'judge', 'lawsuit', 'sues?', 'sued', 'antitrust', 'fined', 'fines', 'fine(?= by\\b| \\$)', 'probe', 'investigation', 'ai act', 'entity list', 'sanctions?', 'tariffs?',
+    'court', 'judge', 'lawsuit', 'sues?', 'sued', 'antitrust', 'fined', 'fines', 'fine(?= by\\b| [$€£])', '(?:\\d[\\d.,]*\\s?(?:k|m|bn|b|million|billion)|record|eu|antitrust|privacy|gdpr) fine(?![-\\s]?tun)', '(?:hit|slapped|slaps|faces?|facing|pays?|paid|imposes?|imposed|levies|levied|appeals?|appealed) (?:\\S+ ){0,4}?fine(?![-\\s]?tun)', 'probe', 'investigation', 'ai act', 'entity list', 'sanctions?', 'tariffs?',
     'legislation', 'lawmakers?', 'senate', 'congress', 'executive order', 'policy', 'governance', 'compliance'])],
   // A sum of money alone means a deal, after the policy words ("fined Meta $1.3 billion" is policy).
   ['deal', words(['\\$\\d+(?:\\.\\d+)?\\s?(?:m|b|bn|million|billion)'])],
   ['research', words(['study', 'studies', 'paper', 'papers', 'researchers?', 'research', 'benchmarks?', 'scientists?', 'dataset', 'preprint', 'findings?', 'evaluation'])],
   // Not "since debut" (a share price) and not "open source" the noun (an opinion piece): only the verb.
   ['launch', words(['launch(?:es|ed|ing)?', 'unveil(?:s|ed|ing)?', 'release[sd]?', 'releasing', 'introduc(?:es|ed|ing)', '(?<!since )(?<!since its )debut(?:s|ed)?',
-    'rolls? out', 'ships?', 'announc(?:es|ed)', 'available', 'open-sources', 'open-sourced', 'open-sourcing', 'open sources', 'open sourced', 'arrives?'])],
+    'rolls? out', 'ships?', 'announc(?:es|ed)', 'available', 'open-sources', 'open-sourced', 'open-sourcing', 'open sources', 'open sourced', '(?:is|are|now|goes|went) (?:now |fully )?open[- ]source', 'arrives?'])],
 ]);
 
 /**

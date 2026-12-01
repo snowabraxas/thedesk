@@ -25,7 +25,8 @@
 // line says so), 1 failed, 3 a run is already going. A quiet day is not an error, so the scheduler's
 // history doesn't mark it as one (as in Product Feed).
 // The lock is taken with an exclusive create (flag 'wx'), so two runs starting together can't both
-// hold it. (Product Feed's and Games' runners still check, then write: see docs/notes/news-setup.md.)
+// hold it while no stale lock is in the way. (Two runs that both find the same stale lock within
+// milliseconds could both go ahead; a scheduled job runs once, so this is accepted.) (Product Feed's and Games' runners still check, then write: see docs/notes/news-setup.md.)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

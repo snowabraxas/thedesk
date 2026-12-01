@@ -54,7 +54,7 @@ const P_END = /^[\s>/]/; // what follows "<p" or "</p" in a paragraph tag (not <
  */
 export function paragraphText(html) {
   const page = String(html ?? '');
-  const lower = page.toLowerCase();
+  const lower = page.replace(/[A-Z]/g, (c) => c.toLowerCase()); // ASCII only, so positions match the page
   const parts = [];
   let total = 0;
   let at = 0;
@@ -108,7 +108,7 @@ function classesWith(lower, needle, window = 400) {
  */
 export function decoderWall(html) {
   const page = String(html ?? '');
-  const lower = page.toLowerCase();
+  const lower = page.replace(/[A-Z]/g, (c) => c.toLowerCase()); // ASCII only, so positions match the page
   for (const { tokens } of classesWith(lower, 'pw-offer')) {
     if (tokens.includes('pw-offer') && !tokens.includes('pw-offer--promo')) return 'a paid article (a paywall offer)';
   }
