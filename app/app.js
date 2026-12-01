@@ -7,6 +7,7 @@ import {
   MAX_FOLDERS, MAX_NOTES, feedOps, own, readArticle, streak as streakOf, themeScores as scoresFor, timeoutSignal, uid, wilaLine,
 } from './lib.js';
 import { createNewsPage } from './news.js';
+import { createGamesPage } from './desks/games/page.js';
 import { createRefresher, readSignals, tvLook } from './tv-lib.js';
 import { ellipsePoints, layoutLabels, maxLabels, roomFor } from './map-lib.js';
 
@@ -24,7 +25,7 @@ const OBJECTS = [
   { id: 'sched', name: 'Scheduler', l: 72, t: 12, w: 15, h: 31, desk: 5 },
   { id: 'news', name: 'News', l: 71.5, t: 46, w: 9.5, h: 13, go: 'news' },
   { id: 'lang', name: 'Language', l: 81, t: 47.8, w: 8.5, h: 13.2, desk: 4.5 },
-  { id: 'games', name: 'Games', l: 69.5, t: 75, w: 14.5, h: 9, desk: 3 },
+  { id: 'games', name: 'Games', l: 69.5, t: 75, w: 14.5, h: 9, go: 'games' },
   { id: 'astro', name: 'Astrology · Cycle Sync', short: 'Astrology', l: 52.5, t: 30.3, w: 5.5, h: 10.2, desk: 7, more: [[53.9, 40.5, 2.7, 4.1]] },
   { id: 'opps', name: 'Opportunities', l: 22, t: 15.5, w: 5.6, h: 14.5, lock: 6 },
   { id: 'typewriter', name: 'Typewriter', l: 17, t: 55, w: 13, h: 13, desk: 10 },
@@ -43,9 +44,10 @@ const ICON = {
   pencil: icon('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'),
   trash: icon('<path d="M4 7h16"/><path d="M9.5 7V4.5h5V7"/><path d="M6.5 7l1 13h9l1-13"/>'),
   star: icon('<path d="M12 3l2.6 5.5 6 .8-4.4 4.2 1.1 6L12 16.6 6.7 19.5l1.1-6L3.4 9.3l6-.8z"/>'),
-  // The two open desks in the phone's desk list: the laptop and the TV.
+  // The open desks in the phone's desk list: the laptop, the TV and the chessboard (Games).
   laptop: icon('<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>'),
   tv: icon('<rect x="3" y="7" width="15" height="12" rx="2"/><path d="M8 3.5l3 3.5 3-3.5"/><path d="M21 10v1M21 14v1"/>'),
+  board: icon('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16M12 4v16"/><path d="M8 4v8M4 8h8M16 12v8M12 16h8" opacity=".55"/>'),
   // On air: the TV's breaking mark.
   onAir: icon('<circle cx="12" cy="12" r="1.6"/><path d="M8.6 8.6a4.8 4.8 0 0 0 0 6.8M15.4 8.6a4.8 4.8 0 0 1 0 6.8M5.8 5.8a8.8 8.8 0 0 0 0 12.4M18.2 5.8a8.8 8.8 0 0 1 0 12.4"/>'),
 };
@@ -124,8 +126,9 @@ async function catchUpRound() {
     busy() ? false : reloadState(),
     $('#feed').hidden ? news.refresh({ xp: false }) : news.sync(),
     feed.articles.length ? false : loadFeed(),
+    $('#games').hidden ? games.sync() : games.refresh(),
   ]);
-  if (store.missed || news.missed()) retryWhenIdle();
+  if (store.missed || news.missed() || games.missed()) retryWhenIdle();
   return feedChanged || gotFeed;
 }
 // Checked again at drawing time: a rename or the notes drawer may have started while the round was
@@ -141,7 +144,7 @@ let retryQueued = false;
 function retryWhenIdle() {
   if (retryQueued) return;
   retryQueued = true;
-  Promise.all([store.whenIdle(), news.whenIdle()]).then(() => { retryQueued = false; if (ready) catchUp({ force: true }); });
+  Promise.all([store.whenIdle(), news.whenIdle(), games.whenIdle()]).then(() => { retryQueued = false; if (ready) catchUp({ force: true }); });
 }
 const catchUp = createRefresher(catchUpRound, drawCaughtUp);
 function syncTab() { if (ready) catchUp(); }
@@ -202,7 +205,7 @@ function pressObject(id) {
 // On a phone the objects in the painting are small, so every desk is also a row under Wila (style.css
 // shows the list only there): the open desks first, with their state, then the others in build order.
 // Each row does what its object does; its name says what the object's tag says.
-const DESK_ICON = { feed: ICON.laptop, news: ICON.tv };
+const DESK_ICON = { feed: ICON.laptop, news: ICON.tv, games: ICON.board };
 const buildOrder = o => (o.go === 'feed' ? 0 : o.go ? 1 : o.lock ? 100 + o.lock : o.desk);
 function buildDeskList() {
   const sorted = [...OBJECTS].sort((a, b) => buildOrder(a) - buildOrder(b));
@@ -278,18 +281,22 @@ function renderRoom() {
 // The room zooms into the desk's object (the laptop, the TV), then the page opens.
 function openDesk(desk) { $('#frame').dataset.zoom = desk; $('#frame').classList.add('zoom'); setTimeout(() => { location.hash = desk; }, 750); }
 const openFeed = () => openDesk('feed');
-const DESK_VIEWS = { '#feed': 'feed', '#news': 'news' };
+const DESK_VIEWS = { '#feed': 'feed', '#news': 'news', '#games': 'games' };
 function route() {
   const view = DESK_VIEWS[location.hash] || 'room';
-  $('#feed').hidden = view !== 'feed'; $('#news').hidden = view !== 'news'; $('#room').hidden = view !== 'room';
+  $('#feed').hidden = view !== 'feed'; $('#news').hidden = view !== 'news'; $('#room').hidden = view !== 'room'; $('#games').hidden = view !== 'games';
   $('#backdrop').dataset.view = view;
   // The drawer lives outside the feed (so it stays pinned to the screen): close it when leaving.
   if (view !== 'feed') { $('#drawer').hidden = true; $('#scrim').hidden = true; setBehindDrawer(false); }
+  // Leaving Games: the window is left (a stuck round still records) and the map is next time's first view.
+  if (view !== 'games') games.close();
   if (view === 'feed') {
     renderScene(); window.scrollTo(0, 0);
     if (ready) { renderFeed(); reloadState().then(changed => { if (changed && !$('#feed').hidden) keepFocus(renderFeed); }); }
   }
   else if (view === 'news') { renderScene(); news.render(); news.refresh(); window.scrollTo(0, 0); }
+  // Games draws its own world (the backdrop is hidden by style.css while data-view is games): the map first, then its loads.
+  else if (view === 'games') { renderScene(); games.open(); window.scrollTo(0, 0); }
   // Back in the room: what was read or dismissed shows at once, then a fresh catch-up round fetches the
   // edition and breaking story again (a new morning edition, a new breaking story) and the TV redraws.
   // A failed fetch keeps what was there; the room redraws either way.
@@ -651,7 +658,7 @@ $('#phaseBtn').addEventListener('click', () => { const order = [null, 'morning',
 window.addEventListener('hashchange', route);
 // Leaving the tab (hidden, or the window losing focus): send what is waiting now rather than after
 // the 600 ms delay, so the tab Snow switches to reads it when it catches up.
-function sendNow() { if (!ready) return; store.flush(); news.flush(); }
+function sendNow() { if (!ready) return; store.flush(); news.flush(); games.flush(); }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncTab(); else sendNow(); });
 window.addEventListener('focus', syncTab);
 window.addEventListener('blur', sendNow);
@@ -661,6 +668,11 @@ setInterval(() => { if (!preview) renderRoom(); }, 60e3);
 // Its page lives in news.js. Reading a story pays XP through the same award() as the feed, so XP,
 // level and the streak stay in Product Feed's state.
 const news = createNewsPage({ award, toast, isReady: () => ready, canAward: () => store.canSave, reloadXpState: reloadState });
+
+/* ================= the Games desk ================= */
+// Its page lives in desks/games/page.js: the world, the quest path and today's game window. Its
+// progress (rank, XP) is its own file on the server, never Product Feed's state.
+const games = createGamesPage({ toast, isReady: () => ready, phase });
 
 /* ================= start ================= */
 buildHotspots();

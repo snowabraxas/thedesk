@@ -22,9 +22,9 @@ Update a row the moment its state changes (Not started, In progress, In review, 
 | G-1 Puzzle engine: make and check puzzles in code | Developer, tester | Done | Tester passed 600/600 puzzles; merged and live 28 Nov |
 | G-2 Games contract: schemas and validator | Developer, tester | Done | Tester passed; merged and live 28 Nov |
 | G-3 Games server routes and the puzzle bank | Developer, tester | Done | Tester passed all 10 checks; today route, spare bank and progress live 28 Nov |
-| G-4 The three game windows | Designer, developer | In review | Built and designed on g4-windows; screenshots sent to Snow (and a mini-grid A/B choice) |
-| G-5 The world page and the quest path | Designer, developer | In review | Built and designed on g5-world; three-light screenshots sent to Snow; tester next |
-| G-6 Progress, rank and play modes | Designer, developer | In review | Progress page proposal (A: the climb, B: the contestant card) on g6-progress-design, waiting for Snow's pick |
+| G-4 The three game windows | Designer, developer | Done | Snow approved 30 Nov (mini grid A, white); tester passed; merged and live |
+| G-5 The world page and the quest path | Designer, developer | Done | Snow approved 30 Nov; tester showed every stop state; merged and live |
+| G-6 Progress, rank and play modes | Designer, developer | In progress | Snow chose both (30 Nov): A and B with a switch she can flip on her Desk; branch g6-progress; play modes already in G-4 |
 | G-7 The chessboard in the room | Designer, developer | Not started | After N6 and N7 merge |
 | G-8 The Games agent | Snow and lead dev | Not started | After S5 |
 
