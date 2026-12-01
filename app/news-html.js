@@ -33,14 +33,16 @@ function readButton(s, ref, titleId) {
   return `<button type="button" class="ab nread ${s.read ? 'on' : ''}" data-read="${ref}" aria-pressed="${s.read ? 'true' : 'false'}" aria-describedby="${titleId}">${s.read ? `${ICON.check}Read` : 'Mark read'}</button>`;
 }
 
-// Summary, why, skeptic, sources and the read toggle: the body of a top card and of an opened shelf item.
+// Summary, why, skeptic (each only when there), sources and the read toggle: the body of a top card and of an opened shelf item.
 function storyBody(s, ref, titleId) {
   const box = (cls, label, body) => (body ? `<div class="${cls}"><p class="lbl">${label}</p><p>${esc(body)}</p></div>` : '');
   const sources = s.sources.length
     ? `<span class="nsrclbl" id="${titleId}-src">Sources</span><ul class="nsrcs" aria-labelledby="${titleId}-src">${sourceLinksHtml(s.sources)}</ul>`
     : '';
+  // A story assembled by code has no analysis yet: no summary, no boxes, not even their empty wrapper.
+  const boxes = box('nwhy', 'Why it matters', s.why) + box('nskeptic', 'The skeptic’s view', s.skeptic);
   return `${s.summary ? `<p class="nsum">${esc(s.summary)}</p>` : ''}
-    <div class="nboxes">${box('nwhy', 'Why it matters', s.why)}${box('nskeptic', 'The skeptic’s view', s.skeptic)}</div>
+    ${boxes ? `<div class="nboxes">${boxes}</div>` : ''}
     <div class="nrow">${sources}${readButton(s, ref, titleId)}</div>`;
 }
 

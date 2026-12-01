@@ -461,7 +461,7 @@ describe('the sample, decided by the body only', () => {
     assert.equal(state(), 'late');
     assert.equal(page.$('#newsSample').hidden, true);
     assert.equal(page.$('#newsTopTitle').textContent, 'Yesterday’s top 3');
-    assert.ok(!page.statusWrites().some((t) => /first edition/.test(t)));
+    assert.ok(!page.statusWrites().some((t) => /\bfirst\b/.test(t)));
   });
 
   test('after a reload, a sample the server falls back to never says "first edition" if Snow has read real stories', async () => {
@@ -472,8 +472,8 @@ describe('the sample, decided by the body only', () => {
     });
     await p.start();
     assert.equal(state(), 'sample');
-    assert.equal(page.status(), 'These are sample stories for now. Your News agent’s next edition will replace them.');
-    assert.ok(!page.statusWrites().some((t) => /first edition/.test(t)));
+    assert.equal(page.status(), 'These are sample stories for now. The next real edition will replace them.');
+    assert.ok(!page.statusWrites().some((t) => /\bfirst\b/.test(t)));
   });
 
   test('a page that only ever had the sample says so; the header alone decides nothing', async () => {
@@ -538,5 +538,35 @@ describe('focus', () => {
     page.doc.activeElement = { dataset: { newsGo: 'shelf' }, inside: '#newsStories' };
     p.news.render();
     assert.equal(page.doc.activeElement, page.$('[data-news-go="shelf"]'));
+  });
+});
+
+describe('an edition assembled by code (headlines and sources, no analysis yet)', () => {
+  test('draws clean cards, shelf and glance: no empty boxes, no "undefined", the note shown when there are fewer than 3', async () => {
+    const bare = (e) => {
+      for (const s of [...e.stories, ...e.more]) {
+        delete s.summary;
+        delete s.why;
+        delete s.skeptic;
+      }
+      return e;
+    };
+    const p = open('2026-11-27T07:00:00-05:00', (s) => { s.edition = bare(edition('2026-11-27', { n: 2, more: 3, note: 'Only 2 stories had two independent free sources this morning.' })); });
+    await p.start();
+    assert.equal(state(), 'fresh');
+    const stories = page.$('#newsStories').innerHTML;
+    assert.equal((stories.match(/<article class="nstory/g) || []).length, 2);
+    assert.match(stories, /From the News desk:<\/strong> Only 2 stories had two independent free sources this morning\./);
+    page.click({ id: 'newsMoreBtn', dataset: {} });
+    page.click({ dataset: { item: 'm0' } });
+    const shelf = page.$('#newsMoreList').innerHTML;
+    for (const html of [stories, shelf, page.$('#newsGlance').innerHTML, page.$('#newsRegions').innerHTML, page.$('#newsKinds').innerHTML]) {
+      assert.doesNotMatch(html, /undefined|null|NaN/, html);
+      assert.doesNotMatch(html, /nboxes|nsum|Why it matters|skeptic’s view/, html);
+    }
+    assert.match(stories, /Headline s1/);
+    assert.match(stories, /1 min read/);
+    assert.match(shelf, /Headline m1/);
+    assert.match(shelf, /2 sources/);
   });
 });

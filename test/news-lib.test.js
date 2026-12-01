@@ -604,6 +604,27 @@ describe('markup (news-html.js)', () => {
     assertSafeMarkup(first, v.top[0].sources.map((s) => s.url));
   });
 
+  test('a story assembled by code (no summary, why or skeptic) has no empty boxes, labels or "undefined"', () => {
+    const bare = story();
+    delete bare.summary;
+    delete bare.why;
+    delete bare.skeptic;
+    const v = buildNewsView({ edition: '2026-12-07', stories: [bare], more: [{ ...bare, id: 'm1', rank: 4 }], note: 'Picked by code.' }, {});
+    for (const html of [storyCardHtml(v.top[0], 0), shelfItemHtml(v.more[0], 0, true)]) {
+      assert.doesNotMatch(html, /nsum|nboxes|nwhy|nskeptic|Why it matters|skeptic’s view/, html);
+      assert.doesNotMatch(html, /undefined|null|NaN|<p>\s*<\/p>/, html);
+      assert.match(html, /A headline/);
+      assert.match(html, /<ul class="nsrcs"[^>]*><li><a href="https:\/\/one\.example\.com\/"/);
+      assert.match(html, /Mark read/);
+    }
+    assert.equal(v.top[0].minutes, 1);
+    // One box alone still shows, without the other's label.
+    const onlyWhy = buildNewsView({ edition: '2026-12-07', stories: [{ ...bare, why: 'It matters.' }] }, {});
+    const html = storyCardHtml(onlyWhy.top[0], 0);
+    assert.match(html, /<div class="nboxes"><div class="nwhy"><p class="lbl">Why it matters<\/p><p>It matters\.<\/p><\/div><\/div>/);
+    assert.doesNotMatch(html, /nskeptic|nsum/);
+  });
+
   test('no Mark read button for a story whose key the server would refuse', () => {
     const v = buildNewsView({ edition: '2026-12-07', stories: [story({ id: 'bad id' })] }, {});
     assert.doesNotMatch(storyCardHtml(v.top[0], 0), /data-read/);
@@ -717,7 +738,7 @@ describe('markup (news-html.js)', () => {
     assert.equal(statusHtml(cases.late), '<div class="nstate frost"><svg class="nstateic" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M6 26h20M9 26V12h14v14M12 12V7h8v5"/></svg>'
       + '<p><strong>Today’s edition is still being written.</strong> Wila will let you know when it lands. Yesterday’s top 3 are below in the meantime.</p></div>');
     assert.match(statusHtml(cases.stale), /<strong>No new edition since Tuesday\.<\/strong> Wila will let you know when one lands\./);
-    assert.match(statusHtml(cases.sample), /<strong>These are sample stories, so you can see how the desk works\.<\/strong> Your News agent’s first edition will replace them\./);
+    assert.match(statusHtml(cases.sample), /<strong>These are sample stories, so you can see how the desk works\.<\/strong> The first real edition will replace them\./);
     assert.match(statusHtml(cases.unreachable), /<strong>I can’t reach the News desk right now\.<\/strong> I’ll try again when you come back\./);
     for (const es of Object.values(cases)) {
       assertSafeMarkup(statusHtml(es), []);
@@ -824,7 +845,7 @@ describe('editionState: fresh, early, late, stale, sample or unreachable (Toront
   });
 
   test("The Desk's sample: its own panel and \"Today’s top 3\", whatever its date; only the body's sample: true decides", () => {
-    const sample = { lead: 'These are sample stories, so you can see how the desk works.', text: 'Your News agent’s first edition will replace them.' };
+    const sample = { lead: 'These are sample stories, so you can see how the desk works.', text: 'The first real edition will replace them.' };
     assert.deepEqual(editionState({ news: SAMPLE_SERVED, now: at('2026-11-27T10:00:00-05:00') }), { state: 'sample', today: true, label: 'Today’s top 3', status: sample, quiet: '' });
     assert.equal(editionState({ news: SAMPLE_SERVED, now: at('2027-03-01T04:00:00-05:00') }).label, 'Today’s top 3', 'months after its date, before 6:00');
     assert.equal(editionState({ news: SAMPLE, source: 'sample', now: at('2026-12-07T10:00:00-05:00') }).state, 'fresh', 'the header decides nothing (and is not an input)');
@@ -1086,8 +1107,8 @@ describe('a real edition seen before (seenRealEdition), so the sample never says
   test('then the sample panel says "for now" and "next edition"', () => {
     const now = Date.parse('2026-11-27T10:00:00-05:00');
     const news = { ...SAMPLE, sample: true };
-    assert.deepEqual(editionState({ news, now, seenReal: true }).status, { lead: 'These are sample stories for now.', text: 'Your News agent’s next edition will replace them.' });
-    assert.match(editionState({ news, now }).status.text, /first edition/);
+    assert.deepEqual(editionState({ news, now, seenReal: true }).status, { lead: 'These are sample stories for now.', text: 'The next real edition will replace them.' });
+    assert.match(editionState({ news, now }).status.text, /first real edition/);
     assert.deepEqual(pageState({ news, now, seenReal: true }).status, editionState({ news, now, seenReal: true }).status);
   });
 });

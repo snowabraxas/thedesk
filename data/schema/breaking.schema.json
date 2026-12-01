@@ -2,12 +2,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "the-desk/breaking.schema.json",
   "title": "News breaking story",
-  "description": "Written by the news agent to ~/agent-house/desks/news/breaking.json when a truly major story breaks (at most one a day). One story in the same shape as a story in news.json, plus `at`. Check it with `npm run validate-news` in the-desk repo.",
+  "description": "Written by the news agent to ~/agent-house/desks/news/breaking.json when a truly major story breaks (at most one a day). One story in the same shape as a story in news.json, plus `at`. Unlike a story in the morning edition, a breaking story always carries its summary, why and skeptic. Check it with `npm run validate-news` in the-desk repo.",
   "$ref": "news.schema.json#/$defs/story",
   "type": "object",
-  "required": ["at"],
+  "required": ["at", "summary", "why", "skeptic"],
   "additionalProperties": true,
   "properties": {
+    "summary": { "$ref": "news.schema.json#/$defs/story/properties/summary" },
+    "why": { "$ref": "news.schema.json#/$defs/story/properties/why" },
+    "skeptic": { "$ref": "news.schema.json#/$defs/story/properties/skeptic" },
     "at": {
       "type": "string",
       "pattern": "^(\\d{4}-\\d{2}-\\d{2})T(\\d{2}):(\\d{2})(?::(\\d{2})(?:\\.\\d{1,9})?)?(?:Z|[+-](\\d{2}):(\\d{2}))$",

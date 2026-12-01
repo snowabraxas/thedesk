@@ -385,9 +385,9 @@ function editionLabel(date, today, count) {
 
 const STATUS = Object.freeze({
   unreachable: { lead: 'I can’t reach the News desk right now.', text: 'I’ll try again when you come back.' },
-  sample: { lead: 'These are sample stories, so you can see how the desk works.', text: 'Your News agent’s first edition will replace them.' },
+  sample: { lead: 'These are sample stories, so you can see how the desk works.', text: 'The first real edition will replace them.' },
   // The sample again, after a real edition was seen (the server fell back to it): never "first".
-  sampleAgain: { lead: 'These are sample stories for now.', text: 'Your News agent’s next edition will replace them.' },
+  sampleAgain: { lead: 'These are sample stories for now.', text: 'The next real edition will replace them.' },
   late: { lead: 'Today’s edition is still being written.', text: 'Wila will let you know when it lands.' },
   stale: { text: 'Wila will let you know when one lands.' },
 });
