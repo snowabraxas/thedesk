@@ -306,3 +306,87 @@ What the stories settled beyond the contract above. The code is the reference; t
 - **World plates.** `app/assets/games/games-{day,golden,night}.webp` were made from the lead PM's PNGs with Chrome's own encoder (sips on this Mac can't write webp): a Playwright page draws the PNG on a canvas and `toDataURL('image/webp', 0.82)`; the script is small enough to redo in a minute when the original art arrives.
 - **Games XP stays in progress.json.** The room's level chip still shows Product Feed's XP; whether Games rank shows in the room is a G-7 decision.
 - **The sprint board's commits** are made with the board file staged alone (`git add docs/sprints/...`), never `commit -a`: the main checkout may hold the lead PM's or the other session's uncommitted edits (commit d3d6665 swept two such files in by mistake; their content was unchanged).
+
+## G-7 (developer): the chessboard in the room
+
+What the room knows about Games before Games is ever opened, and how it says it. The TV (N5 to N7)
+is the model: a pure words module, class hooks the designer styles, and the tag as the button's name.
+
+**The signals.** `games.signals()` (app/desks/games/page.js) answers `{ loaded, game, weekend, day, long }`:
+`loaded` once the first `GET /api/games/today` has answered (until then, or while the fetch has never
+worked, the board is quiet); `game` when a game could be served (`today` not null; the route's
+`sources.today` isn't `"none"`); `weekend` when a long game exists too (Saturday and Sunday); `day` and
+`long` are each that slot's state on the server's date, from the progress as loaded with this tab's
+own rounds: `none` (no round recorded), `solved` (a round with result `clean` or `assisted`) or
+`played` (rounds recorded, none solved: `revealed`, `timed-out`, `gave-up`). `slotState(history, date,
+slot)` in page-lib.js reads the lines the way `nextRound` does (keys `<date>/<slot>/<round>`, lines
+filed under their own key); every round counts, so a day given up on and then solved in round 2 is
+solved, as the map shows it. The room reads the signals through `readSignals` (tv-lib.js), so a page
+that throws leaves a quiet board, never a broken room.
+
+**The words** (`boardWords(signals, name = 'Games')` in app/desks/games/board-lib.js, pure; tested in
+test/games-board-lib.test.js). Only the house's own lines: the signals carry booleans and the three slot
+words, so nothing from a day file (kinds, Wila's nudge) can reach the room.
+
+| Day | Classes on `.hs.board` | Row (desk list; its aria-label is `Games · <row>`) | Tag (also the button's name) |
+|---|---|---|---|
+| weekday, no round | `game-waiting` | Today’s game is waiting | Games · today’s game is waiting |
+| weekday, solved | `game-done` (`solved`) | Solved today | Games · solved today |
+| weekday, played, not solved | `game-done` | Played today | Games · played today |
+| no game (`today: null`) | neither | No game today | Games · no game today |
+| weekend, both waiting | `game-waiting` | 2 games waiting | Games · 2 games waiting |
+| weekend, one of the two done | `game-waiting` | 1 of 2 done | Games · 1 of 2 done |
+| weekend, both done | `game-done` (`solved` when both are) | Both solved / Both done | Games · both solved / Games · both done |
+| not loaded, junk | neither | (nothing) | Games |
+
+`short` (the tag on a touch screen, where every tag shows at once) is always "Games", the start of
+the tag, as the laptop's is "Product Feed" with the count on its badge: the mark on the board and the
+desk-list row say the state there. `rowShown` is the row with no-break spaces, so a narrow row never
+breaks mid-phrase; `row` (normal spaces) goes into the row's aria-label. The row is `.new` (bold) while
+`waiting`, as the TV's row is while stories are unread.
+
+**Hooks for the designer** (app.js sets them; the look is the designer's):
+- `.hs.board`: the chessboard's button (as `.hs.tv` is the TV's), `data-id="games"`.
+- `.hs.board.game-waiting` while a game of the day is still to be played; `.hs.board.game-done` once
+  every game of the day has a round recorded (solved or not: the tag says which).
+- `.hs.board .gmark`: the mark after the tag, `<span class="gmark" aria-hidden="true">` holding
+  `ICON.check` (`BOARD_MARK` in app.js; the icon can change, the shape and the aria-hidden stay).
+  style.css has two placeholder lines only, so no raw tick ever shows and the mark is never a tap target:
+  `.hs.board .gmark{position:absolute;opacity:0;pointer-events:none}` and `.hs.board.game-done .gmark{opacity:1}`.
+- The desk-list row `.dl[data-id=games]` (phone only) is `.new` while waiting.
+- At 390 the chessboard is about 57 x 20 px; its tag hangs under it (`.hs[data-id=games]
+  .tag{bottom:auto;top:100%}` under 720px); the record player (Language) sits to its right and the
+  workout mat below right.
+
+**Loading.** app.js starts with `Promise.all([loadState(), loadFeed(), news.load(), games.load()])`,
+so the board knows the day's state when the room first draws. `games.load()` is the page's first load
+(today's game and the progress), shared with `open()` through the same `loading` promise and `loaded`
+flag; once loaded it answers at once. It never throws: `loadToday` keeps what it had, and a progress
+that couldn't be read shows the same "couldn’t open your Games progress" toast in the room that the News
+desk's failed first load shows (matched on purpose; one toast shows at a time, and the next catch-up
+round loads it again through `freshProgress`). The catch-up round's `games.sync()` (while #games is
+hidden) now fetches today's game again too, so a new day or a late file turning live reaches the board
+on the next tab return or room open; "changed" covers today's answer and the progress. `refresh()`
+(while #games shows) already did both.
+
+**Screenshots.** `node scripts/games-board-screens.js <baseUrl> [outDir] [--only=waiting,done,weekend-half]`
+stages each state in the browser (page.route on the two Games routes, saves answered in the page,
+nothing written to the Desk): `waiting` and `done` on Wednesday 25 Nov 2026, `weekend-half` on Saturday
+28 Nov with the repo's long sample in the long slot. For each state: the room at 1440 and at 390 (full
+page, touch) in the three lights, a 1440 close-up at twice the pixels, and a morning close-up with
+keyboard focus so the tag shows. Each shot is checked first (classes, name, row). Files:
+`games-board-<state>-<phase>-<width>.png`, `games-board-<state>-<phase>-1440-closeup.png`,
+`games-board-<state>-morning-1440-closeup-focus.png` in docs/screens (gitignored; the designer
+re-shoots after styling). Run it on a scratch Desk: `mkdir -p .tmp-g7/home && DESK_HOME=.tmp-g7/home
+node scripts/games-bank.js && PORT=4508 DESK_HOME=.tmp-g7/home node server/index.js`.
+
+**Decisions.**
+- The mark means done (every game of the day played), solved or not; the tag and the row say which.
+  A waiting board has no mark: the designer's `game-waiting` look carries it.
+- Games rank stays out of the room's level chip (it still shows Product Feed's XP): the board says the
+  day's state, nothing more. Rank in the room can be its own story later.
+- A weekday never reads the long slot, and "No game today" wins over the slots: with nothing served
+  there is nothing to wait for.
+- The existing test regexes on the lines the board shares with the TV (the hotspot template, the row
+  lines, the start-up `Promise.all`, `open()`'s await) were updated to the new literal text; nothing
+  else in those tests changed.
