@@ -369,9 +369,13 @@ describe('the docs say who writes what', () => {
     assert.match(first, /analysis\.json/);
   });
 
-  test('the setup note has the proposed 5:30 job, marked not created, and every exit code', () => {
+  test('the setup note has the 5:30 job, created with Snow\'s OK, its id, how it was made, and every exit code', () => {
     const note = read('docs', 'notes', 'news-setup.md');
-    assert.match(note, /The 5:30 job \(proposed: \*\*not created; waits for Snow’s OK\*\*\)/);
+    const heading = note.split('\n').find((line) => /^#+ .*5:30 job/.test(line)) ?? assert.fail('no heading for the 5:30 job');
+    assert.match(heading, /\bcreated\b/i);
+    assert.match(heading, /Snow['’]s OK/);
+    assert.doesNotMatch(heading, /not created|proposed/i);
+    assert.ok(note.includes('3c37c03c-34b9-47e5-88ca-7c290153c33b'), 'the job id');
     assert.ok(note.includes(`--cron '30 5 * * *' --tz America/Toronto --exact`));
     assert.ok(note.includes(`--command-argv '["/opt/homebrew/bin/node","/Users/snow/the-desk-live/agents/news/run.js"]'`));
     assert.ok(note.includes('--command-cwd /Users/snow/the-desk-live'));
