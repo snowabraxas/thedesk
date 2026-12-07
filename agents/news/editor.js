@@ -19,19 +19,19 @@
 // "K3.1", "Texas"), and the shared words carry enough of each title's weight, where a word's weight
 // is how rare it is among today's candidates (IDF): half the smaller title's, and a third of the
 // larger's unless the smaller title is wholly inside the larger and they share a name with a number
-// in it ("GPT-6") or a bare number ("Llama 5"). Or, looser, when they share 3 or more words: a third
-// of the smaller's weight and a quarter of the larger's, with a shared word that says what happened,
-// not only who (any word but a name or a number, though a bare year counts), or 4+ shared words.
-// Some tokens are never the name, in either tier (see nameless): a number that names nothing (see
-// isPlainNumber: an amount "$100M", "2,000", "25%", "1.5T"; a measure "100MW", "2nm", "10x", "5G",
-// "18-year"; a period "Q3", "FY26"; a decade "2030s"), a generic word written like a name (see
-// GENERIC_NAMES: "Series", "USD", "CEO", "Exclusive", "Pro"), a memory or port standard ("HBM4") and a
-// round's letter after "Series". Two startups that each raised $100M are two stories. Such tokens still
-// count as shared words and for weight. A title's lead word can stand in for the name when both titles
-// start with it and it doesn't look generic (see leadWord: "Lovable raises…" and "Lovable hits…"), unless
-// each title also names something the other doesn't ("Polish startup Nomagic…", "Polish startup
-// Vocalio…"). The thresholds are the named constants below, tuned on real headlines of 1 Dec 2026 and
-// checked on 7 Dec 2026.
+// in it ("GPT-6") or a version number in both ("Llama 5", "Sora 3": a bare number right after a name;
+// see titleTokens). Or, looser, when they share 3 or more words: a third of the smaller's weight and a
+// quarter of the larger's, with a shared word that says what happened, not only who (any word but a
+// name or a number, though a bare year counts), or 4+ shared words. Some tokens are never the name, in
+// either tier (see nameless): a number that names nothing (see isPlainNumber: an amount "$100M",
+// "2,000", "25%", "1.5T"; a measure "100MW", "2nm", "10x", "5G", "18-year"; a period "Q3", "FY26"; a
+// decade "2030s"), a generic word written like a name (see GENERIC_NAMES: "Series", "USD", "CEO",
+// "Pro"), a memory, storage or port standard ("HBM4", "DRAM", "SSD"), a round's letter after
+// "Series", and "Seed" next to a funding word. "AI-" and a plain word ("AI-powered") isn't a name
+// either. Two startups that each raised $100M are two stories. Such tokens still count as shared words
+// and for weight. A company whose name starts with a plain number ("3M", "1X", "11x", "7-Eleven")
+// can't anchor a match: a known cost. The thresholds are the named constants below, tuned on real
+// headlines of 1 Dec 2026 and checked on 7 Dec 2026.
 import crypto from 'node:crypto';
 import { cleanText, cutText } from '../product-feed/feed-parser.js';
 
@@ -163,9 +163,10 @@ const DECADE = /^\d+0s$/;
  *   - a decade: "2030s".
  * A token with a letter before its digits is a name ("gpt6", "k3.1", "m4", "v4", "h20", "h100",
  * "b200", "mi300", "v4.1", "ascend950"), and so is one with other letters after them ("18a",
- * "23andme", "7eleven", "3s", "9to5google"). "3m" is an amount: rawWords writes "$3M", "3 million"
- * and the company 3M alike, and in these headlines a number with m, b, k or t is nearly always money,
- * a count or a model size. Likewise "1x" is a multiple, not the robot maker 1X.
+ * "23andme", "3s", "9to5google"). "3m" is an amount: rawWords writes "$3M", "3 million" and the
+ * company 3M alike, and in these headlines a number with m, b, k or t is nearly always money, a count
+ * or a model size. Likewise "1x" is a multiple, not the robot maker 1X, and "7-Eleven" splits into
+ * "7" and "eleven" (see tokensOf).
  * @param {string} token a token (tokensOf)
  */
 export const isPlainNumber = (token) => PLAIN_NUMBER.test(token) || PERIOD.test(token) || DECADE.test(token);
@@ -174,42 +175,53 @@ export const isPlainNumber = (token) => PLAIN_NUMBER.test(token) || PERIOD.test(
  * Words that are written like names but name nothing, so, like plain numbers, never make two titles
  * one story on their own. They still count as shared words and for weight, and stay in a title's
  * `names` (so they never count as a word that says what happened):
- *   - funding stages: Series ("sery"), Seed, Pre-Seed, Pre-Series, Pre-A;
+ *   - funding stages: Series ("sery"), Pre-Seed and Pre-Series (rawWords writes them "PreSeed",
+ *     "PreSeries"), Pre-A, Pre-B, and the "Pre" of "Pre-IPO";
  *   - currency codes: USD, EUR, GBP, JPY, CNY, RMB, CAD, AUD, CHF, INR, KRW, HKD, SGD, SEK, NZD, Rs;
- *   - business and tech acronyms: CEO, CFO, CTO, COO, IPO, SPAC, VC, B2B, B2C, SaaS, API, SDK, LLM, GPU,
- *     CPU, TPU, NPU, AGI, GenAI, ML, RAG, AR, VR, XR, EV, IoT, PDF, Web3, S-1, H-1B, No.1, and
- *     company suffixes (Inc, Corp, Ltd, LLC, PLC, GmbH);
- *   - headline labels: Exclusive, Breaking, Report, Update, Opinion, Analysis, Podcast, Live, Watch,
- *     Review, Interview;
- *   - product tiers on their own: Pro, Max, Ultra, Plus, Mini, Lite, Flash;
+ *   - business and tech acronyms, with the plurals the word fold leaves alone (it folds "CEOs" to
+ *     "ceo", but not "VCs", "GPUs", "APIs" or "H-1Bs"): CEO, CFO, CTO, COO, IPO, SPAC, VC, B2B, B2C,
+ *     SaaS ("saa" once folded), API, SDK, LLM, GPU, CPU, TPU, NPU, AGI, GenAI, ML, RAG, AR, VR, XR, EV,
+ *     IoT, PDF, Web3, S-1, H-1B, No.1, and company suffixes (Inc, Corp, Ltd, LLC, PLC, GmbH);
+ *   - headline labels: Breaking, Opinion, Analysis ("Analyses"), Podcast, Review, Interview, and
+ *     "Earnings Preview" ("Exclusive", "Report" and "Update" are stop words already); and the
+ *     "Chapter" of "Chapter 11";
+ *   - product tiers on their own: Pro, Ultra, Plus, Mini, Lite, and Flash (a model tier after its
+ *     family's name: "Gemini 2.5 Flash", "Doubao 1.6 Flash"; the family is the name). "Max", "Seed",
+ *     "Watch" and "Live" are left out: Max (the streaming service), ByteDance Seed and Apple Watch are
+ *     names ("Seed" next to a funding word is nameless all the same: see nameless());
  *   - periods spelled as words: FY, CY.
- * See also nameless(): memory and port standards ("HBM4", "DDR5") and a round's letter after
- * "Series" ("Series B2").
+ * See also nameless(): memory, storage and port standards ("HBM4", "DDR5", "DRAM", "SSD", "PC"), a
+ * round's letter after "Series" ("Series B2"), and "Seed" next to a funding word.
  */
 export const GENERIC_NAMES = new Set([
-  'sery', 'seed', 'pre', 'prea', 'preb',
+  'sery', 'preseed', 'presery', 'pre', 'prea', 'preb',
   'usd', 'eur', 'gbp', 'jpy', 'cny', 'rmb', 'cad', 'aud', 'chf', 'inr', 'krw', 'hkd', 'sgd', 'sek', 'nzd', 'rs',
-  'ceo', 'cfo', 'cto', 'coo', 'ipo', 'spac', 'vc', 'vcs', 'b2b', 'b2c', 'saas', 'saa', 'api', 'apis', 'sdk', 'llm', 'gpu', 'gpus', 'cpu', 'cpus',
-  'tpu', 'tpus', 'npu', 'npus', 'agi',
-  'genai', 'ml', 'rag', 'ar', 'vr', 'xr', 'ev', 'evs', 'iot', 'pdf', 'web3', 's1', 'h1b', 'no.1', 'no1', 'inc', 'corp', 'ltd', 'llc', 'plc', 'gmbh',
-  'exclusive', 'breaking', 'report', 'update', 'opinion', 'analysis', 'podcast', 'live', 'watch', 'review', 'interview',
-  'pro', 'max', 'ultra', 'plus', 'mini', 'lite', 'flash',
+  'ceo', 'cfo', 'cto', 'coo', 'ipo', 'spac', 'vc', 'vcs', 'b2b', 'b2bs', 'b2c', 'saa', 'api', 'apis', 'sdk', 'llm', 'gpu', 'gpus', 'cpu', 'cpus',
+  'tpu', 'tpus', 'npu', 'npus', 'agi', 'agis', 'genai', 'ml', 'rag', 'ar', 'vr', 'xr', 'ev', 'evs', 'iot', 'pdf', 'web3', 's1', 's1s', 'h1b', 'h1bs',
+  'no.1', 'no1', 'inc', 'corp', 'ltd', 'llc', 'plc', 'gmbh',
+  'breaking', 'opinion', 'analysis', 'analyse', 'podcast', 'review', 'interview', 'earning', 'preview', 'chapter',
+  'pro', 'ultra', 'plus', 'mini', 'minis', 'lite', 'flash',
   'fy', 'cy',
 ]);
-// A memory or port standard and its generation ("HBM4", "HBM3E", "LPDDR5X", "PCIe6", "USB4").
-const STANDARD = /^(?:hbm|lpddr|ddr|gddr|pcie|usb)\d+[a-z]?$/;
+// A memory, storage or port standard, bare or with its generation ("HBM", "HBM4", "HBM3E", "LPDDR5X",
+// "PCIe6", "USB4", "DRAM", "NAND", "SSD", "PC", "PCs").
+const STANDARD = /^(?:(?:hbm|lpddr|ddr|gddr|pcie|usb)\d+[a-z]?|hbm|dram|nand|ssd|pcs?)$/;
 // A funding round's letter, maybe with a number ("Series B2"): nameless when the titles share "Series".
 const ROUND = /^[a-h]\d?$/;
+// Words that say a story is about a funding round: next to one of them (or an amount), "Seed" is the round.
+const FUNDING = new Set(['raise', 'round', 'funding', 'sery']);
 
 /**
  * Whether a shared token names nothing (and so can't make two titles one story): a plain number
- * (isPlainNumber), a generic word (GENERIC_NAMES), a memory or port standard, or a round's letter
- * when the two titles share "Series".
+ * (isPlainNumber), a generic word (GENERIC_NAMES), a memory, storage or port standard, a round's
+ * letter when the two titles share "Series", or "Seed" when they share a funding word ("raise",
+ * "round", "funding", "Series") or an amount ("$100M"): the round, not ByteDance Seed.
  * @param {string} token
  * @param {string[]} [shared] the two titles' shared tokens
  */
 export function nameless(token, shared = []) {
-  return isPlainNumber(token) || GENERIC_NAMES.has(token) || STANDARD.test(token) || (ROUND.test(token) && shared.includes('sery'));
+  return isPlainNumber(token) || GENERIC_NAMES.has(token) || STANDARD.test(token) || (ROUND.test(token) && shared.includes('sery')) ||
+    (token === 'seed' && shared.some((t) => FUNDING.has(t) || (PLAIN_NUMBER.test(t) && /[kmbt]$/.test(t))));
 }
 
 // One headline word, lowercased and folded: possessives off, simple plurals singular.
@@ -224,25 +236,32 @@ function foldWord(word) {
 }
 
 const CURRENCY_CODE = 'USD|EUR|GBP|JPY|CNY|RMB|CAD|AUD|CHF|INR|KRW|HKD|SGD|SEK|NZD';
-// A dollar's country or code before its sign: "US$", "U.S.$", "US $", "USD$", "CAD$" (a space allowed
-// after a code of two letters or more), and "C$", "A$", "HK$", "S$", "NZ$" and the like (no space).
-const DOLLAR_PREFIX = /(?:\bU\.S\.|\b(?:US|USD|CAD|AUD|HKD|SGD|NZD|CA|AU|HK|SG|NZ|NT|MX))\s?\$(?=\s?\d)|\b(?:C|A|S|R)\$(?=\s?\d)/g;
+// A dollar's country or code glued to its sign: "US$", "U.S.$", "USD$", "CAD$", "C$", "A$", "HK$", "S$",
+// "NZ$" and the like. With a space between ("US $5M", "U.S. $5 million") the country stays a word, so
+// the region rules still see it.
+const DOLLAR_PREFIX = /(?:\bU\.S\.|\b(?:US|USD|CAD|AUD|HKD|SGD|NZD|CA|AU|HK|SG|NZ|NT|MX|C|A|S|R))\$(?=\s?\d)/g;
+// A currency code glued to an amount ("USD100M", "EUR50", "RMB1.5B"): two digits or more, or one with a
+// magnitude after it. "USD1" (a stablecoin's name) stays a word.
+const MAGNITUDE = '(?:[kmbtKMBT][nN]?|[mbMB]ln|[tT]rl?n|[mM]illion|[bB]illion|[tT]rillion)';
+const GLUED_CODE = new RegExp(`\\b(?:${CURRENCY_CODE})(?=\\d{2}|\\d(?:\\.\\d+)?\\s?${MAGNITUDE}\\b)`, 'g');
 
 /**
  * The words of a text as written, in order: hyphens and dots inside a word kept ("GPT-6",
  * "K3.1"), "$27 million", "$27mn" and "430-million" written "27M" and "430M" ("bn" and "trn" alike),
- * every other piece of punctuation a break. A dollar's country or code goes ("US$5.5 million",
- * "U.S.$5M", "US $5M", "USD$5M", "C$40M", "HK$2B" are "5.5M", "5M", "40M", "2B"), and so does a
- * currency code glued to its amount ("USD100M" is "100M"; "USD 100M" keeps the code as a word, which
- * never anchors: GENERIC_NAMES). A quarter or half and its year written with an apostrophe or a hyphen
- * are two words ("Q3'26", "H1-2026" are "Q3 26", "H1 2026"). "U.S." and "US" become "USA" (so the
- * country isn't the stop word "us").
+ * every other piece of punctuation a break. A dollar's country or code glued to its sign goes
+ * ("US$5.5 million", "U.S.$5M", "USD$5M", "C$40M", "HK$2B" are "5.5M", "5M", "40M", "2B"), and so does
+ * a currency code glued to its amount ("USD100M" is "100M"; "USD 100M" keeps the code as a word, which
+ * never anchors: GENERIC_NAMES). "U.S." and "US" become "USA" (so the country isn't the stop word
+ * "us"), "US $5M" included. A quarter or half and its year written with an apostrophe or a hyphen are
+ * two words ("Q3'26", "H1-2026" are "Q3 26", "H1 2026"). "Pre-Seed" and "Pre-Series" are one word
+ * ("PreSeed", "PreSeries"), so "Seed" alone stays a name (ByteDance Seed).
  */
 export function rawWords(text) {
   return cleanText(text)
     .replace(DOLLAR_PREFIX, '$$')
-    .replace(new RegExp(`\\b(?:${CURRENCY_CODE})(?=\\d)`, 'g'), '')
+    .replace(GLUED_CODE, '')
     .replace(/\b(Q[1-4]|H[12])['’\-–](\d{2}(?:\d{2})?)\b/gi, '$1 $2')
+    .replace(/\b(Pre)[-–\s]?(Seed|Series)\b/gi, '$1$2')
     .replace(/\bU\.S\.(?=\s|$|[^\w])/g, 'USA')
     .replace(/\bUS\b/g, 'USA')
     .replace(/\bE\.U\.(?=\s|$|[^\w])/g, 'EU')
@@ -254,18 +273,20 @@ export function rawWords(text) {
     .filter(Boolean);
 }
 
-/** A text the way the region rules read it: the same words the tokens come from ("U.S." is "USA"), one space apart. */
+/**
+ * A text the way the region rules read it: the same words the tokens come from ("U.S." and "US $5M"
+ * keep the country as "USA"; "US$5M" is "5M"), one space apart.
+ */
 export const normalText = (text) => rawWords(text).join(' ');
 
 /**
  * A headline word as its tokens. A hyphenated word stays one token when a part has a digit or is
  * at most 2 letters ("GPT-6" -> "gpt6", "Qwen3-Max" -> "qwen3max", "e-commerce"), and splits
- * otherwise ("India-first" -> "india", "first"). But a plain number first (isPlainNumber) and then a
- * word of 3+ letters split ("274M-account" -> "274m", "account"; "2027-end"), unless the word is a
- * unit, which stays on as a measure ("18-year" -> "18year", "52-year-old" -> "52yearold", "4-bit"),
- * or the number is digits only (no decimal) and the word is capitalised, which is a name ("7-Eleven"
- * -> "7eleven", "3-Body", "1-Click"; but "2.5-Preview" -> "2.5", "preview"). Dots not followed by a
- * digit go ("A.I" -> "ai", "K3.1" stays). Each token is folded; stop words and single letters are dropped.
+ * otherwise ("Vibe-coding" -> "vibe", "coding"). But a plain number first (isPlainNumber) and then a
+ * word of 3+ letters split ("274M-account" -> "274m", "account"; "2027-end"; "7-Eleven" -> "7",
+ * "eleven"), unless the word is a unit, which stays on as a measure ("18-year" -> "18year",
+ * "52-year-old" -> "52yearold", "4-bit"). Dots not followed by a digit go ("A.I" -> "ai", "K3.1"
+ * stays). Each token is folded; stop words and single letters are dropped.
  */
 export function tokensOf(word) {
   const parts = word.split(/[-–]/).filter(Boolean);
@@ -273,8 +294,7 @@ export function tokensOf(word) {
     const first = singleToken(parts[0]);
     const rest = parts.slice(1);
     const letters = rest.every((p) => /^\p{L}+$/u.test(p)) ? rest.join('').length : 0;
-    const named = /^\d+$/.test(parts[0]) && startsUpper(rest[0]);
-    if (first && isPlainNumber(first) && letters >= 3 && !named && !isPlainNumber(first + rest.join('').toLowerCase())) {
+    if (first && isPlainNumber(first) && letters >= 3 && !isPlainNumber(first + rest.join('').toLowerCase())) {
       return [first, ...tokensOf(rest.join('-'))];
     }
   }
@@ -308,13 +328,13 @@ export function isTitleCase(words) {
 }
 
 /**
- * How today's texts write each word in running prose: how often it is capitalised, and how often
- * lowercase, in the middle of a sentence (not first, not after a colon). Title Case headlines are
- * left out, since they capitalise everything; words with a digit are left out too.
+ * Which lowercased words are proper names, from how today's texts write them in running prose:
+ * capitalised in the middle of a sentence (not first, not after a colon) at least twice as often
+ * as not. Title Case headlines are left out, since they capitalise everything.
  * @param {string[]} texts headlines and excerpts
- * @returns {{ caps: Map<string, number>, lows: Map<string, number> }} by token
+ * @returns {Set<string>} tokens
  */
-export function wordCases(texts) {
+export function properNouns(texts) {
   const caps = new Map();
   const lows = new Map();
   for (const text of texts) {
@@ -328,65 +348,41 @@ export function wordCases(texts) {
       });
     }
   }
-  return { caps, lows };
-}
-
-/** The proper names among wordCases' words: capitalised mid-sentence at least twice as often as not. */
-function namesFrom({ caps, lows }) {
   const names = new Set();
   for (const [token, n] of caps) if (n >= 2 * (lows.get(token) || 0)) names.add(token);
   return names;
 }
 
-/**
- * Which lowercased words are proper names, from how today's texts write them in running prose:
- * capitalised in the middle of a sentence (not first, not after a colon) at least twice as often
- * as not. Title Case headlines are left out, since they capitalise everything.
- * @param {string[]} texts headlines and excerpts
- * @returns {Set<string>} tokens
- */
-export const properNouns = (texts) => namesFrom(wordCases(texts));
-
-/**
- * A headline's lead word, when it can stand for a name: the first word (or, after a one-word label
- * and a colon, as in "Exclusive:" or "Report:", the word after it), written as one token, capitalised
- * (or led by a digit and not a plain number: "7-Eleven", "23andMe", "01.AI"), and not generic: not
- * nameless (a plain number, a word in GENERIC_NAMES, a standard), and never written lowercase
- * mid-sentence in today's texts (so "Startup", "Robotics" or "Switch" don't count when the day writes
- * them lowercase). Stop words ("Why", "How", "The") have no token. A word that splits into two tokens
- * ("Vibe-coding", "India-first") doesn't count, nor does any word of an all-capitals headline. '' when
- * there is none.
- * @param {string} title
- * @param {string[]} words rawWords(title)
- * @param {Set<string>} lowercase tokens written lowercase mid-sentence today (wordCases' lows)
- */
-function leadWord(title, words, lowercase) {
-  const labelled = /^\s*[^\s:]+:\s/.test(cleanText(title));
-  const word = words[labelled ? 1 : 0];
-  if (!word) return '';
-  const tokens = tokensOf(word);
-  if (tokens.length !== 1) return '';
-  const [token] = tokens;
-  if (!startsUpper(word) && !(/^\d/.test(word) && !isPlainNumber(token))) return '';
-  if (nameless(token) || lowercase.has(token)) return '';
-  return token;
-}
+// "AI-" and a plain word ("AI-powered", "AI-generated"; "AI-Powered" in a Title Case headline): a
+// description, not a name, though its inner capital makes it look like one.
+const AI_COMPOUND = /^A\.?I\.?[-–]\p{Ll}+$/u;
+const AI_COMPOUND_TITLE_CASE = /^A\.?I\.?[-–]\p{Lu}\p{Ll}+$/u;
+// A bare number and what may come right after it in a version ("Llama 5", "Gemini 3.5's", "(Sora 3)"):
+// the end, a space or closing punctuation, but not a share ("25%", "50 percent"), a magnitude ("5
+// billion"), nor a comma or dot and more digits ("2,000").
+const VERSION = /(\S+)\s(\d+(?:\.\d+)?)(?![\d%]|[.,]\d|\s*(?:%|percent\b|per\s?cent\b|pct\b|[mb]illion\b|trillion\b|[mb]n\b|trn\b))(?=$|[\s)\]:;!?'"’”.,])/giu;
+// A month before a number is a date ("December 10"), not a version.
+const MONTHS = new Set(['january', 'february', 'march', 'april', 'june', 'july', 'august', 'september', 'october', 'november', 'december',
+  'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec']);
 
 /**
  * A headline's significant words and which of them are names or numbers as written in it:
  * a number (not a bare year), an inner capital (OpenAI), an all-capitals word (TSMC) in a headline
  * that isn't all capitals, or a capitalised word that is a name (properNouns) or that sits mid-
- * sentence in a headline that isn't Title Case. (matchTitles takes the numbers in `names` as names
- * only when they name something: "gpt6" does, "100m", "2nm" and "q3" don't, and nor do generic words
- * like "ceo" or "pro"; see nameless.)
+ * sentence in a headline that isn't Title Case. "AI-" and a plain word ("AI-powered") is never a name.
+ * (matchTitles takes the numbers in `names` as names only when they name something: "gpt6" does,
+ * "100m", "2nm" and "q3" don't, and nor do generic words like "ceo" or "pro"; see nameless.)
+ * Its versions are the bare numbers ("5", "3.5") that come right after a name in the title, with one
+ * space between ("Llama 5", "Sora 3", "Gemini 3.5", "iPhone 17"): not an amount ("$500", "€5", "5
+ * billion"), a share ("25%", "50 percent") or a count with a comma ("2,000"), nor a number after a
+ * word that isn't a name ("cuts 500 jobs", or "Cuts 500 Jobs" in Title Case), after a possessive
+ * ("Acme's 50 stores") or after a month ("December 10").
  * @param {string} title
- * @param {{ names?: Set<string>, extra?: string, lowercase?: Set<string> }} [options] extra: words
- *   added as plain tokens (a company's own post, which rarely names the company: its label);
- *   lowercase: the tokens today's texts write lowercase mid-sentence, for the lead word (none without it)
- * @returns {{ tokens: Set<string>, names: Set<string>, lead: string }} lead: the lead word that can
- *   stand for a name (see leadWord), or ''
+ * @param {{ names?: Set<string>, extra?: string }} [options] extra: words added as plain tokens (a
+ *   company's own post, which rarely names the company: its label)
+ * @returns {{ tokens: Set<string>, names: Set<string>, versions: Set<string> }}
  */
-export function titleTokens(title, { names = new Set(), extra = '', lowercase = null } = {}) {
+export function titleTokens(title, { names = new Set(), extra = '' } = {}) {
   const words = rawWords(title);
   const titleCase = isTitleCase(words);
   const letters = words.join('').replace(/[^\p{L}]/gu, '');
@@ -400,12 +396,20 @@ export function titleTokens(title, { names = new Set(), extra = '', lowercase = 
       tokens.add(token);
       const number = /\d/.test(token) && !YEAR.test(token);
       const capital = whole ? word : word.split(/[-–]/).find((p) => tokensOf(p)[0] === token) || '';
-      const named = !shouting && (innerUpper(capital) || allUpper(capital) || (startsUpper(capital) && (names.has(token) || (!titleCase && i > 0))));
+      const described = AI_COMPOUND.test(capital) || (titleCase && AI_COMPOUND_TITLE_CASE.test(capital));
+      const named = !shouting && !described && (innerUpper(capital) || allUpper(capital) || (startsUpper(capital) && (names.has(token) || (!titleCase && i > 0))));
       if (number || named) nameTokens.add(token);
     }
   });
+  const versions = new Set();
+  for (const [, before, number] of cleanText(title).matchAll(VERSION)) {
+    if (!/[\p{L}\p{N}]$/u.test(before) || /['’]s$/u.test(before)) continue; // "Acme: 5", "US$ 5", "Acme's 50 stores"
+    const word = rawWords(before).at(-1) || '';
+    const name = tokensOf(word).at(-1);
+    if (hasUpper(word) && name && nameTokens.has(name) && !/\d/.test(name) && !nameless(name) && !MONTHS.has(name)) versions.add(singleToken(number));
+  }
   for (const word of rawWords(extra)) for (const token of tokensOf(word)) tokens.add(token);
-  return { tokens, names: nameTokens, lead: lowercase && !shouting ? leadWord(title, words, lowercase) : '' };
+  return { tokens, names: nameTokens, versions };
 }
 
 /**
@@ -433,12 +437,10 @@ const sumWeights = (set, weight) => {
 /**
  * Whether two headlines are about the same story (see the rule at the top). Both tiers need a shared
  * name: a shared token that is a name in either title and isn't nameless (a plain number, a generic
- * word, a standard, a round's letter: see nameless), or both titles' lead word when it is the same
- * (see leadWord). Nameless tokens still count as shared words and for weight. The lead word counts
- * only here, for the name: the looser tier's word that says what happened is any shared word that is
- * a name in neither title, as before.
- * @param {{ tokens: Set<string>, names: Set<string>, lead?: string }} a
- * @param {{ tokens: Set<string>, names: Set<string>, lead?: string }} b
+ * word, a standard, a round's letter: see nameless). Nameless tokens still count as shared words and
+ * for weight.
+ * @param {{ tokens: Set<string>, names: Set<string>, versions?: Set<string> }} a
+ * @param {{ tokens: Set<string>, names: Set<string>, versions?: Set<string> }} b
  * @param {{ weight: (t: string) => number }} idf
  * @returns {{ ok: boolean, score: number, shared: string[] }} score: the shared weight over the smaller
  *   title's (0 when they share fewer than 2 words or no name)
@@ -447,11 +449,7 @@ export function matchTitles(a, b, idf) {
   const shared = [...a.tokens].filter((t) => b.tokens.has(t)).sort();
   const no = { ok: false, score: 0, shared };
   if (shared.length < MIN_SHARED_TOKENS) return no;
-  // The lead word stands for a name unless each title also names something the other doesn't: then
-  // it is likely a word in front of two different subjects ("Polish startup Nomagic…", "Polish startup Vocalio…").
-  const ownName = (x, y) => [...x.names].some((t) => !y.tokens.has(t) && !nameless(t));
-  const lead = Boolean(a.lead) && a.lead === b.lead && shared.includes(a.lead) && !(ownName(a, b) && ownName(b, a));
-  if (!lead && !shared.some((t) => (a.names.has(t) || b.names.has(t)) && !nameless(t, shared))) return no;
+  if (!shared.some((t) => (a.names.has(t) || b.names.has(t)) && !nameless(t, shared))) return no;
   const sharedWeight = shared.reduce((sum, t) => sum + idf.weight(t), 0);
   const wa = sumWeights(a.tokens, idf.weight);
   const wb = sumWeights(b.tokens, idf.weight);
@@ -462,11 +460,13 @@ export function matchTitles(a, b, idf) {
   // A short title wholly inside a longer one, sharing a number ("Introducing GPT-6" or "Introducing
   // Llama 5" on the lab's own blog, "OpenAI's GPT-6 model launches with a new reasoning mode") is the
   // same story however long the other title runs (it shares a name too, checked above). The number is
-  // a name with a number in it ("gpt6") or a bare one ("5", "3.5"), not a year; an amount with a
-  // magnitude, a measure or a period isn't enough ("Acme raises $50M" inside a long headline about
-  // Acme's $50M): such a pair still needs the larger title's share.
+  // a name with a number in it ("gpt6"), or a bare number that is a version in both titles ("Llama 5":
+  // see titleTokens), not a year. An amount, a measure or a period isn't enough ("Acme raises $50M",
+  // "Acme cuts 2,000 jobs" or "Acme cuts 25% of staff" inside a long headline about the same): such a
+  // pair still needs the larger title's share.
   const contained = shared.length === Math.min(a.tokens.size, b.tokens.size);
-  const numbered = shared.some((t) => /\d/.test(t) && !YEAR.test(t) && (BARE_NUMBER.test(t) || !nameless(t, shared)));
+  const version = (t) => Boolean(a.versions?.has(t) && b.versions?.has(t));
+  const numbered = shared.some((t) => /\d/.test(t) && !YEAR.test(t) && (BARE_NUMBER.test(t) ? version(t) : !nameless(t, shared)));
   const strict = score >= MIN_SHARE_OF_SMALLER && (sharedWeight / larger >= MIN_SHARE_OF_LARGER || (contained && numbered));
   const what = shared.some((t) => !a.names.has(t) && !b.names.has(t));
   const loose = shared.length >= LOOSE_MIN_SHARED_TOKENS && score >= LOOSE_MIN_SHARE_OF_SMALLER && sharedWeight / larger >= LOOSE_MIN_SHARE_OF_LARGER && (what || shared.length >= LOOSE_ALL_NAMES_MIN_SHARED);
@@ -486,21 +486,18 @@ export function byTierThenTime(a, b) {
  * openai.com is about OpenAI without saying so.
  * @param {object[]} items the candidates (the showable items)
  * @param {{ corpus?: object[] }} [options] every item collected today (the candidates by default):
- *   their headlines and excerpts show which words are names (and which are written lowercase, for
- *   each title's lead word), and their sources' labels are names too
- * @returns {{ entries: { item: object, tokens: Set<string>, names: Set<string>, lead: string }[], idf: { weight: Function, size: number } }}
+ *   their headlines and excerpts show which words are names, and their sources' labels are names too
+ * @returns {{ entries: { item: object, tokens: Set<string>, names: Set<string>, versions: Set<string> }[], idf: { weight: Function, size: number } }}
  */
 export function prepare(items, { corpus = items } = {}) {
-  const cases = wordCases(corpus.flatMap((item) => [item.title, item.excerpt || '']));
-  const names = namesFrom(cases);
-  const lowercase = new Set(cases.lows.keys());
+  const names = properNouns(corpus.flatMap((item) => [item.title, item.excerpt || '']));
   for (const name of KNOWN_NAMES) names.add(name);
   // A source's label is a name when it is one word ("Pandaily") or written like one ("OpenAI", "NVIDIA").
   for (const item of corpus) {
     const words = rawWords(item.label || '');
     for (const word of words) if (words.length === 1 || innerUpper(word) || allUpper(word)) for (const token of tokensOf(word)) names.add(token);
   }
-  const entries = items.map((item) => ({ item, ...titleTokens(item.title, { names, lowercase, extra: item.tier === 'A' ? item.label : '' }) }));
+  const entries = items.map((item) => ({ item, ...titleTokens(item.title, { names, extra: item.tier === 'A' ? item.label : '' }) }));
   const idf = buildIdf(entries.map((e) => e.tokens));
   return { entries, idf };
 }
