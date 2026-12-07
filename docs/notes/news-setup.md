@@ -26,7 +26,11 @@ node agents/news/run.js --desk-home /tmp/x   # another house, for a try-out
 
 It takes 10 to 30 seconds (one slow site can take its 20 s timeout).
 
-## The 5:30 job (proposed: **not created; waits for Snow’s OK**)
+## The 5:30 job (created 7 Dec 2026 with Snow's OK)
+
+- **Job id:** `3c37c03c-34b9-47e5-88ca-7c290153c33b` (name "News edition"), enabled, `cron 30 5 * * * @ America/Toronto (exact)`, command payload, delivery none. Same shape as Product Feed's 6:00 job.
+- **First run:** `openclaw cron run` at 12:07 on 7 Dec: status ok, 7 s, 5 stories (3 top) from 77 of 77 sources; The Desk serves it as `live`. First scheduled run: 8 Dec 5:30.
+- **Created with:**
 
 ```bash
 openclaw cron add --name "News edition" \
@@ -40,7 +44,8 @@ openclaw cron list
 
 - It runs as a command job inside the Gateway, like Product Feed's. It needs no agent, no model and no exec allowlist.
 - `--exact` means 5:30 is 5:30. The News page expects the edition around 5:30 and says "late" from 6:00.
-- Debug run: `openclaw cron run <job id>`. History: `openclaw cron runs <job id>`.
+- Debug run: `openclaw cron run 3c37c03c-34b9-47e5-88ca-7c290153c33b`. History: `openclaw cron runs 3c37c03c-34b9-47e5-88ca-7c290153c33b`.
+- To pause it: `openclaw cron disable 3c37c03c-34b9-47e5-88ca-7c290153c33b` (The Desk then keeps the last edition and says it's late from 6:00).
 
 ## Exit codes
 
@@ -69,6 +74,7 @@ A quiet day exits 0 on purpose, as Product Feed does, so the scheduler's history
   - Stories are matched on their headlines only.
   - Coverage worded very differently stays apart; for example, on 1 Dec the Anthropic encryption story was covered by Nature, The Decoder twice and a16z, and only two of those pieces grouped.
   - A wrong merge is rarer but possible: two stories about the same company, country and product word.
+  - **Seen on 7 Dec, in the top 3:** TechCrunch's "Vibe-coding startup Anything shuts down its AI app builder a year after reaching $100M valuation" grouped with Tech.eu's "Polish AI startup Viktor raises $100M at $2BN valuation" (match 0.39; the threshold is 0.33, and that day's real pairs scored 0.40 to 0.75). They share only "AI startup", "$100M" and "valuation", no name. The region came out as EU from Tech.eu's hint. A threshold change alone can't separate 0.39 from 0.40; the likely fix is to require a shared name (a company, person or product) before two headlines group.
 - **The thresholds were tuned on one day** (1 Dec 2026, about 27 hand-labelled pairs). They need checking against 2 or 3 more hand-sorted days.
 - **No category filters for Stratechery yet.** Its paid Daily Updates (and Where's Your Ed At's "Premium:" posts) can only be caught by the link check: the page saying it isn't free, paid wording, or under 1,500 characters of paragraph text. `exclude_category` exists now, so Stratechery's "Articles" rule can be added to the source list.
 - **The DNS-to-LAN gap.**
