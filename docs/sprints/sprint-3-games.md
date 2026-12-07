@@ -25,7 +25,7 @@ Update a row the moment its state changes (Not started, In progress, In review, 
 | G-4 The three game windows | Designer, developer | Done | Snow approved 30 Nov (mini grid A, white); tester passed; merged and live |
 | G-5 The world page and the quest path | Designer, developer | Done | Snow approved 30 Nov; tester showed every stop state; merged and live |
 | G-6 Progress, rank and play modes | Designer, developer | Done | Snow approved both looks 1 Dec; live on 4321 with the look switch |
-| G-7 The chessboard in the room | Designer, developer | In review | Tester passed both states in all three lights at 1440 and 390 (g7-board, cba4be4); screenshots with Snow |
+| G-7 The chessboard in the room | Designer, developer | Done | Snow approved 7 Dec; merged and live (1016830) |
 | G-8 The Games agent | Snow and lead dev | In review | Code side tester-passed, merged and live 1 Dec (`npm run games:run`, `agents/games/`, recipe in `docs/notes/games-agent-setup.md`); the OpenClaw agent, its allowlist and its two jobs wait for Snow |
 
 ---
