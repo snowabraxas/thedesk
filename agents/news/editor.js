@@ -14,13 +14,17 @@
 //   5. Pick: the top 3 and up to 7 more, with at least one China story among the 10 when one is eligible.
 //
 // The match rule, in words: two titles match when they share at least 2 significant words
-// (lowercased, punctuation gone, stop words gone, plurals folded), at least one of them a name or a
-// number as written in the title, and the shared words carry enough of each title's weight, where
-// a word's weight is how rare it is among today's candidates (IDF): half the smaller title's, and a
-// third of the larger's unless the smaller title is wholly inside the larger and they share a number
-// ("GPT-6"). Or, looser, when they share 3 or more words: a third of the smaller's weight and a
-// quarter of the larger's, with a shared word that says what happened, not only who (or 4+ shared
-// words). The thresholds are the named constants below, tuned on real headlines of 1 Dec 2026.
+// (lowercased, punctuation gone, stop words gone, plurals folded), at least one of them a name as
+// written in a title (a company, person, product, model or place: "OpenAI", "Huang", "GPT-6",
+// "K3.1", "Texas"), and the shared words carry enough of each title's weight, where a word's weight
+// is how rare it is among today's candidates (IDF): half the smaller title's, and a third of the
+// larger's unless the smaller title is wholly inside the larger and they share a name with a number
+// in it ("GPT-6"). Or, looser, when they share 3 or more words: a third of the smaller's weight and a
+// quarter of the larger's, with a shared word that says what happened, not only who (any word but a
+// name or a number, though a bare year counts), or 4+ shared words. A plain amount ("$100M",
+// "2,000", "25%", "1.5T": see isPlainAmount) is never the name, in either tier: two startups that
+// each raised $100M are two stories. It still counts as a shared word and for weight. The thresholds
+// are the named constants below, tuned on real headlines of 1 Dec 2026 and checked on 7 Dec 2026.
 import crypto from 'node:crypto';
 import { cleanText, cutText } from '../product-feed/feed-parser.js';
 
@@ -37,7 +41,8 @@ export const MIN_SHARE_OF_LARGER = 0.35;
 /**
  * A looser tier for headlines that share more words (real coverage of one event is often worded
  * very differently): at least 3 shared words, a third of the smaller title's weight and a quarter of
- * the larger's, and either a shared word that isn't a name (what happened, not only who) or 4+ shared words.
+ * the larger's, and either a shared word that says what happened, not only who (any word but a name or
+ * a number, though a bare year counts), or 4+ shared words. A shared name is still needed, as in the strict tier.
  */
 export const LOOSE_MIN_SHARED_TOKENS = 3;
 export const LOOSE_MIN_SHARE_OF_SMALLER = 0.33;
@@ -120,6 +125,21 @@ ai a.i artificial intelligence introducing introduces announcing announces meet 
 `.split(/\s+/).filter(Boolean));
 
 const YEAR = /^(19|20)\d\d$/;
+// A number, maybe with a decimal part, maybe with one magnitude letter (thousand, million, billion,
+// trillion: rawWords writes "$100 million" as "100M", "$2BN" as "2B").
+const PLAIN_AMOUNT = /^\d+(?:\.\d+)?[kmbt]?$/;
+
+/**
+ * Whether a token is a plain amount or number, which never makes two titles one story on its own:
+ * digits ("2026", "25" from "25%", "18" and "000" from "18,000"), digits with a decimal ("3.5"), and
+ * digits with one magnitude letter, k, m, b or t ("500k", "100m", "2b", "1.5t", and a model size,
+ * "70b"). A token with a letter before its digits is a name ("gpt6", "k3.1", "m4", "h20", "mi500",
+ * "v4.1", "ascend950"), and so is one with any other letters after them ("1x", "18a", "23andme").
+ * "3m" is an amount: rawWords writes "$3M", "3 million" and the company 3M alike, and in these
+ * headlines a number with m, b, k or t is nearly always money, a count or a model size.
+ * @param {string} token a token (tokensOf)
+ */
+export const isPlainAmount = (token) => PLAIN_AMOUNT.test(token);
 
 // One headline word, lowercased and folded: possessives off, simple plurals singular.
 function foldWord(word) {
@@ -220,7 +240,8 @@ export function properNouns(texts) {
  * A headline's significant words and which of them are names or numbers as written in it:
  * a number (not a bare year), an inner capital (OpenAI), an all-capitals word (TSMC) in a headline
  * that isn't all capitals, or a capitalised word that is a name (properNouns) or that sits mid-
- * sentence in a headline that isn't Title Case.
+ * sentence in a headline that isn't Title Case. (matchTitles takes the numbers in `names` as names
+ * only when they aren't plain amounts: "gpt6" is one, "100m" isn't; see isPlainAmount.)
  * @param {string} title
  * @param {{ names?: Set<string>, extra?: string }} [options] extra: words added as plain tokens (a
  *   company's own post, which rarely names the company: its label)
@@ -271,17 +292,19 @@ const sumWeights = (set, weight) => {
 };
 
 /**
- * Whether two headlines are about the same story (see the rule at the top).
+ * Whether two headlines are about the same story (see the rule at the top). Both tiers need a shared
+ * name; a plain amount (isPlainAmount) is never one, though it still counts as a shared word and for weight.
  * @param {{ tokens: Set<string>, names: Set<string> }} a
  * @param {{ tokens: Set<string>, names: Set<string> }} b
  * @param {{ weight: (t: string) => number }} idf
- * @returns {{ ok: boolean, score: number, shared: string[] }} score: the shared weight over the smaller title's
+ * @returns {{ ok: boolean, score: number, shared: string[] }} score: the shared weight over the smaller
+ *   title's (0 when they share fewer than 2 words or no name)
  */
 export function matchTitles(a, b, idf) {
   const shared = [...a.tokens].filter((t) => b.tokens.has(t)).sort();
   const no = { ok: false, score: 0, shared };
   if (shared.length < MIN_SHARED_TOKENS) return no;
-  if (!shared.some((t) => a.names.has(t) || b.names.has(t))) return no;
+  if (!shared.some((t) => (a.names.has(t) || b.names.has(t)) && !isPlainAmount(t))) return no;
   const sharedWeight = shared.reduce((sum, t) => sum + idf.weight(t), 0);
   const wa = sumWeights(a.tokens, idf.weight);
   const wb = sumWeights(b.tokens, idf.weight);
@@ -289,11 +312,12 @@ export function matchTitles(a, b, idf) {
   const larger = Math.max(wa, wb);
   if (smaller <= 0) return no;
   const score = sharedWeight / smaller;
-  // A short title wholly inside a longer one, sharing a number ("Introducing GPT-6" on the lab's own
-  // blog, "OpenAI's GPT-6 model launches with a new reasoning mode"), is the same story however long
-  // the other title runs.
+  // A short title wholly inside a longer one, sharing a name with a number in it ("Introducing GPT-6"
+  // on the lab's own blog, "OpenAI's GPT-6 model launches with a new reasoning mode"), is the same
+  // story however long the other title runs. A shared amount isn't enough ("Acme raises $50M" inside
+  // a long headline about Acme's $50M): such a pair still needs the larger title's share.
   const contained = shared.length === Math.min(a.tokens.size, b.tokens.size);
-  const numbered = shared.some((t) => /\d/.test(t) && !YEAR.test(t));
+  const numbered = shared.some((t) => /\d/.test(t) && !isPlainAmount(t));
   const strict = score >= MIN_SHARE_OF_SMALLER && (sharedWeight / larger >= MIN_SHARE_OF_LARGER || (contained && numbered));
   const what = shared.some((t) => !a.names.has(t) && !b.names.has(t));
   const loose = shared.length >= LOOSE_MIN_SHARED_TOKENS && score >= LOOSE_MIN_SHARE_OF_SMALLER && sharedWeight / larger >= LOOSE_MIN_SHARE_OF_LARGER && (what || shared.length >= LOOSE_ALL_NAMES_MIN_SHARED);
@@ -526,7 +550,8 @@ export function storyId(leadUrl) {
 
 /**
  * Picks the stories: the highest scores first, at most 10, a near repeat of one already picked
- * skipped (its lead's title matches an item of a picked story: the same story split in two). When
+ * skipped (its lead's title matches an item of a picked story by matchTitles, the grouping's own
+ * rule, so a shared amount alone never makes one: the same story split in two). When
  * a China story is eligible and none made the 10, the best one takes the 10th place.
  * @param {object[]} candidates each { score, region, items, entries } (eligible, not repeats)
  * @param {{ weight: Function }} idf
