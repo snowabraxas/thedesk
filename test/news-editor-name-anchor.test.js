@@ -1,14 +1,15 @@
-// N9 fix: two headlines are one story only when they share a name. A plain amount ("$100M") is not a
-// name, in either match tier. On 7 Dec 2026 TechCrunch's "Vibe-coding startup Anything shuts down …
-// $100M valuation" and Tech.eu's "Polish AI startup Viktor raises $100M at $2BN valuation" grouped
-// through the loose tier, anchored only by "100m".
+// N9 fix: two headlines are one story only when they share a name. A number that names nothing (an
+// amount like "$100M", a measure like "100MW" or "18-year", a period like "Q3") is not a name, in
+// either match tier. On 7 Dec 2026 TechCrunch's "Vibe-coding startup Anything shuts down … $100M
+// valuation" and Tech.eu's "Polish AI startup Viktor raises $100M at $2BN valuation" grouped through
+// the loose tier, anchored only by "100m".
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import {
   LOOSE_MIN_SHARED_TOKENS, LOOSE_MIN_SHARE_OF_LARGER, LOOSE_MIN_SHARE_OF_SMALLER, MIN_SHARE_OF_LARGER, MIN_SHARE_OF_SMALLER,
-  groupEntries, isPlainAmount, matchTitles, pickStories, prepare, titleTokens,
+  groupEntries, isPlainNumber, matchTitles, pickStories, prepare, rawWords, titleTokens, tokensOf,
 } from '../agents/news/editor.js';
 import { REPO_ROOT } from '../server/config.js';
 import { TODAY, msAgo } from './helpers/news-code.js';
@@ -50,16 +51,74 @@ function shares(a, b, idf) {
 const strictOnWeight = (s) => s.ofSmaller >= MIN_SHARE_OF_SMALLER && s.ofLarger >= MIN_SHARE_OF_LARGER;
 const looseOnWeight = (s) => s.count >= LOOSE_MIN_SHARED_TOKENS && s.ofSmaller >= LOOSE_MIN_SHARE_OF_SMALLER && s.ofLarger >= LOOSE_MIN_SHARE_OF_LARGER;
 
-describe('plain amounts and names with numbers', () => {
+/** A text's tokens, in order. */
+const tokensIn = (text) => rawWords(text).flatMap(tokensOf);
+
+describe('numbers that name nothing, and names with numbers', () => {
   test('plain amounts: digits, a decimal, and one magnitude letter (k, m, b, t)', () => {
-    for (const t of ['100m', '2b', '1.5t', '500k', '27m', '70b', '3.5', '25', '18', '000', '2026', '950']) assert.equal(isPlainAmount(t), true, t);
+    for (const t of ['100m', '2b', '1.5t', '500k', '27m', '70b', '4k', '3.5', '25', '18', '000', '2026', '950']) assert.equal(isPlainNumber(t), true, t);
   });
-  test('names with numbers: a letter before the digits, or other letters after them', () => {
-    for (const t of ['gpt6', 'k3.1', 'm4', 'h20', 'mi500', 'v4.1', 'ascend950', 'b200', 'gpt6.2', 'glm5.4', '1x', '18a', '23andme', 'model0x']) assert.equal(isPlainAmount(t), false, t);
+  test('measures: digits and a unit (power, energy, data, speed, nm, x, G, D, ordinals, clock times, glued spans)', () => {
+    for (const t of [
+      '100mw', '15mw', '2.1gw', '5kw', '1tw', '3twh', '40gwh', '9mwh', '192gb', '300tb', '9tb', '2pb', '512mb', '10gbe', '10tbps', '400gbps',
+      '2nm', '10x', '1.5x', '5g', '6g', '2d', '3d', '4d', '6d', '1st', '2nd', '3rd', '5th', '12th', '9pm', '4am', '6px', '6dof', '7dof',
+      '18year', '3years', '52yearold', '6month', '2week', '11day', '1day', '24hour', '5minute', '30second', '4bit', '1.58bit', '1000qubit', '25percent', '5pct',
+    ]) assert.equal(isPlainNumber(t), true, t);
   });
-  test('"3M" reads as an amount: rawWords writes "$3M", "3 million" and the company 3M alike', () => {
+  test('periods: Q1 to Q4, H1 and H2, FY with 2 or 4 digits, and the two together', () => {
+    for (const t of ['q1', 'q2', 'q3', 'q4', 'h1', 'h2', 'fy26', 'fy2026', 'q3fy26', 'h1fy2026', 'fy26q3']) assert.equal(isPlainNumber(t), true, t);
+    for (const t of ['q5', 'q0', 'h3', 'h20', 'h100', 'h200', 'fy2', 'fy202', 'q326']) assert.equal(isPlainNumber(t), false, `${t} is not a period`);
+  });
+  test('names with numbers: a letter before the digits, or letters after them that are not a unit', () => {
+    for (const t of ['gpt6', 'k3.1', 'm4', 'h20', 'h100', 'b200', 'b200s', 'mi500', 'v4.1', 'ascend950', 'gpt6.2', 'glm5.4', 'x86', 'qwen3max', '18a', '23andme', '3s', '3dgs', '9to5google', 'model0x']) {
+      assert.equal(isPlainNumber(t), false, t);
+    }
+  });
+  test('"3M" and "1X" read as numbers: rawWords writes "$3M", "3 million" and the company 3M alike, and "1x" is a multiple', () => {
     for (const title of ['Acme raises $3M', 'Acme raises 3 million dollars', '3M bets on AI factories']) assert.ok(titleTokens(title).tokens.has('3m'), title);
-    assert.equal(isPlainAmount('3m'), true);
+    assert.equal(isPlainNumber('3m'), true);
+    assert.equal(isPlainNumber('1x'), true);
+  });
+});
+
+describe('words around numbers', () => {
+  test('a dollar\'s country goes: US$, C$, CA$, A$, AU$, HK$, S$, SG$, NZ$ give the bare amount', () => {
+    for (const [text, amount] of [
+      ['Quantized raises US$5.5 million', '5.5M'], ['Cohere raises C$40M', '40M'], ['CA$12 million for robots', '12M'], ['A$2 billion deal', '2B'],
+      ['AU$300M fund', '300M'], ['HK$3.5B listing', '3.5B'], ['S$100M fund', '100M'], ['SG$8M round', '8M'], ['NZ$12M round', '12M'], ['US$ 5M', '5M'],
+    ]) {
+      const words = rawWords(text);
+      assert.ok(words.includes(amount), `${text}: ${words.join(' ')}`);
+      assert.ok(!words.some((w) => /^(USA|US|C|CA|A|AU|HK|S|SG|NZ)\d/.test(w)), `${text}: no country glued on (${words.join(' ')})`);
+    }
+    assert.deepEqual(rawWords('US startup raises $5M'), ['USA', 'startup', 'raises', '5M'], 'the country alone is still USA');
+  });
+
+  test('"430-million" is 430M, like "430 million"', () => {
+    assert.deepEqual(rawWords('Kepler’s $430-million USD Series D'), ['Kepler’s', '430M', 'USD', 'Series', 'D']);
+    assert.deepEqual(rawWords('a 2-billion-dollar fund and a 1–trillion plan'), ['a', '2B-dollar', 'fund', 'and', 'a', '1T', 'plan']);
+  });
+
+  test('an amount and a word after a hyphen split; a unit after a hyphen stays on as a measure', () => {
+    assert.deepEqual(tokensIn('DoorDash 274M-account data breach'), ['doordash', '274m', 'account', 'data', 'breach']);
+    assert.deepEqual(tokensIn('a 2-billion-dollar fund'), ['2b', 'dollar', 'fund']);
+    assert.deepEqual(tokensIn('Tracing a 17-Million-Line Lean proof'), ['tracing', '17m', 'line', 'lean', 'proof']);
+    assert.deepEqual(tokensIn('backlog through 2027-end'), ['backlog', '2027', 'end']);
+    assert.deepEqual(tokensIn('3D-printed insole'), ['3d', 'printed', 'insole']);
+    assert.deepEqual(tokensIn('an 18-year lease'), ['18year', 'lease']);
+    assert.deepEqual(tokensIn('a 5-minute timer'), ['5minute', 'timer']);
+    assert.deepEqual(tokensIn('52-year-old police tech'), ['52yearold', 'police', 'tech']);
+    assert.deepEqual(tokensIn('4-bit and 1.58-bit models'), ['4bit', '1.58bit', 'model']);
+    assert.deepEqual(tokensIn('6-DoF camera'), ['6dof', 'camera']);
+    assert.deepEqual(tokensIn('Q3-results'), ['q3', 'result'], 'a period first splits too');
+    for (const t of ['274m', '2b', '17m', '18year', '5minute', '52yearold', '4bit', '6dof']) assert.equal(isPlainNumber(t), true, t);
+  });
+
+  test('model names, short prefixes and plain hyphenated words are read as before', () => {
+    assert.deepEqual(tokensIn('GPT-6, Llama-3, Qwen3-Max, K2-Thinking and GLM-5.4'), ['gpt6', 'llama3', 'qwen3max', 'k2thinking', 'glm5.4']);
+    assert.deepEqual(tokensIn('Phi-3-mini, Gemma-3-1B and Qwen2.5-7B-Instruct'), ['phi3mini', 'gemma31b', 'qwen2.57binstruct']);
+    assert.deepEqual(tokensIn('e-commerce India-first 3-D 2-for-1'), ['ecommerce', 'india', '3d', '2for1']);
+    assert.deepEqual(tokensIn('3-MW site, 18-month plan'), ['3mw', 'site', '18month', 'plan']);
   });
 });
 
@@ -182,5 +241,41 @@ describe('a shared amount alone is never the same story', () => {
     // While the same story split in two still is one.
     const c = { score: 1, region: 'us', items: [item({ time: msAgo(4) })], entries: [e('Startup Acme raises $100M, now valued at $1B')] };
     assert.deepEqual(pickStories([a, b, c], idf), [a, b]);
+  });
+});
+
+describe('a shared measure or period alone is never the same story', () => {
+  const FLAT = { weight: () => 1 };
+  const flat = (a, b) => {
+    const [x, y] = [titleTokens(a), titleTokens(b)];
+    return { x, y, idf: FLAT, match: matchTitles(x, y, FLAT) };
+  };
+
+  test('two stories sharing only a measure or a period, and words around it, do not match', () => {
+    for (const [a, b, number] of [
+      ['Siemens unveils 100MW data center blueprint', 'Cypherpunk buys 100MW data center for Zcash mining', '100mw'],
+      ['Rapidus starts 2nm chip output in Hokkaido', 'TSMC starts 2nm chip output in Arizona', '2nm'],
+      ['Hut 8 signs an 18-year lease with an AI lab', 'Oracle signs 18-year lease for its Texas campus', '18year'],
+      ['Ericsson tests 5G network at sea', 'Nokia tests 5G network in mines', '5g'],
+      ['Nvidia Q3 earnings beat estimates', 'Salesforce Q3 earnings miss estimates', 'q3'],
+      ['Infosys raises FY26 revenue guidance', 'Wipro cuts FY26 revenue guidance', 'fy26'],
+    ]) {
+      for (const [weights, run] of [['7 Dec', withReal], ['flat', flat]]) {
+        const { x, y, idf, match } = run(a, b);
+        assert.ok(match.shared.includes(number), `${a} | ${b}: shares ${number} (${match.shared})`);
+        assert.equal(match.ok, false, `${weights}: ${a} | ${b}`);
+        if (weights === 'flat') assert.equal(strictOnWeight(shares(x, y, idf)) || looseOnWeight(shares(x, y, idf)), true, `on weight: ${a} | ${b}`);
+      }
+    }
+  });
+
+  test('the same story with a measure and a shared name still matches; a model name like H100 or B200 still anchors', () => {
+    for (const [a, b] of [
+      ['Siemens and Nvidia unveil 100MW data center blueprint', 'Nvidia, Siemens team up on 100MW data center design'],
+      ['H100 rental prices fall below $1 an hour', 'Rental prices for H100 GPUs fall below $1 an hour'],
+      ['B200 shipments slip to next quarter', 'Shipments of B200 slip to the next quarter'],
+    ]) {
+      assert.equal(withReal(a, b).match.ok, true, `${a} | ${b}`);
+    }
   });
 });

@@ -21,10 +21,11 @@
 // larger's unless the smaller title is wholly inside the larger and they share a name with a number
 // in it ("GPT-6"). Or, looser, when they share 3 or more words: a third of the smaller's weight and a
 // quarter of the larger's, with a shared word that says what happened, not only who (any word but a
-// name or a number, though a bare year counts), or 4+ shared words. A plain amount ("$100M",
-// "2,000", "25%", "1.5T": see isPlainAmount) is never the name, in either tier: two startups that
-// each raised $100M are two stories. It still counts as a shared word and for weight. The thresholds
-// are the named constants below, tuned on real headlines of 1 Dec 2026 and checked on 7 Dec 2026.
+// name or a number, though a bare year counts), or 4+ shared words. A number that names nothing
+// (see isPlainNumber) is never the name, in either tier: an amount ("$100M", "2,000", "25%", "1.5T"),
+// a measure ("100MW", "2nm", "10x", "5G", "18-year") or a period ("Q3", "FY26"). Two startups that
+// each raised $100M are two stories. Such a number still counts as a shared word and for weight. The
+// thresholds are the named constants below, tuned on real headlines of 1 Dec 2026 and checked on 7 Dec 2026.
 import crypto from 'node:crypto';
 import { cleanText, cutText } from '../product-feed/feed-parser.js';
 
@@ -125,21 +126,32 @@ ai a.i artificial intelligence introducing introduces announcing announces meet 
 `.split(/\s+/).filter(Boolean));
 
 const YEAR = /^(19|20)\d\d$/;
-// A number, maybe with a decimal part, maybe with one magnitude letter (thousand, million, billion,
-// trillion: rawWords writes "$100 million" as "100M", "$2BN" as "2B").
-const PLAIN_AMOUNT = /^\d+(?:\.\d+)?[kmbt]?$/;
+// What may follow a number in a token that names nothing: a magnitude (thousand, million, billion,
+// trillion: rawWords writes "$100 million" as "100M", "$2BN" as "2B"), a unit of power, energy, data
+// or speed, a multiple, a generation or dimension ("5G", "3D"), an ordinal, a clock time, or a span
+// or measure glued on by a hyphen ("18-year", "52-year-old", "4-bit", "6-DoF", "25-percent").
+const UNIT = '(?:[kmbt]|[kmgt]w|[kmgt]wh|[kmgtpe]b|[kmgt]bps|gbe|nm|x|g|d|th|st|nd|rd|am|pm|px|dof|bits?|qubits?|percent|pct|' +
+  '(?:year|month|week|day|hour|minute|second)s?|yearold)';
+const PLAIN_NUMBER = new RegExp(`^\\d+(?:\\.\\d+)?${UNIT}?$`);
+// A reporting period: a quarter or a half ("Q3", "H1"), a fiscal year ("FY26", "FY2026"), or both ("Q3FY26").
+const PERIOD = /^(?:q[1-4]|h[12])(?:fy(?:\d{2}|\d{4}))?$|^fy(?:\d{2}|\d{4})(?:q[1-4]|h[12])?$/;
 
 /**
- * Whether a token is a plain amount or number, which never makes two titles one story on its own:
- * digits ("2026", "25" from "25%", "18" and "000" from "18,000"), digits with a decimal ("3.5"), and
- * digits with one magnitude letter, k, m, b or t ("500k", "100m", "2b", "1.5t", and a model size,
- * "70b"). A token with a letter before its digits is a name ("gpt6", "k3.1", "m4", "h20", "mi500",
- * "v4.1", "ascend950"), and so is one with any other letters after them ("1x", "18a", "23andme").
- * "3m" is an amount: rawWords writes "$3M", "3 million" and the company 3M alike, and in these
- * headlines a number with m, b, k or t is nearly always money, a count or a model size.
+ * Whether a token is a number that names nothing, so never makes two titles one story on its own:
+ *   - an amount: digits ("2026", "25" from "25%", "18" and "000" from "18,000"), digits with a
+ *     decimal ("3.5"), or with one magnitude letter, k, m, b or t ("500k", "100m", "2b", "1.5t", a
+ *     model size "70b", and "4k");
+ *   - a measure: digits and a unit ("100mw", "2.1gw", "192gb", "10tbps", "2nm", "10x", "5g", "3d",
+ *     "12th", "9pm", "18year", "52yearold", "5minute", "1.58bit", "6dof", "6px", "25percent");
+ *   - a period: "q1" to "q4", "h1", "h2", "fy26", "fy2026", "q3fy26".
+ * A token with a letter before its digits is a name ("gpt6", "k3.1", "m4", "h20", "h100", "b200",
+ * "mi500", "v4.1", "ascend950"), and so is one with other letters after them ("18a", "23andme",
+ * "3s", "9to5google"). "3m" is an amount: rawWords writes "$3M", "3 million" and the company 3M
+ * alike, and in these headlines a number with m, b, k or t is nearly always money, a count or a model
+ * size. Likewise "1x" is a multiple, not the robot maker 1X.
  * @param {string} token a token (tokensOf)
  */
-export const isPlainAmount = (token) => PLAIN_AMOUNT.test(token);
+export const isPlainNumber = (token) => PLAIN_NUMBER.test(token) || PERIOD.test(token);
 
 // One headline word, lowercased and folded: possessives off, simple plurals singular.
 function foldWord(word) {
@@ -154,17 +166,19 @@ function foldWord(word) {
 
 /**
  * The words of a text as written, in order: hyphens and dots inside a word kept ("GPT-6",
- * "K3.1"), "$27 million" written "$27M", every other piece of punctuation a break. "U.S." and "US"
- * become "USA" (so the country isn't the stop word "us").
+ * "K3.1"), "$27 million" and "430-million" written "27M" and "430M", every other piece of
+ * punctuation a break. A dollar's country goes ("US$5.5 million", "C$40M", "HK$2B" are "5.5M",
+ * "40M", "2B"). "U.S." and "US" become "USA" (so the country isn't the stop word "us").
  */
 export function rawWords(text) {
   return cleanText(text)
+    .replace(/\b(?:US|C|CA|A|AU|HK|S|SG|NZ|NT|R|MX)\$(?=\s?\d)/g, '$$')
     .replace(/\bU\.S\.(?=\s|$|[^\w])/g, 'USA')
     .replace(/\bUS\b/g, 'USA')
     .replace(/\bE\.U\.(?=\s|$|[^\w])/g, 'EU')
-    .replace(/\$?(\d+(?:\.\d+)?)\s*(million|mln|m)\b/gi, '$1M')
-    .replace(/\$?(\d+(?:\.\d+)?)\s*(billion|bln|bn|b)\b/gi, '$1B')
-    .replace(/\$?(\d+(?:\.\d+)?)\s*(trillion|tn)\b/gi, '$1T')
+    .replace(/\$?(\d+(?:\.\d+)?)(?:\s*|[-–])(million|mln|m)\b/gi, '$1M')
+    .replace(/\$?(\d+(?:\.\d+)?)(?:\s*|[-–])(billion|bln|bn|b)\b/gi, '$1B')
+    .replace(/\$?(\d+(?:\.\d+)?)(?:\s*|[-–])(trillion|tn)\b/gi, '$1T')
     .split(/[^\p{L}\p{N}'’.\-–]+/u)
     .map((w) => w.replace(/^[.\-–'’]+|[.\-–'’]+$/g, ''))
     .filter(Boolean);
@@ -175,12 +189,23 @@ export const normalText = (text) => rawWords(text).join(' ');
 
 /**
  * A headline word as its tokens. A hyphenated word stays one token when a part has a digit or is
- * at most 2 letters ("GPT-6" -> "gpt6", "e-commerce"), and splits otherwise ("India-first" ->
- * "india", "first"). Dots not followed by a digit go ("A.I" -> "ai", "K3.1" stays). Each token is
- * folded; stop words and single letters are dropped.
+ * at most 2 letters ("GPT-6" -> "gpt6", "Qwen3-Max" -> "qwen3max", "e-commerce"), and splits
+ * otherwise ("India-first" -> "india", "first"). But a plain number first (isPlainNumber) and then a
+ * word of 3+ letters split ("274M-account" -> "274m", "account"; "2027-end"), unless the word is a
+ * unit, which stays on as a measure ("18-year" -> "18year", "52-year-old" -> "52yearold", "4-bit").
+ * Dots not followed by a digit go ("A.I" -> "ai", "K3.1" stays). Each token is folded; stop words
+ * and single letters are dropped.
  */
 export function tokensOf(word) {
   const parts = word.split(/[-–]/).filter(Boolean);
+  if (parts.length > 1) {
+    const first = singleToken(parts[0]);
+    const rest = parts.slice(1);
+    const letters = rest.every((p) => /^\p{L}+$/u.test(p)) ? rest.join('').length : 0;
+    if (first && isPlainNumber(first) && letters >= 3 && !isPlainNumber(first + rest.join('').toLowerCase())) {
+      return [first, ...tokensOf(rest.join('-'))];
+    }
+  }
   const join = parts.length > 1 && parts.some((p) => /\d/.test(p) || p.length <= 2);
   return (join || parts.length <= 1 ? [parts.join('')] : parts).map(singleToken).filter(Boolean);
 }
@@ -241,7 +266,7 @@ export function properNouns(texts) {
  * a number (not a bare year), an inner capital (OpenAI), an all-capitals word (TSMC) in a headline
  * that isn't all capitals, or a capitalised word that is a name (properNouns) or that sits mid-
  * sentence in a headline that isn't Title Case. (matchTitles takes the numbers in `names` as names
- * only when they aren't plain amounts: "gpt6" is one, "100m" isn't; see isPlainAmount.)
+ * only when they name something: "gpt6" does, "100m", "2nm" and "q3" don't; see isPlainNumber.)
  * @param {string} title
  * @param {{ names?: Set<string>, extra?: string }} [options] extra: words added as plain tokens (a
  *   company's own post, which rarely names the company: its label)
@@ -293,7 +318,8 @@ const sumWeights = (set, weight) => {
 
 /**
  * Whether two headlines are about the same story (see the rule at the top). Both tiers need a shared
- * name; a plain amount (isPlainAmount) is never one, though it still counts as a shared word and for weight.
+ * name; a number that names nothing (isPlainNumber: an amount, a measure or a period) is never one,
+ * though it still counts as a shared word and for weight.
  * @param {{ tokens: Set<string>, names: Set<string> }} a
  * @param {{ tokens: Set<string>, names: Set<string> }} b
  * @param {{ weight: (t: string) => number }} idf
@@ -304,7 +330,7 @@ export function matchTitles(a, b, idf) {
   const shared = [...a.tokens].filter((t) => b.tokens.has(t)).sort();
   const no = { ok: false, score: 0, shared };
   if (shared.length < MIN_SHARED_TOKENS) return no;
-  if (!shared.some((t) => (a.names.has(t) || b.names.has(t)) && !isPlainAmount(t))) return no;
+  if (!shared.some((t) => (a.names.has(t) || b.names.has(t)) && !isPlainNumber(t))) return no;
   const sharedWeight = shared.reduce((sum, t) => sum + idf.weight(t), 0);
   const wa = sumWeights(a.tokens, idf.weight);
   const wb = sumWeights(b.tokens, idf.weight);
@@ -314,10 +340,10 @@ export function matchTitles(a, b, idf) {
   const score = sharedWeight / smaller;
   // A short title wholly inside a longer one, sharing a name with a number in it ("Introducing GPT-6"
   // on the lab's own blog, "OpenAI's GPT-6 model launches with a new reasoning mode"), is the same
-  // story however long the other title runs. A shared amount isn't enough ("Acme raises $50M" inside
-  // a long headline about Acme's $50M): such a pair still needs the larger title's share.
+  // story however long the other title runs. A shared number that names nothing isn't enough ("Acme
+  // raises $50M" inside a long headline about Acme's $50M): such a pair still needs the larger title's share.
   const contained = shared.length === Math.min(a.tokens.size, b.tokens.size);
-  const numbered = shared.some((t) => /\d/.test(t) && !isPlainAmount(t));
+  const numbered = shared.some((t) => /\d/.test(t) && !isPlainNumber(t));
   const strict = score >= MIN_SHARE_OF_SMALLER && (sharedWeight / larger >= MIN_SHARE_OF_LARGER || (contained && numbered));
   const what = shared.some((t) => !a.names.has(t) && !b.names.has(t));
   const loose = shared.length >= LOOSE_MIN_SHARED_TOKENS && score >= LOOSE_MIN_SHARE_OF_SMALLER && sharedWeight / larger >= LOOSE_MIN_SHARE_OF_LARGER && (what || shared.length >= LOOSE_ALL_NAMES_MIN_SHARED);
@@ -551,7 +577,7 @@ export function storyId(leadUrl) {
 /**
  * Picks the stories: the highest scores first, at most 10, a near repeat of one already picked
  * skipped (its lead's title matches an item of a picked story by matchTitles, the grouping's own
- * rule, so a shared amount alone never makes one: the same story split in two). When
+ * rule, so a shared amount, measure or period alone never makes one: the same story split in two). When
  * a China story is eligible and none made the 10, the best one takes the 10th place.
  * @param {object[]} candidates each { score, region, items, entries } (eligible, not repeats)
  * @param {{ weight: Function }} idf
