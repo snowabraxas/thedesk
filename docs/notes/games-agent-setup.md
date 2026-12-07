@@ -33,7 +33,7 @@ Settings come from the environment, each with a default: `GAMES_MODEL` (anthropi
 
 The same rule as every desk agent: OpenClaw must use an Anthropic **API key with a monthly cap**, never a Claude subscription login. See `agent-setup.md`, section 0. Until the key is in, the Games job can run with `--code-only` (the engine's lines every day), and nothing about the day's game changes when it is switched to the full path later.
 
-## 1. Create the agent (with Snow's OK)
+## 1. Create the agent (with Snow's OK; done 7 Dec 12:10)
 
 ```bash
 mkdir -p ~/.openclaw/workspace-games
@@ -47,7 +47,7 @@ openclaw agents list
 
 Why Sonnet 5.5: the job is two or three short lines per file, read from a file the code already checked. `GAMES_MODEL` on the job changes it without touching the agent.
 
-## 2. Permissions (with Snow's OK)
+## 2. Permissions (with Snow's OK; done 7 Dec 12:11: `coding` profile, exec allowlist, the one Cellar pattern; `openclaw approvals get` lists it for `games`)
 
 The agent reads and writes `~/agent-house/desks/games/today.json` and `today-long.json`, reads `progress.json`, and runs the validator (`node scripts/validate-games.js …`) in `~/the-desk-live`. Nothing else, and no web. The `coding` profile with exec in `allowlist` mode and one pattern, the one Product Feed ended up with:
 
@@ -61,7 +61,7 @@ openclaw approvals get
 
 Why that pattern and not `/opt/homebrew/bin/node` and `npm`: Product Feed's first Claude run (1 Dec, `agent-setup.md` section 2) showed that OpenClaw matches an allowlist pattern against the binary's *real* path, and Homebrew's `/opt/homebrew/bin/node` and `npm` are symlinks into `/opt/homebrew/Cellar/node/<version>/bin/`, so those two patterns never match (`exec denied: allowlist miss`); and `npm run <script>` can't be allowlisted at all. The `*` keeps the pattern valid across Homebrew's node upgrades. So the brief and the task message tell the agent to call `node scripts/validate-games.js <file>` directly, *in* `~/the-desk-live` as the exec tool's `workdir` (not `cd … && node …`, since every segment of a shell chain must be allowlisted). Whatever the agent does, `run.js` checks the files itself afterwards and only keeps a valid wila-only rewrite. If the pattern still misses in the first run, the fallback is `exec: { mode: "full" }` for this agent only, written down here.
 
-## 3. First run, by hand (Snow watching)
+## 3. First run, by hand (dry run and `--code-only` run done 7 Dec 12:12 on Snow's data: a d5 nonogram for Monday, 11 bank files, `valid`, `X-Desk-Games-Source: live`; the Claude run waits for the API key, section 0)
 
 From the live copy, on Snow's real data, in this order:
 
@@ -89,7 +89,7 @@ Then Snow opens the chessboard, sees today's stop without the "spare" mark, and 
 
 To try the Thursday path any day: `node agents/games/run.js --prepare-friday --dry-run`, then without `--dry-run`; it writes `work/friday-long.json` for the next Friday and nothing else.
 
-## 4. Schedule (with Snow's OK)
+## 4. Schedule (with Snow's OK; created 7 Dec 12:13: "Games day" `aac524f9-2e94-4f9a-b4dc-1ce746d84e3a` with `--code-only` until the key is in, first run 8 Dec 5:00; "Games Friday prep" `3d286613-cc18-48ad-aef6-6defaecf4d0b`, first run Thursday 10 Dec 21:00)
 
 Two command jobs, both exact (no random stagger), both running `run.js` from the live copy with a 20-minute limit:
 
