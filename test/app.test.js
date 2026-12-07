@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { APP_DIR, REPO_ROOT } from '../server/config.js';
+import { boardWords } from '../app/desks/games/board-lib.js';
 
 const read = (file) => fs.readFileSync(path.join(APP_DIR, file), 'utf8');
 const stripCssComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -271,7 +272,7 @@ describe('app/style.css', () => {
     const [, left] = touchMark.match(/left:(-?[\d.]+)%/) || [];
     assert.ok(Number(left) <= 0, `on the left corner (left ${left}%)`);
     // The mark is drawn after the tag, so the tag's soft shadow can't dim its icon.
-    assert.match(read('app.js'), /<span class="tag[^`]*<\/span>\$\{o\.id === 'news' \? TV_MARK : ''\}<\/button>/);
+    assert.match(read('app.js'), /<span class="tag[^`]*<\/span>\$\{o\.id === 'news' \? TV_MARK : o\.id === 'games' \? BOARD_MARK : ''\}<\/button>/);
   });
 
   test("the TV's light spill is measured in the room's size, so a phone's 37px TV doesn't light the next plant", () => {
@@ -491,8 +492,8 @@ describe('N6: polish at 390 px and contrast', () => {
     // yet": since N7 the News row's words come from newsWords in tv-lib.js (tested there).
     assert.match(js, /const total = isFeed \? feed\.articles\.length : 0;/);
     assert.match(js, /total > 0 \? 'All read' : total < 0 \|\| \(isFeed && !total\) \? 'Not ready yet' : ''/);
-    assert.match(js, /const state = o\.go \? \(isTv \? tv\.row : fresh \|\| /);
-    assert.match(js, /row\.classList\.toggle\('new', !!o\.go && \(isTv \? tv\.on \|\| tv\.breaking : !!fresh\)\);/, 'coming-soon rows never flip; a stale or not-ready row is never bold');
+    assert.match(js, /const state = o\.go \? \(isTv \? tv\.row : isBoard \? board\.row : fresh \|\| /);
+    assert.match(js, /row\.classList\.toggle\('new', !!o\.go && \(isTv \? tv\.on \|\| tv\.breaking : isBoard \? board\.waiting : !!fresh\)\);/, 'coming-soon rows never flip; a stale or not-ready row is never bold');
   });
 
   test('the News row agrees with the News page (N7): a stale edition is "No new edition", never "3 new" or "All read"', () => {
@@ -504,7 +505,7 @@ describe('N6: polish at 390 px and contrast', () => {
     // edition's stories (tv-lib.js).
     assert.match(read('news.js'), /tvSignals\(news, todaysBreaking\(\), N, \{ stale: kept\.state === 'stale', ahead: editionAhead\(news, Date\.now\(\)\) \}\)/);
     // Drawn with each part whole (no-break spaces), read by its normal words.
-    assert.match(js, /textContent = o\.go \? \(isTv \? tv\.rowShown : state\) :/);
+    assert.match(js, /textContent = o\.go \? \(isTv \? tv\.rowShown : isBoard \? board\.rowShown : state\) :/);
     assert.match(js, /row\.setAttribute\('aria-label', state \? `\$\{o\.name\} · \$\{state\}` : o\.name\);/);
     assert.match(read('news.js'), /const keptEditionState = \(\) => pageState\(\{ news, fetchFailed: false, now: new Date\(\), answeredAt, seenReal: seenRealEdition\(N\) \}\);/);
     assert.match(read('tv-lib.js'), /const unread = s\.stale !== true && /);
@@ -721,12 +722,12 @@ describe('app/app.js', () => {
     assert.match(js, /const TV_SCREEN = '<span class="screen" aria-hidden="true"><\/span>';/);
     assert.match(js, /const TV_MARK = `<span class="bmark" aria-hidden="true">\$\{ICON\.onAir\}<\/span>`;/);
     assert.match(js, /const TAG_PARTS = '<span class="tfull"><\/span><span class="tshort"><\/span>';/);
-    assert.match(js, /<button class="hs\$\{o\.id === 'news' \? ' tv' : ''\}"/);
+    assert.match(js, /<button class="hs\$\{o\.id === 'news' \? ' tv' : o\.id === 'games' \? ' board' : ''\}"/);
   });
 
   test('the room learns the News state on load, on coming back from a desk, and when the tab comes back', () => {
     const js = read('app.js');
-    assert.match(js, /Promise\.all\(\[loadState\(\), loadFeed\(\), news\.load\(\)\]\)\.then\(\(\) => \{ ready = true; renderAll\(\); \}\);/);
+    assert.match(js, /Promise\.all\(\[loadState\(\), loadFeed\(\), news\.load\(\), games\.load\(\)\]\)\.then\(\(\) => \{ ready = true; renderAll\(\); \}\);/);
     // Back in the room: drawn at once from what is in memory, then a fresh catch-up round.
     // (N7: News's timed checks start again once the zoom has gone.)
     assert.match(js, /else \{ requestAnimationFrame\(\(\) => requestAnimationFrame\(\(\) => \{ \$\('#frame'\)\.classList\.remove\('zoom'\); news\.watch\(\); \}\)\); renderRoom\(\); if \(ready\) catchUp\(\{ force: true \}\); \}/);
@@ -767,7 +768,7 @@ describe('app/app.js', () => {
   test('reading a News story pays through the same award() as the feed, once everything has loaded', () => {
     const js = read('app.js');
     assert.match(js, /const news = createNewsPage\(\{\s*award, toast, isReady: \(\) => ready, canAward: \(\) => store\.canSave, reloadXpState: reloadState,/);
-    assert.match(js, /Promise\.all\(\[loadState\(\), loadFeed\(\), news\.load\(\)\]\)\.then\(\(\) => \{ ready = true; renderAll\(\); \}\);/);
+    assert.match(js, /Promise\.all\(\[loadState\(\), loadFeed\(\), news\.load\(\), games\.load\(\)\]\)\.then\(\(\) => \{ ready = true; renderAll\(\); \}\);/);
     const nj = read('news.js');
     assert.match(nj, /const wasRead = Object\.hasOwn\(N\.read, key\);\s*const r = await readStory\(\(\) => N, key, \{ canPay, peek: \(\) => store\.peek\(\), also: reloadXpState \}\);(?:\s*\/\/[^\n]*)*\s*if \(r\.read !== wasRead\) store\[r\.read \? 'added' : 'removed'\]\('read', key\);\s*store\.save\(\);\s*if \(r\.award\) award\(READ_XP, 'story read'\);\s*else if \(r\.read && sample\) toast\('Sample story: marked read, no XP\.'\);/);
     assert.match(nj, /const canPay = !sample && store\.canSave && canAward\(\);/, 'no XP for the sample, or when a state cannot be saved');
@@ -1110,7 +1111,7 @@ describe('the Games desk in the house (G-5)', () => {
     assert.match(pj, /function mountIfWaiting\(\) \{\s*if \(view === 'play' && !win && currentDay\(\)\) mountWindow\(\);\s*\}/);
     // Every full redraw runs it, before the switch is drawn, so open()'s render after the first load and refresh()'s after a late file both mount.
     assert.match(pj, /renderAside\(st\);\s*if \(view === 'progress'\) renderProgress\(\);\s*mountIfWaiting\(\);\s*renderSwitch\(\);/);
-    assert.match(pj, /await loading;\s*if \(showing\(\)\) render\(\);/);
+    assert.match(pj, /await load\(\);\s*if \(showing\(\)\) render\(\);/);
     assert.match(pj, /await Promise\.all\(\[loadToday\(\), freshProgress\(\)\]\);\s*if \(showing\(\)\) render\(\);/);
     // Games strings are curly, the save and load toasts included.
     for (const [, , msg] of pj.matchAll(/toast\((['"`])((?:(?!\1).)*)\1/g)) assert.doesNotMatch(msg, /'/, `straight apostrophe in: ${msg}`);
@@ -1170,5 +1171,205 @@ describe('the progress and milestones page in the house (G-6)', () => {
     // The ladder layer is the plate's own size and place (page.css's .gstage), so the stops land on the painted path.
     assert.ok(rulesFor(css, '.gp-ladder').some((b) => /position:fixed;left:0;top:0;width:max\(100vw,calc\(100vh \* 1672 \/ 941\)\);height:max\(100vh,calc\(100vw \* 941 \/ 1672\)\)/.test(b)));
     assert.ok(mediaBlock(css, '(max-width:760px)').includes('.gp-ladder{position:relative'), 'on a phone the ladder is a list');
+  });
+});
+
+describe('the chessboard in the room (G-7)', () => {
+  test('the room reads the Games state through boardWords, in the TV’s shape: classes for the designer, words for everyone', () => {
+    const js = read('app.js');
+    assert.match(js, /import \{ boardWords \} from '\.\/desks\/games\/board-lib\.js';/);
+    assert.match(js, /const board = boardWords\(readSignals\(games\.signals\)\);/);
+    assert.match(js, /const isBoard = o\.id === 'games';/);
+    // waiting while a game of the day is still to be played; done once every one is (style.css's hooks).
+    assert.match(js, /b\.classList\.toggle\('game-waiting', isBoard && board\.waiting\);\s*b\.classList\.toggle\('game-done', isBoard && board\.done\);/);
+    // The tag is the button's name: "Games · today’s game is waiting", "Games · solved today"; on a phone just "Games".
+    assert.match(js, /isTv \? tv\.tag : isBoard \? board\.tag :/);
+    assert.match(js, /: isBoard \? board\.short : o\.short \|\| o\.name;/);
+    assert.match(js, /tag\.querySelector\('\.tfull'\)\.textContent = label;\s*tag\.querySelector\('\.tshort'\)\.textContent = short;\s*b\.setAttribute\('aria-label', label\);/);
+    // The laptop's breathing glow stays the laptop's; the board has its own classes.
+    assert.match(js, /b\.classList\.toggle\('new', isFeed && unread > 0\);/);
+  });
+
+  test('the chessboard has the board class and a mark after its tag, like the TV', () => {
+    const js = read('app.js');
+    assert.match(js, /const BOARD_MARK = `<span class="gmark" aria-hidden="true">\$\{ICON\.check\}<\/span>`;/);
+    assert.match(js, /<button class="hs\$\{o\.id === 'news' \? ' tv' : o\.id === 'games' \? ' board' : ''\}"/);
+    // After the tag, so the tag's soft shadow can't dim it (as the TV's mark is placed).
+    assert.match(js, /<\/span>\$\{o\.id === 'news' \? TV_MARK : o\.id === 'games' \? BOARD_MARK : ''\}<\/button>/);
+    // The mark is a picture; the name says what it means. Until the designer styles it, it is out of sight and never a tap target.
+    const css = read('style.css');
+    assert.ok(rulesFor(css, '.hs.board .gmark').some((b) => /opacity:0/.test(b) && /pointer-events:none/.test(b)), 'hidden until done');
+    assert.ok(rulesFor(css, '.hs.board.game-done .gmark').some((b) => /opacity:1/.test(b)), 'shown once done');
+    assert.match(js, /\{ id: 'games', name: 'Games', l: 69\.5, t: 75, w: 14\.5, h: 9, go: 'games' \}/);
+  });
+
+  test('its row in the desk list says the same state, whole, and is bold while a game waits', () => {
+    const js = read('app.js');
+    assert.match(js, /const state = o\.go \? \(isTv \? tv\.row : isBoard \? board\.row : fresh \|\| /);
+    assert.match(js, /textContent = o\.go \? \(isTv \? tv\.rowShown : isBoard \? board\.rowShown : state\) :/);
+    assert.match(js, /row\.setAttribute\('aria-label', state \? `\$\{o\.name\} · \$\{state\}` : o\.name\);/);
+    assert.match(js, /row\.classList\.toggle\('new', !!o\.go && \(isTv \? tv\.on \|\| tv\.breaking : isBoard \? board\.waiting : !!fresh\)\);/);
+  });
+
+  test('the room learns the Games state as the house loads, and again on every catch-up round while Games is hidden', () => {
+    const js = read('app.js');
+    assert.match(js, /Promise\.all\(\[loadState\(\), loadFeed\(\), news\.load\(\), games\.load\(\)\]\)\.then\(\(\) => \{ ready = true; renderAll\(\); \}\);/);
+    assert.match(js, /\$\('#games'\)\.hidden \? games\.sync\(\) : games\.refresh\(\),/);
+    // Every round ends with one redraw of the room when it shows (drawCaughtUp), so the board follows.
+    assert.match(js, /else if \(!\$\('#room'\)\.hidden\) renderRoom\(\);/);
+  });
+
+  test('the chessboard’s words come from boardWords only: nothing a day file says reaches the room', () => {
+    const js = read('app.js');
+    const room = js.match(/function renderRoom\(\) \{[\s\S]*?\n\}/)[0];
+    // The room asks the page for its signals and nothing else; it reads only boardWords' fields.
+    assert.deepEqual([...new Set([...room.matchAll(/games\.(\w+)/g)].map((m) => m[1]))], ['signals']);
+    for (const [, prop] of room.matchAll(/board\.(\w+)/g)) assert.ok(['waiting', 'done', 'tag', 'short', 'row', 'rowShown'].includes(prop), prop);
+    // board-lib.js is pure, and its only interpolations are the name and the row it chose itself.
+    const lib = read('desks/games/board-lib.js').replace(/^\s*(\/\/|\*).*$/gm, ''); // the code, not its comments
+    assert.doesNotMatch(lib, /document|window|fetch|innerHTML|import /);
+    assert.deepEqual([...new Set([...lib.matchAll(/\$\{([^}]+)\}/g)].map((m) => m[1]))].sort(), ['lowerFirst(row)', 'name']);
+    // The page's signals carry booleans and slot states (from slotState), never a day file's strings.
+    const pj = read('desks/games/page.js');
+    assert.match(pj, /signals: \(\) => \(\{\s*loaded: loaded && isObj\(today\) && !progressFailed,\s*game: isObj\(today\) && isObj\(today\.today\),\s*weekend: weekend\(\),\s*day: slotState\(history\(\), todayDate\(\), 'day'\),\s*long: slotState\(history\(\), todayDate\(\), 'long'\),\s*\}\),/);
+  });
+
+  test('page.js: a first load the room can share, a sync that fetches today’s game again, and signals in the returned object', () => {
+    const pj = read('desks/games/page.js');
+    assert.match(pj, /import \{[^}]*\bisCalendarDate\b[^}]*\bslotState\b[^}]*\} from '\.\/page-lib\.js';/);
+    // Once: the room's start and open() share the same promise; once loaded it answers at once.
+    assert.match(pj, /function load\(\) \{\s*if \(loaded\) return Promise\.resolve\(\);\s*loading \?\?= Promise\.all\(\[loadToday\(\), loadProgress\(\)\]\)\.then\(\(\) => \{\s*loaded = true;\s*loading = null;\s*\}\);\s*return loading;\s*\}/);
+    assert.match(pj, /if \(loaded\) return refresh\(\);\s*await load\(\);\s*if \(showing\(\)\) render\(\);/);
+    assert.match(pj, /^\s*load,\n\s*open,/m, 'load is in the returned object');
+    // A hidden page's catch-up fetches today's game too (a new day, a late file turned live), and "changed" includes it.
+    assert.match(pj, /async function sync\(\) \{\s*if \(!loaded \|\| !isReady\(\)\) return false;\s*const before = JSON\.stringify\(\[today, P\]\);\s*await Promise\.all\(\[loadToday\(\), freshProgress\(\)\]\);\s*const changed = JSON\.stringify\(\[today, P\]\) !== before;/);
+    // Today's date is the server's (the day the game is for), else Toronto's now.
+    assert.match(pj, /const todayDate = \(\) => \(isObj\(today\) && isCalendarDate\(today\.date\) \? today\.date : torontoDate\(now\(\)\)\);/);
+    // A failed first load never throws into the room: loadToday keeps what it had, loadProgress says so.
+    assert.match(pj, /async function loadToday\(\) \{[\s\S]*?\} catch \{\s*\/\* keep what we had \*\/\s*\}/);
+    assert.doesNotMatch(pj, /signals: \(\) => \{\s*try/, 'the room reads it through readSignals');
+  });
+});
+
+describe("G-7 look: the chessboard's states", () => {
+  const css = () => read('style.css');
+  // Where the mark sits with a mouse (a laptop): the room's rules outside every small-painting block.
+  const laptop = () => stripCssComments(css()).replace(mediaBlock(css(), '(hover:none)'), '').replace(mediaBlock(css(), '(hover:none),(max-width:979px)'), '').replace(mediaAll(css(), '(max-width:720px)'), '');
+  const BOARD = { w: 14.5, h: 9 }; // the chessboard's box, % of the painting (OBJECTS in app.js)
+  const boxAt = (w) => ({ w: (w * BOARD.w) / 100, h: (((w * 941) / 1672) * BOARD.h) / 100 });
+
+  test("while a game waits the board's light is its one motion, a slow breath, and it stays lit without motion; the mark is still", () => {
+    const c = css();
+    const clean = stripCssComments(c);
+    const animated = [...selectorsWith(c, /animation\s*:/)].filter((s) => s.includes('.board'));
+    assert.deepEqual(animated, ['.hs.board.game-waiting .glow'], 'only the waiting light moves');
+    const lit = rulesFor(c, '.hs.board.game-waiting .glow').join(';');
+    const [, name, seconds] = lit.match(/animation\s*:\s*(\w+)\s+([\d.]+)s/) || [];
+    assert.equal(name, 'boardlit');
+    assert.ok(Number(seconds) >= 4, `a slow breath, not a blink (${seconds}s)`);
+    const frames = clean.match(/@keyframes boardlit\{(.*?)\}\}/)[1];
+    assert.doesNotMatch(frames, /transform|scale|translate/, 'the breath only dims and brightens');
+    const ops = [...frames.matchAll(/opacity:([\d.]+)/g)].map((m) => Number(m[1]));
+    assert.ok(ops.length >= 2 && Math.min(...ops) >= 0.4, `never dims below 0.4 (${ops})`);
+    // With reduced motion (no animation) the rule's own opacity shows: lit, inside the breath's range.
+    const rest = Number((lit.match(/(^|;)opacity:([\d.]+)(;|$)/) || [])[2]);
+    assert.ok(rest >= Math.min(...ops) && rest <= Math.max(...ops), `lit at rest (${rest})`);
+    // The light fades in under a second; quiet until the room says so.
+    const glow = rulesFor(c, '.hs.board .glow').join(';');
+    const [, fade] = glow.match(/transition:opacity ([\d.]+)s/) || [];
+    assert.ok(Number(fade) > 0 && Number(fade) < 1, `fades in over ${fade}s`);
+    assert.match(rulesFor(c, '.hs .glow').join(';'), /(^|;)opacity:0(;|$)/);
+    assert.match(rulesFor(c, '.hs .glow').join(';'), /pointer-events:none/);
+    // The light sits on the squares, the lower half of the box, not above the pieces.
+    const [, top, , bottom] = glow.match(/inset:(-?[\d.]+)% (-?[\d.]+)% (-?[\d.]+)% (-?[\d.]+)%/);
+    assert.ok(Number(top) >= 0 && Number(bottom) <= 0, `centred below the box's middle (inset ${top}% .. ${bottom}%)`);
+    // The mark is still: it fades and scales in once, under a second, and never moves on its own.
+    for (const s of ['.hs.board .gmark', '.hs.board.game-done .gmark']) assert.equal(rulesFor(c, s).some((b) => /animation/.test(b)), false, `${s} has no animation`);
+    const mark = rulesFor(c, '.hs.board .gmark').join(';');
+    for (const [, t] of mark.match(/transition:([^;]+)/)[1].matchAll(/([\d.]+)s/g)) assert.ok(Number(t) < 1, `entrance ${t}s`);
+    assert.match(mark, /(^|;)opacity:0(;|$)/);
+    assert.match(rulesFor(c, '.hs.board.game-done .gmark').join(';'), /(^|;)opacity:1(;|$)/);
+    // And reduced motion turns every animation and transition off, house-wide (the state shows at rest).
+    assert.match(clean, /@media \(prefers-reduced-motion:reduce\)\{\*,\*::before,\*::after\{animation:none!important;transition:none!important/);
+  });
+
+  test("the mark and the board's tag keep 6px apart on a laptop, a tablet or sideways phone, and a phone; its ring clears the mat", () => {
+    const c = css();
+    // Laptop: the tag shows 4px above the board (hover or focus); the mark starts 2px below the board's top.
+    assert.match(rulesFor(laptop(), '.hs:hover .tag').join(';'), /transform:translate\(-50%,-4px\)/);
+    const mark = rulesFor(laptop(), '.hs.board .gmark').join(';');
+    assert.match(mark, /translate:-50% 0/, 'centred sideways only, so `top` is its top edge');
+    assert.ok(pxOf(mark, 'top') + 4 >= 6, `laptop gap ${pxOf(mark, 'top') + 4}px`);
+    assert.match(mark, /width:clamp\(16px,1\.7vw,24px\)/, "the TV's size");
+    // A tablet or a phone held sideways (721 to 979px, touch): the tag still shows above the board; the mark is 14px.
+    const touch = mediaBlock(c, '(hover:none),(max-width:979px)');
+    const touchMark = rulesFor(touch, '.hs.board .gmark').join(';');
+    assert.ok(pxOf(touchMark, 'top') + 4 >= 6, `tablet gap ${pxOf(touchMark, 'top') + 4}px`);
+    assert.equal(pxOf(touchMark, 'width'), 14, "the TV's phone size");
+    // A phone (to 720px): the tag hangs 4px under the board, so the mark rides the board's top edge and
+    // keeps 6px from the tag even at 320, where the board is 16px tall.
+    const phone = mediaBlock(c, '(max-width:720px)');
+    const phoneTag = rulesFor(phone, '.hs[data-id=games] .tag').join(';');
+    assert.match(phoneTag, /bottom:auto;top:100%;transform:translate\(-50%,4px\)/);
+    const phoneMark = rulesFor(phone, '.hs.board .gmark').join(';');
+    const phoneTop = pxOf(phoneMark, 'top');
+    for (const w of [320, 360, 390, 430]) {
+      const gap = boxAt(w).h + 4 - (phoneTop + 14);
+      assert.ok(gap >= 6, `phone gap ${gap.toFixed(1)}px at ${w}`);
+    }
+    // And at the board's left end: Workout's tag sits in the top of its mat, which starts 0.5% of the painting
+    // past the board's right edge, and at 320 and 360 it reaches down to the board's top, so a mark on the
+    // right corner touched it. On the left there is only the TV's tag, 12px up at 320. The mark and its 2px
+    // ring stay inside the board's own box (so a tap on it never lands on another object's art).
+    const [, phoneLeft] = phoneMark.match(/left:([\d.]+)%/) || [];
+    assert.ok(Number(phoneLeft) <= 40, `on the board's left end (${phoneLeft}%)`);
+    for (const w of [320, 360, 390, 430]) {
+      const box = boxAt(w).w, centre = (box * Number(phoneLeft)) / 100;
+      assert.ok(centre - 7 - 2 >= 0 && centre + 7 + 2 <= box, `inside the box at ${w}`);
+    }
+    // A tablet or sideways phone (721 to 979): the laptop's 82%, the 14px mark and ring inside the box.
+    const [, left] = mark.match(/left:([\d.]+)%/) || [];
+    for (const w of [721, 768, 844, 979]) {
+      const box = boxAt(w).w, centre = (box * Number(left)) / 100;
+      assert.ok(centre + 7 + 2 <= box, `inside the box at ${w}`);
+    }
+    for (const w of [1024, 1280, 1440]) {
+      const box = boxAt(w).w, size = Math.min(24, Math.max(16, 0.017 * w)), centre = (box * Number(left)) / 100;
+      assert.ok(centre + size / 2 + 2 <= box, `inside the box at ${w}`);
+    }
+  });
+
+  test('the mark lets taps through until it shows; then every pixel of it opens Games. No blend mode.', () => {
+    const c = css();
+    assert.match(rulesFor(c, '.hs.board .gmark').join(';'), /pointer-events:none/);
+    assert.match(rulesFor(c, '.hs.board.game-done .gmark').join(';'), /pointer-events:auto/);
+    assert.equal([...selectorsWith(c, /mix-blend-mode/)].filter((s) => s.includes('.board')).length, 0);
+  });
+
+  test("the board signals in the Games desk's own sky, the light and the mark alike; no amber or yellow", () => {
+    const c = css();
+    const board = rulesFor(c, '.hs.board').join(';');
+    assert.match(board, /--games-sky:#9FD0DA;--games-glow:159,208,218/);
+    // One name, one colour: the Games page uses the same tokens (desks/games/page.css).
+    assert.match(read('desks/games/page.css'), /--games-sky:#9FD0DA;--games-glow:159,208,218/);
+    assert.match(rulesFor(c, '.hs.board .gmark').join(';'), /background:var\(--games-sky\);color:var\(--dark-green\)/);
+    assert.match(rulesFor(c, '.hs.board .glow').join(';'), /rgba\(var\(--games-glow\)/);
+    const block = stripCssComments(c).match(/\.hs\.board\{[\s\S]*?\.hs\.board \.gmark svg\.ic\{[^}]*\}/)[0];
+    for (const { text, rgb } of [...hexes(block), ...rgbs(block)]) assert.ok(!isAmberOrYellow(rgb), `${text} is amber or yellow`);
+  });
+
+  test('a failed progress read leaves the board quiet, not waiting: without her progress the house can’t claim she hasn’t played', () => {
+    const pj = read('desks/games/page.js');
+    // Today's game fetched but GET /api/games/progress failing (a 500, the file unreadable): the history is blank, so
+    // the slots would read none; loaded must say no until a progress read has worked.
+    assert.match(pj, /loaded: loaded && isObj\(today\) && !progressFailed,/);
+    // Set by the first load (with its one toast), cleared by the next read that works: a tab return's catch-up
+    // (sync, freshProgress) or the page opening; the catch-up itself never toasts again.
+    assert.match(pj, /const r = await store\.load\(\);\s*P = r\.state;\s*progressFailed = !r\.ok;\s*if \(!r\.ok\) toast\(/);
+    assert.match(pj, /const r = await store\.catchUp\(applyProgress\);\s*if \(r\.ok\) progressFailed = false;/);
+    assert.doesNotMatch(pj.match(/async function freshProgress\(\) \{[\s\S]*?\n {2}\}/)[0], /toast\(/, 'no second toast on the catch-up');
+    assert.match(pj, /await Promise\.all\(\[loadToday\(\), freshProgress\(\)\]\);/, 'sync reads the progress again');
+    // And loaded false is a quiet board whatever the slots say: no class, the name alone, no row.
+    assert.deepEqual(boardWords({ loaded: false, game: true, weekend: false, day: 'none', long: 'none' }), { waiting: false, done: false, solved: false, tag: 'Games', short: 'Games', row: '', rowShown: '' });
   });
 });

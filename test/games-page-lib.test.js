@@ -6,7 +6,7 @@ import { describe, test } from 'node:test';
 import { summarize } from '../server/games-progress.js';
 import {
   BIG_STOPS, DAYS, FIRST_RANK, KINDS, STOP_XY, addDays, asideView, blankProgress, dayLine, isCalendarDate, isSolvedLine, kindLabel, longDate, mapLine, nextRound,
-  normalizeProgress, pathPoints, playLabel, roundKey, solvedCount, stopToast, stopsFor, streakText, todayStop, torontoDate, weekOf, weekdayOf, wilaLineFor,
+  normalizeProgress, pathPoints, playLabel, roundKey, slotState, solvedCount, stopToast, stopsFor, streakText, todayStop, torontoDate, weekOf, weekdayOf, wilaLineFor,
 } from '../app/desks/games/page-lib.js';
 
 const EVIL = `<img src=x onerror=alert(1)>"'&<script>alert(2)</script>`;
@@ -169,6 +169,31 @@ describe('page-lib: rounds and the progress', () => {
     assert.equal(nextRound(gap, WED, 'day'), 4, 'never reuses a key, even after a gap');
     const lying = { '2026-12-02/day/5': line(WED, { round: 1 }) };
     assert.equal(nextRound(lying, WED, 'day'), 1, 'a key whose line disagrees is ignored');
+  });
+
+  test('slotState (G-7): none without a round, solved once any round of the date and slot solved every puzzle, played otherwise', () => {
+    assert.equal(slotState({}, WED, 'day'), 'none');
+    assert.equal(slotState(null, WED, 'day'), 'none');
+    assert.equal(slotState(keyed(line(WED)), WED, 'day'), 'solved');
+    assert.equal(slotState(keyed(line(WED, { result: 'assisted', hints: 2 })), WED, 'day'), 'solved', 'assisted solved every puzzle too');
+    for (const result of ['revealed', 'timed-out', 'gave-up']) assert.equal(slotState(keyed(line(WED, { result, solved: 0 })), WED, 'day'), 'played', result);
+    // Round 2 solved after round 1 was given up: the day has a solved round, as the map shows it (stopsFor).
+    const twice = keyed(line(WED, { result: 'gave-up', solved: 0 }), line(WED, { round: 2 }));
+    assert.equal(slotState(twice, WED, 'day'), 'solved');
+    assert.equal(nextRound(twice, WED, 'day'), 3, 'and the next round is still counted past both');
+    assert.equal(slotState(keyed(line(WED, { result: 'gave-up', solved: 0 }), line(WED, { round: 2, result: 'timed-out', solved: 0 })), WED, 'day'), 'played', 'two stuck rounds are still only played');
+    assert.equal(slotState(keyed(line(WED), line(WED, { round: 2, result: 'gave-up', solved: 0 })), WED, 'day'), 'solved', 'a practice round given up does not undo the solve');
+  });
+
+  test('slotState reads the history the way nextRound does: by date and slot, lines filed under their own key', () => {
+    assert.equal(slotState(keyed(line(WED)), WED, 'long'), 'none', 'slots count separately');
+    assert.equal(slotState(keyed(line(WED, { slot: 'long' })), WED, 'long'), 'solved');
+    assert.equal(slotState(keyed(line(WED, { slot: 'long', result: 'gave-up', solved: 1 })), WED, 'long'), 'played');
+    assert.equal(slotState(keyed(line(WED)), '2026-12-03', 'day'), 'none', 'dates count separately');
+    assert.equal(slotState({ '2026-12-02/day/5': line(WED, { round: 1 }) }, WED, 'day'), 'none', 'a key whose line disagrees is ignored');
+    assert.equal(slotState({ '2026-12-02/day/1': 'solved' }, WED, 'day'), 'none', 'a line that is not an object is ignored');
+    assert.equal(slotState(keyed(line(WED)), WED, 'night'), 'none', 'an unknown slot has no rounds');
+    assert.equal(slotState(keyed(line(WED)), new Date('2026-12-02T15:00:00-05:00'), 'day'), 'solved', 'a moment is read as its Toronto date');
   });
 
   test('roundKey builds the key the server expects, or nothing', () => {

@@ -154,6 +154,20 @@ function linesOf(history, date) {
     .map(([, line]) => line);
 }
 
+/**
+ * A slot's state on a date, from the history (the chessboard in the room, G-7): 'none' (no round
+ * recorded for that date and slot), 'solved' (a recorded round solved every puzzle: clean or
+ * assisted) or 'played' (rounds recorded, none of them solved: revealed, timed-out, gave-up). Every
+ * round counts, not only round 1: a day given up on and then solved in round 2 is a solved day, as
+ * the map shows it (stopsFor). Lines are read the way nextRound reads them: filed under their own key.
+ * @returns {'none' | 'solved' | 'played'}
+ */
+export function slotState(history, date, slot) {
+  const lines = linesOf(history, torontoDate(date)).filter((l) => l.slot === slot);
+  if (!lines.length) return 'none';
+  return lines.some(isSolvedLine) ? 'solved' : 'played';
+}
+
 /* ================= the stops ================= */
 
 /** The label's kind part: the PRD's name, or the agent's own kind as text, capitalised. */
