@@ -16,8 +16,9 @@
 // The match rule, in words: two titles match when they share at least 2 significant words
 // (lowercased, punctuation gone, stop words gone, plurals folded), at least one of them a name as
 // written in a title (a company, person, product, model or place: "OpenAI", "Huang", "GPT-6",
-// "K3.1", "Texas"), and the shared words carry enough of each title's weight, where a word's weight
-// is how rare it is among today's candidates (IDF): half the smaller title's, and a third of the
+// "K3.1", "Texas"; a place can join two different stories, the "USA" of "US $40M" included: a known
+// cost), and the shared words carry enough of each title's weight, where a word's weight is how rare
+// it is among today's candidates (IDF): half the smaller title's, and a third of the
 // larger's unless the smaller title is wholly inside the larger and they share a name with a number
 // in it ("GPT-6") or a version number in both ("Llama 5", "Sora 3": a bare number right after a name;
 // see titleTokens). Or, looser, when they share 3 or more words: a third of the smaller's weight and a
@@ -27,11 +28,12 @@
 // "2,000", "25%", "1.5T"; a measure "100MW", "2nm", "10x", "5G", "18-year"; a period "Q3", "FY26"; a
 // decade "2030s"), a generic word written like a name (see GENERIC_NAMES: "Series", "USD", "CEO",
 // "Pro"), a memory, storage or port standard ("HBM4", "DRAM", "SSD"), a round's letter after
-// "Series", and "Seed" next to a funding word. "AI-" and a plain word ("AI-powered") isn't a name
-// either. Two startups that each raised $100M are two stories. Such tokens still count as shared words
-// and for weight. A company whose name starts with a plain number ("3M", "1X", "11x", "7-Eleven")
-// can't anchor a match: a known cost. The thresholds are the named constants below, tuned on real
-// headlines of 1 Dec 2026 and checked on 7 Dec 2026.
+// "Series", and "Seed" next to a funding word. "AI-" and a plain word ("AI-powered") is neither a
+// name nor a word that says what happened. Two startups that each raised $100M are two stories. Such
+// tokens still count as shared words and for weight. A company whose name is a plain number or starts
+// with one ("3M", "1X", "11x", "7-Eleven", "1-Click") can't anchor a match: the number names nothing
+// and the word split off after it never anchors. A known cost. The thresholds are the named constants
+// below, tuned on real headlines of 1 Dec 2026 and checked on 7 Dec 2026.
 import crypto from 'node:crypto';
 import { cleanText, cutText } from '../product-feed/feed-parser.js';
 
@@ -138,9 +140,12 @@ const BARE_NUMBER = /^\d+(?:\.\d+)?$/;
 // trillion: rawWords writes "$100 million" as "100M", "$2BN" as "2B"), a unit (power, energy, data,
 // speed, length, mass, time, frequency, voltage, battery charge, frame rate, basis points, "pc" for
 // per cent), a multiple, a generation or dimension ("5G", "3D"), an ordinal, a clock time, or a span or
-// measure glued on by a hyphen ("18-year", "52-year-old", "4-bit", "6-DoF", "25-percent").
+// measure glued on by a hyphen, short or spelled out ("18-year", "52-year-old", "4-bit", "6-DoF",
+// "25-percent", "1-gigawatt", "2-nanometer", "10-terabyte", "65-inch", "256-core").
 const UNIT = '(?:[kmbt]|[kmgt]w|[kmgt]wh|[kmgtpe]b|[kmgt]?bps|bp|gbe|nm|mm|cm|km|kg|mah|ms|ns|[kmgt]?hz|k?v|w|h|fps|' +
-  'x|g|d|th|st|nd|rd|am|pm|pc|px|dof|bits?|qubits?|percent|pct|(?:year|month|week|day|hour|minute|second)s?|yearold)';
+  'x|g|d|th|st|nd|rd|am|pm|pc|px|dof|bits?|qubits?|percent|pct|(?:year|month|week|day|hour|minute|second)s?|yearold|' +
+  '(?:kilo|mega|giga|tera)watts?(?:hours?)?|(?:kilo|mega|giga)hertz|(?:nano|micro|milli|centi|kilo)?met(?:er|re)s?|' +
+  '(?:kilo|mega|giga|tera|peta)bytes?|inch(?:es)?|miles?|cores?)';
 const PLAIN_NUMBER = new RegExp(`^\\d+(?:\\.\\d+)?${UNIT}?$`);
 // A reporting period: a quarter or a half, written either way round ("Q3", "H1", "3Q", "1H"), maybe
 // with its year ("3Q26", "1H2026") or fiscal or calendar year ("Q3FY26", "1HFY26"); or a fiscal or
@@ -210,6 +215,8 @@ const STANDARD = /^(?:(?:hbm|lpddr|ddr|gddr|pcie|usb)\d+[a-z]?|hbm|dram|nand|ssd
 const ROUND = /^[a-h]\d?$/;
 // Words that say a story is about a funding round: next to one of them (or an amount), "Seed" is the round.
 const FUNDING = new Set(['raise', 'round', 'funding', 'sery']);
+// An amount with its magnitude ("100m", "2b", "1.5t", "500k"); not a measure ("2nm", "192gb").
+const AMOUNT = /^\d+(?:\.\d+)?[kmbt]$/;
 
 /**
  * Whether a shared token names nothing (and so can't make two titles one story): a plain number
@@ -221,7 +228,7 @@ const FUNDING = new Set(['raise', 'round', 'funding', 'sery']);
  */
 export function nameless(token, shared = []) {
   return isPlainNumber(token) || GENERIC_NAMES.has(token) || STANDARD.test(token) || (ROUND.test(token) && shared.includes('sery')) ||
-    (token === 'seed' && shared.some((t) => FUNDING.has(t) || (PLAIN_NUMBER.test(t) && /[kmbt]$/.test(t))));
+    (token === 'seed' && shared.some((t) => FUNDING.has(t) || AMOUNT.test(t)));
 }
 
 // One headline word, lowercased and folded: possessives off, simple plurals singular.
@@ -238,12 +245,13 @@ function foldWord(word) {
 const CURRENCY_CODE = 'USD|EUR|GBP|JPY|CNY|RMB|CAD|AUD|CHF|INR|KRW|HKD|SGD|SEK|NZD';
 // A dollar's country or code glued to its sign: "US$", "U.S.$", "USD$", "CAD$", "C$", "A$", "HK$", "S$",
 // "NZ$" and the like. With a space between ("US $5M", "U.S. $5 million") the country stays a word, so
-// the region rules still see it.
+// the region rules still see it. Glued, it is a currency, not a mention of the country: "US$500,000"
+// and "US$ 2 million" don't count toward the US region.
 const DOLLAR_PREFIX = /(?:\bU\.S\.|\b(?:US|USD|CAD|AUD|HKD|SGD|NZD|CA|AU|HK|SG|NZ|NT|MX|C|A|S|R))\$(?=\s?\d)/g;
-// A currency code glued to an amount ("USD100M", "EUR50", "RMB1.5B"): two digits or more, or one with a
-// magnitude after it. "USD1" (a stablecoin's name) stays a word.
+// A currency code glued to an amount ("USD100M", "EUR5", "CHF1", "RMB1.5B", "USD1.5 per share"), but
+// not "USD1" on its own, a stablecoin's name ("USD1 million" is an amount again).
 const MAGNITUDE = '(?:[kmbtKMBT][nN]?|[mbMB]ln|[tT]rl?n|[mM]illion|[bB]illion|[tT]rillion)';
-const GLUED_CODE = new RegExp(`\\b(?:${CURRENCY_CODE})(?=\\d{2}|\\d(?:\\.\\d+)?\\s?${MAGNITUDE}\\b)`, 'g');
+const GLUED_CODE = new RegExp(`\\b(?:${CURRENCY_CODE})(?=\\d)(?!(?<=USD)1(?!\\d|[.,]\\d|\\s?${MAGNITUDE}\\b))`, 'g');
 
 /**
  * The words of a text as written, in order: hyphens and dots inside a word kept ("GPT-6",
@@ -361,6 +369,8 @@ const AI_COMPOUND_TITLE_CASE = /^A\.?I\.?[-–]\p{Lu}\p{Ll}+$/u;
 // the end, a space or closing punctuation, but not a share ("25%", "50 percent"), a magnitude ("5
 // billion"), nor a comma or dot and more digits ("2,000").
 const VERSION = /(\S+)\s(\d+(?:\.\d+)?)(?![\d%]|[.,]\d|\s*(?:%|percent\b|per\s?cent\b|pct\b|[mb]illion\b|trillion\b|[mb]n\b|trn\b))(?=$|[\s)\]:;!?'"’”.,])/giu;
+// A product tier between a name and its version ("AirPods Pro 3", "Vision Pro 2").
+const TIER_WORDS = new Set(['pro', 'ultra', 'plus', 'mini', 'max']);
 // A month before a number is a date ("December 10"), not a version.
 const MONTHS = new Set(['january', 'february', 'march', 'april', 'june', 'july', 'august', 'september', 'october', 'november', 'december',
   'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec']);
@@ -369,18 +379,24 @@ const MONTHS = new Set(['january', 'february', 'march', 'april', 'june', 'july',
  * A headline's significant words and which of them are names or numbers as written in it:
  * a number (not a bare year), an inner capital (OpenAI), an all-capitals word (TSMC) in a headline
  * that isn't all capitals, or a capitalised word that is a name (properNouns) or that sits mid-
- * sentence in a headline that isn't Title Case. "AI-" and a plain word ("AI-powered") is never a name.
- * (matchTitles takes the numbers in `names` as names only when they name something: "gpt6" does,
- * "100m", "2nm" and "q3" don't, and nor do generic words like "ceo" or "pro"; see nameless.)
+ * sentence in a headline that isn't Title Case. Never a name: the word after a plain number in a split
+ * hyphenated word ("point" in "10-Point", "eleven" in "7-Eleven"), which goes in `afterNumber`, and
+ * "AI-" and a plain word ("AI-powered"), which goes in `described`. (matchTitles takes the numbers in
+ * `names` as names only when they name something: "gpt6" does, "100m", "2nm" and "q3" don't, and nor
+ * do generic words like "ceo" or "pro"; see nameless.)
  * Its versions are the bare numbers ("5", "3.5") that come right after a name in the title, with one
- * space between ("Llama 5", "Sora 3", "Gemini 3.5", "iPhone 17"): not an amount ("$500", "€5", "5
- * billion"), a share ("25%", "50 percent") or a count with a comma ("2,000"), nor a number after a
- * word that isn't a name ("cuts 500 jobs", or "Cuts 500 Jobs" in Title Case), after a possessive
- * ("Acme's 50 stores") or after a month ("December 10").
+ * space between ("Llama 5", "Sora 3", "Gemini 3.5", "iPhone 17"), or with a tier word between
+ * ("AirPods Pro 3", "Vision Pro 2"): not an amount ("$500", "€5", "5 billion"), a share ("25%", "50
+ * percent") or a count with a comma ("2,000"), nor a number after a word that isn't a name ("cuts 500
+ * jobs", or "Cuts 500 Jobs" in Title Case), after a possessive ("Acme's 50 stores") or after a month
+ * ("December 10").
  * @param {string} title
  * @param {{ names?: Set<string>, extra?: string }} [options] extra: words added as plain tokens (a
  *   company's own post, which rarely names the company: its label)
- * @returns {{ tokens: Set<string>, names: Set<string>, versions: Set<string> }}
+ * @returns {{ tokens: Set<string>, names: Set<string>, versions: Set<string>, described: Set<string>, afterNumber: Set<string> }}
+ *   described: the "AI-powered" tokens, never a name in this title and never the word that says what
+ *   happened in matchTitles; afterNumber: the words split off after a plain number, which never anchor
+ *   a match, even against a title that names them ("10-Point" and "Check Point")
  */
 export function titleTokens(title, { names = new Set(), extra = '' } = {}) {
   const words = rawWords(title);
@@ -389,27 +405,41 @@ export function titleTokens(title, { names = new Set(), extra = '' } = {}) {
   const shouting = letters.length > 0 && letters.replace(/[^\p{Lu}]/gu, '').length / letters.length > 0.6;
   const tokens = new Set();
   const nameTokens = new Set();
+  const describedTokens = new Set();
+  const afterNumberTokens = new Set();
   words.forEach((word, i) => {
     const parts = tokensOf(word);
     const whole = parts.length === 1;
-    for (const token of parts) {
+    // "10-Point", "7-Eleven": split after a plain number, the word after it is never a name.
+    const afterNumber = !whole && /^\d/.test(word) && isPlainNumber(parts[0]);
+    parts.forEach((token, j) => {
       tokens.add(token);
       const number = /\d/.test(token) && !YEAR.test(token);
       const capital = whole ? word : word.split(/[-–]/).find((p) => tokensOf(p)[0] === token) || '';
       const described = AI_COMPOUND.test(capital) || (titleCase && AI_COMPOUND_TITLE_CASE.test(capital));
-      const named = !shouting && !described && (innerUpper(capital) || allUpper(capital) || (startsUpper(capital) && (names.has(token) || (!titleCase && i > 0))));
+      if (described) describedTokens.add(token);
+      if (afterNumber && j > 0) afterNumberTokens.add(token);
+      const named = !shouting && !described && !(afterNumber && j > 0) &&
+        (innerUpper(capital) || allUpper(capital) || (startsUpper(capital) && (names.has(token) || (!titleCase && i > 0))));
       if (number || named) nameTokens.add(token);
-    }
+    });
   });
+  const text = cleanText(title);
   const versions = new Set();
-  for (const [, before, number] of cleanText(title).matchAll(VERSION)) {
-    if (!/[\p{L}\p{N}]$/u.test(before) || /['’]s$/u.test(before)) continue; // "Acme: 5", "US$ 5", "Acme's 50 stores"
-    const word = rawWords(before).at(-1) || '';
-    const name = tokensOf(word).at(-1);
-    if (hasUpper(word) && name && nameTokens.has(name) && !/\d/.test(name) && !nameless(name) && !MONTHS.has(name)) versions.add(singleToken(number));
+  const nameBefore = (chunk) => {
+    if (!chunk || !/[\p{L}\p{N}]$/u.test(chunk) || /['’]s$/u.test(chunk)) return ''; // "Acme: 5", "US$ 5", "Acme's 50 stores"
+    const word = rawWords(chunk).at(-1) || '';
+    const name = tokensOf(word).at(-1) || '';
+    return hasUpper(word) ? name : '';
+  };
+  for (const match of text.matchAll(VERSION)) {
+    let name = nameBefore(match[1]);
+    // A tier word between the name and the number ("AirPods Pro 3", "Vision Pro 2"): the name is one word further back.
+    if (TIER_WORDS.has(name)) name = nameBefore(text.slice(0, match.index).match(/(\S+)\s$/)?.[1]);
+    if (name && nameTokens.has(name) && !/\d/.test(name) && !nameless(name) && !MONTHS.has(name)) versions.add(singleToken(match[2]));
   }
   for (const word of rawWords(extra)) for (const token of tokensOf(word)) tokens.add(token);
-  return { tokens, names: nameTokens, versions };
+  return { tokens, names: nameTokens, versions, described: describedTokens, afterNumber: afterNumberTokens };
 }
 
 /**
@@ -438,9 +468,13 @@ const sumWeights = (set, weight) => {
  * Whether two headlines are about the same story (see the rule at the top). Both tiers need a shared
  * name: a shared token that is a name in either title and isn't nameless (a plain number, a generic
  * word, a standard, a round's letter: see nameless). Nameless tokens still count as shared words and
+ * for weight. An "AI-powered" word (`described` in either title) is never the looser tier's word that
+ * says what happened (it is a name only where a sentence-case title spells it like one, "AI-Media").
+ * A word split off after a number (`afterNumber` in either title: "point" from "10-Point") is never
+ * the name, even where the other title names it ("Check Point"). Both still count as shared words and
  * for weight.
- * @param {{ tokens: Set<string>, names: Set<string>, versions?: Set<string> }} a
- * @param {{ tokens: Set<string>, names: Set<string>, versions?: Set<string> }} b
+ * @param {{ tokens: Set<string>, names: Set<string>, versions?: Set<string>, described?: Set<string>, afterNumber?: Set<string> }} a
+ * @param {{ tokens: Set<string>, names: Set<string>, versions?: Set<string>, described?: Set<string>, afterNumber?: Set<string> }} b
  * @param {{ weight: (t: string) => number }} idf
  * @returns {{ ok: boolean, score: number, shared: string[] }} score: the shared weight over the smaller
  *   title's (0 when they share fewer than 2 words or no name)
@@ -449,7 +483,8 @@ export function matchTitles(a, b, idf) {
   const shared = [...a.tokens].filter((t) => b.tokens.has(t)).sort();
   const no = { ok: false, score: 0, shared };
   if (shared.length < MIN_SHARED_TOKENS) return no;
-  if (!shared.some((t) => (a.names.has(t) || b.names.has(t)) && !nameless(t, shared))) return no;
+  const afterNumber = (t) => Boolean(a.afterNumber?.has(t) || b.afterNumber?.has(t));
+  if (!shared.some((t) => (a.names.has(t) || b.names.has(t)) && !nameless(t, shared) && !afterNumber(t))) return no;
   const sharedWeight = shared.reduce((sum, t) => sum + idf.weight(t), 0);
   const wa = sumWeights(a.tokens, idf.weight);
   const wb = sumWeights(b.tokens, idf.weight);
@@ -468,7 +503,8 @@ export function matchTitles(a, b, idf) {
   const version = (t) => Boolean(a.versions?.has(t) && b.versions?.has(t));
   const numbered = shared.some((t) => /\d/.test(t) && !YEAR.test(t) && (BARE_NUMBER.test(t) ? version(t) : !nameless(t, shared)));
   const strict = score >= MIN_SHARE_OF_SMALLER && (sharedWeight / larger >= MIN_SHARE_OF_LARGER || (contained && numbered));
-  const what = shared.some((t) => !a.names.has(t) && !b.names.has(t));
+  const described = (t) => Boolean(a.described?.has(t) || b.described?.has(t));
+  const what = shared.some((t) => !a.names.has(t) && !b.names.has(t) && !described(t));
   const loose = shared.length >= LOOSE_MIN_SHARED_TOKENS && score >= LOOSE_MIN_SHARE_OF_SMALLER && sharedWeight / larger >= LOOSE_MIN_SHARE_OF_LARGER && (what || shared.length >= LOOSE_ALL_NAMES_MIN_SHARED);
   return { ok: strict || loose, score, shared };
 }
@@ -487,7 +523,7 @@ export function byTierThenTime(a, b) {
  * @param {object[]} items the candidates (the showable items)
  * @param {{ corpus?: object[] }} [options] every item collected today (the candidates by default):
  *   their headlines and excerpts show which words are names, and their sources' labels are names too
- * @returns {{ entries: { item: object, tokens: Set<string>, names: Set<string>, versions: Set<string> }[], idf: { weight: Function, size: number } }}
+ * @returns {{ entries: { item: object, tokens: Set<string>, names: Set<string>, versions: Set<string>, described: Set<string>, afterNumber: Set<string> }[], idf: { weight: Function, size: number } }}
  */
 export function prepare(items, { corpus = items } = {}) {
   const names = properNouns(corpus.flatMap((item) => [item.title, item.excerpt || '']));

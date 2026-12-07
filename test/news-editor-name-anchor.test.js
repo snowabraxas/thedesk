@@ -338,6 +338,20 @@ describe('a short title inside a long one: a version number in both waives the l
     }
   });
 
+  test('after a tier word ("Pro", "Ultra"), the name is one word further back: "AirPods Pro 3", "Vision Pro 2"', () => {
+    const versions = (title) => [...titleTokens(title).versions];
+    assert.deepEqual(versions('Introducing AirPods Pro 3'), ['3']);
+    assert.deepEqual(versions('Apple unveils Vision Pro 2 for offices'), ['2']);
+    assert.deepEqual(versions('Samsung ships Galaxy Ultra 2 to stores'), ['2']);
+    assert.deepEqual(versions('Acme cuts pro 3 staff'), [], 'a lowercase word before the tier word names nothing');
+    const APPLE = 'with heart-rate sensing, live translation, a new charging case, better battery life and a lower price for runners in Ohio, Texas and Ontario next spring';
+    for (const [short, long] of [['Introducing AirPods Pro 3', `Apple launches AirPods Pro 3 ${APPLE}`], ['Introducing Vision Pro 2', `Apple launches Vision Pro 2 ${APPLE}`]]) {
+      const [x, y] = [titleTokens(short, { extra: 'Apple' }), titleTokens(long)];
+      assert.equal(matchTitles(x, y, FLAT).ok, true, `${short} | ${long}`);
+      assert.ok(shares(x, y, FLAT).ofLarger < LOOSE_MIN_SHARE_OF_LARGER, 'on the larger title\'s share alone it would fail');
+    }
+  });
+
   test('the number must be a version in both titles', () => {
     const m = matchTitles(titleTokens('Introducing Llama 5', { extra: 'Meta' }), titleTokens(`Meta cuts 5 Llama researchers ${LONG}`), FLAT);
     assert.deepEqual(m.shared, ['5', 'llama', 'meta']);
@@ -364,13 +378,52 @@ describe('titles that start with the same word stay apart (no lead-word rule)', 
   });
 });
 
-describe('a plain number and a word after a hyphen split, capitalised or not', () => {
-  test('"7-Eleven", "10-Point", "2-Nanometer", "50-State", "256-Core", "1-Gigawatt" split; "18-Year" stays a measure', () => {
+describe('a plain number and a word after a hyphen split, capitalised or not, unless the word is a unit', () => {
+  test('"7-Eleven", "10-Point", "50-State" split; "18-Year", "2-Nanometer", "256-Core", "1-Gigawatt" stay one measure', () => {
     assert.deepEqual(tokensIn('7-Eleven Japan'), ['7', 'eleven', 'japan']);
     assert.deepEqual(tokensIn('Trump Unveils 10-Point AI Plan'), ['trump', 'unveil', '10', 'point', 'plan']);
-    assert.deepEqual(tokensIn('2-Nanometer 50-State 256-Core 1-Gigawatt'), ['2', 'nanometer', '50', 'state', '256', 'core', '1', 'gigawatt']);
+    assert.deepEqual(tokensIn('50-State 1-Click 3-Body'), ['50', 'state', '1', 'click', '3', 'body']);
     assert.deepEqual(tokensIn('WorldScape 2.5-Preview'), ['worldscape', '2.5', 'preview']);
     assert.deepEqual(tokensIn('an 18-Year lease'), ['18year', 'lease']);
+    assert.deepEqual(tokensIn('2-Nanometer 256-Core 1-Gigawatt'), ['2nanometer', '256core', '1gigawatt']);
+    for (const t of tokensIn('1-gigawatt 5-megawatt 3-megawatt-hour 2-nanometre 10-terabyte 1-petabyte 65-inch 5-mile 256-core 3-gigahertz')) {
+      assert.equal(isPlainNumber(t), true, t);
+    }
+  });
+
+  test('the word after the number is never a name, so it never anchors ("Point", "State", "Eleven")', () => {
+    const known = { names: new Set(['point', 'state', 'eleven', 'body', 'click']) };
+    for (const [title, word] of [
+      ['Trump unveils 10-Point AI security plan', 'point'], ['Senators push 50-State AI law moratorium', 'state'], ['Couche-Tard drops its 7-Eleven bid', 'eleven'],
+      ['Netflix renews 3-Body Problem', 'body'], ['Amazon drops 1-Click patent fight', 'click'],
+    ]) {
+      const { tokens, names } = titleTokens(title, known);
+      assert.ok(tokens.has(word), `${title}: ${word} is a token`);
+      assert.equal(names.has(word), false, `${title}: ${word} is not a name`);
+    }
+    for (const [a, b] of [
+      ['Trump unveils 10-Point AI security plan', 'Check Point unveils AI security plan'],
+      ['Senators push 50-State AI law moratorium', 'Ohio State pushes AI law clinic'],
+      ['7-Eleven owner weighs new bid', 'Couche-Tard drops its 7-Eleven bid'],
+    ]) assert.equal(withReal(a, b).match.ok, false, `${a} | ${b}`);
+  });
+
+  test('spelled-out measures: two stories sharing "1-gigawatt" or "2-nanometer" do not match', () => {
+    for (const [a, b] of [
+      ['OpenAI plans 1-gigawatt data center in Texas', 'Crusoe breaks ground on 1-gigawatt campus in Texas'],
+      ['Microsoft signs 1-gigawatt power deal in Texas', 'Google buys 1-gigawatt of solar in Texas'],
+      ['TSMC starts 2-nanometer production in Arizona', 'Intel begins 2-nanometer output in Arizona'],
+      ['California passes 50-state AI disclosure law', 'Texas governor signs 50-state privacy law'],
+    ]) assert.equal(withReal(a, b).match.ok, false, `${a} | ${b}`);
+    // These two still match, through the place or the name they share (a known cost), not through the measure.
+    for (const [a, b, measure, anchor] of [
+      ['Samsung unveils 256-core server chip for Korea', 'SK Hynix plans 256-core AI chip in Korea', '256core', 'korea'],
+      ['Trump signs 10-point AI plan for Pentagon', 'Pentagon unveils 10-point drone plan', '10', 'pentagon'],
+    ]) {
+      const { x, y, match } = withReal(a, b);
+      assert.ok(match.shared.includes(measure) && nameless(measure), `${a}: ${measure} is shared and nameless`);
+      assert.deepEqual(match.shared.filter((t) => (x.names.has(t) || y.names.has(t)) && !nameless(t, match.shared)), [anchor], `${a} | ${b}`);
+    }
   });
 
   test('so two Title Case stories sharing "10-Point", "50-State" or "2-Nanometer" do not match', () => {
@@ -442,8 +495,9 @@ describe('generic words written like names', () => {
     assert.equal(nameless('b', ['b', 'sery']), true);
     assert.equal(nameless('b2', ['b2', 'sery']), true);
     assert.equal(nameless('b', ['b', 'acme']), false);
-    for (const shared of [['raise', 'seed'], ['round', 'seed'], ['100m', 'seed'], ['funding', 'seed'], ['sery', 'seed']]) assert.equal(nameless('seed', shared), true, `seed with ${shared}`);
+    for (const shared of [['raise', 'seed'], ['round', 'seed'], ['100m', 'seed'], ['1.5b', 'seed'], ['500k', 'seed'], ['funding', 'seed'], ['sery', 'seed']]) assert.equal(nameless('seed', shared), true, `seed with ${shared}`);
     assert.equal(nameless('seed', ['audio', 'seed']), false, 'ByteDance Seed');
+    for (const measure of ['2nm', '192gb', '10km', '5g', '100mw']) assert.equal(nameless('seed', [measure, 'seed']), false, `a measure is not an amount: seed with ${measure}`);
   });
 
   test('two startups\' $100M seed rounds do not match on "Seed"', () => {
@@ -466,6 +520,23 @@ describe('generic words written like names', () => {
     const { x, y, match } = flatPair('Lawmakers question AI-powered hiring tools', 'Unions question AI-powered hiring tools');
     assert.equal(strictOnWeight(shares(x, y, FLAT)), true);
     assert.equal(match.ok, false);
+    assert.equal(withReal('AI-Media wins captioning deal', 'AI-Media Wins Captioning Deal With BBC').match.ok, true, 'AI-Media, a name in the sentence-case title, anchors');
+  });
+
+  test('nor a word that says what happened: one company\'s two "AI-powered" stories stay apart', () => {
+    for (const [a, b] of [
+      ['Meta brings AI-generated video ads to Instagram', 'EU opens probe into AI-generated deepfakes on Instagram, Meta says'],
+      ['Microsoft adds AI-powered Recall to Windows in Europe', 'Microsoft fined in Europe over AI-powered hiring tool'],
+      ['Amazon rolls out AI-powered shopping assistant in Canada', 'Amazon tests AI-powered returns kiosks in Canada'],
+      ['Google launches AI-powered search mode in India', 'Google brings AI-powered flight deals to India'],
+      ['Samsung Galaxy S26 gets AI-powered call screening', "Samsung's AI-powered fridge Galaxy tie-in lands"],
+    ]) {
+      const { x, y, match } = withReal(a, b);
+      assert.ok(match.shared.some((t) => x.described.has(t) || y.described.has(t)), `${a}: an AI- word is shared`);
+      assert.equal(match.ok, false, `${a} | ${b}`);
+    }
+    const nsa = withReal('NSA weighing restrictions on AI-powered cryptography work', 'NSA Said to Consider Restrictions on AI-Powered Cryptography Work');
+    assert.equal(nsa.match.ok, true, 'the same NSA story, worded twice, still matches');
   });
 });
 
@@ -477,9 +548,11 @@ describe('more spellings of amounts, periods, decades and units', () => {
     ]) assert.deepEqual(rawWords(text), words, text);
   });
 
-  test('"USD1" (a stablecoin) and a code with one bare digit stay words', () => {
-    assert.deepEqual(rawWords('USD1 stablecoin grows'), ['USD1', 'stablecoin', 'grows']);
-    assert.deepEqual(rawWords('USD5'), ['USD5']);
+  test('a code glued to any amount goes; only "USD1" on its own (a stablecoin) stays a word', () => {
+    for (const [text, words] of [
+      ['EUR5', ['5']], ['CHF1', ['1']], ['USD5', ['5']], ['USD1.5 per share', ['1.5', 'per', 'share']], ['USD1,000 fee', ['1', '000', 'fee']], ['USD1 million', ['1M']], ['USD1bn', ['1B']],
+      ['USD1 stablecoin grows', ['USD1', 'stablecoin', 'grows']], ['USD1, a stablecoin', ['USD1', 'a', 'stablecoin']],
+    ]) assert.deepEqual(rawWords(text), words, text);
   });
 
   test('a country before "$" with a space stays a word, so the region is still the US', () => {
@@ -487,6 +560,12 @@ describe('more spellings of amounts, periods, decades and units', () => {
     assert.deepEqual(rawWords('Acme raises U.S. $5 million'), ['Acme', 'raises', 'USA', '5M']);
     for (const title of ['Acme raises US $5M to build robots', 'Acme raises U.S. $5 million to build robots']) {
       assert.equal(regionOf([item({ title })]), 'us', title);
+    }
+  });
+
+  test('glued to "$", the country is a currency, not a mention: "US$500,000" and "US$ 2 million" do not make a story US', () => {
+    for (const title of ['Acme raises US$500,000 from angels', 'Acme raises US$ 2 million from angels']) {
+      assert.equal(regionOf([item({ title })]), 'global', title);
     }
   });
 
